@@ -1,30 +1,14 @@
--- BY IKYY
-local SOURCE_CODE = [==[
---[[
-╔══════════════════════════════════════════════════════╗
-║       VNY STUDIO  —  RBXM Importer                  ║
-║       Delta Executor  |  by VNY Studio System       ║
-║       v20.0 (Refactored by IKYY)                     ║
-╚══════════════════════════════════════════════════════╝
-]]
-
+-- BY IKYY (VNY Studio RBXM/RBXL Importer - Full Executable)
 if not game:IsLoaded() then
     game.Loaded:Wait()
 end
 
--- ════════════════════════════════
---   PLACE ID GATE (0 = Semua Place)
--- ════════════════════════════════
-local ALLOWED_PLACE_ID = 0
-
+local ALLOWED_PLACE_ID = 0 -- 0 = semua place; isi angka PlaceId jika ingin membatasi
 if ALLOWED_PLACE_ID ~= 0 and game.PlaceId ~= ALLOWED_PLACE_ID then
     warn("[VNY Importer] PlaceId tidak diizinkan: " .. tostring(game.PlaceId))
     return
 end
 
--- ════════════════════════════════
---   SERVICES
--- ════════════════════════════════
 local Players           = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local HttpService       = game:GetService("HttpService")
@@ -32,16 +16,18 @@ local InsertService     = game:GetService("InsertService")
 local CoreGui           = game:GetService("CoreGui")
 local TweenService      = game:GetService("TweenService")
 
-local LocalPlayer = Players.LocalPlayer or Players.PlayerAdded:Wait()
+local LocalPlayer = Players.LocalPlayer
+while not LocalPlayer do
+    Players:GetPropertyChangedSignal("LocalPlayer"):Wait()
+    LocalPlayer = Players.LocalPlayer
+end
+
 local CoreDest = (pcall(function() return CoreGui.Name end) and CoreGui)
     or LocalPlayer:WaitForChild("PlayerGui")
 local VERSION = "v20.0"
 
 _G.MA_IMPORTER_SOURCES = _G.MA_IMPORTER_SOURCES or {}
 
--- ════════════════════════════════
---   PALETTE (Pure Black & Dark Blue — VNY Style)
--- ════════════════════════════════
 local C = {
     bg0        = Color3.fromRGB(5,   5,   5),
     bg1        = Color3.fromRGB(10,  10,  10),
@@ -55,17 +41,13 @@ local C = {
     darkBlueH  = Color3.fromRGB(35,  65,  140),
     txt0       = Color3.fromRGB(240, 240, 240),
     txt1       = Color3.fromRGB(180, 180, 180),
-    txt2       = Color3.fromRGB(110, 110, 110),
-    txt3       = Color3.fromRGB(55,  55,  55),
+    txt2       = Color3.fromRGB(120, 120, 120),
+    txt3       = Color3.fromRGB(70,  70,  70),
     hiWhite    = Color3.fromRGB(255, 255, 255),
     ok         = Color3.fromRGB(100, 200, 150),
     warn       = Color3.fromRGB(220, 180, 80),
 }
 
--- ════════════════════════════════
---   STATE
--- ════════════════════════════════
-local allFiles    = {}
 local totalLoaded = 0
 
 -- ════════════════════════════════
@@ -164,9 +146,7 @@ function basicTypes.Int32Array(b, count)
     if count < 1 then return {} end
     local o = table.create(count)
     local s = basicTypes.InterleaveArrayWithSize(b, count, 4)
-    for i = 1, count do
-        o[i] = basicTypes.Int32(s)
-    end
+    for i = 1, count do o[i] = basicTypes.Int32(s) end
     return o
 end
 
@@ -174,9 +154,7 @@ function basicTypes.Int64Array(b, count)
     if count < 1 then return {} end
     local o = table.create(count)
     local s = basicTypes.InterleaveArrayWithSize(b, count, 8)
-    for i = 1, count do
-        o[i] = basicTypes.Int64(s)
-    end
+    for i = 1, count do o[i] = basicTypes.Int64(s) end
     return o
 end
 
@@ -184,9 +162,7 @@ function basicTypes.RbxF32Array(b, count)
     if count < 1 then return {} end
     local o = table.create(count)
     local s = basicTypes.InterleaveArrayWithSize(b, count, 4)
-    for i = 1, count do
-        o[i] = basicTypes.Float32(s)
-    end
+    for i = 1, count do o[i] = basicTypes.Float32(s) end
     return o
 end
 
@@ -238,9 +214,7 @@ local function lz4(data)
             end
         end
 
-        if outLen >= decLen or is.Offset + 2 > is.Length then
-            break
-        end
+        if outLen >= decLen or is.Offset + 2 > is.Length then break end
 
         local offset = string.unpack("<I2", is:read(2))
         if matLen >= 19 then
@@ -296,8 +270,8 @@ local function parseRBXMForSources(data)
         return sources, "Invalid version"
     end
 
-    rb:readNumber("<i4") -- classCount
-    rb:readNumber("<i4") -- instCount
+    rb:readNumber("<i4")
+    rb:readNumber("<i4")
     if rb:read(8) ~= string.char(0, 0, 0, 0, 0, 0, 0, 0) then
         return sources, "Invalid reserved header"
     end
@@ -313,9 +287,7 @@ local function parseRBXMForSources(data)
     local last_chunk
     repeat
         local header = rb:read(4)
-        if not valid[header] then
-            return sources, "Invalid chunk"
-        end
+        if not valid[header] then return sources, "Invalid chunk" end
         local chunk = { Header = header }
         local lz4Header = rb:read(16, false)
         local compressed = string.unpack("<I4", string.sub(lz4Header, 1, 4))
@@ -343,9 +315,7 @@ local function parseRBXMForSources(data)
         local buf = chunk.Data
         local classID = buf:readNumber("<I4")
         local className = basicTypes.String(buf)
-        if buf:read(1) == "\1" then
-            return sources, "Contains services"
-        end
+        if buf:read(1) == "\1" then return sources, "Contains services" end
         local count = buf:readNumber("<I4")
         local refs = basicTypes.RefArray(buf, count)
         classRefs[classID] = { Name = className, Sizeof = count, Refs = refs }
@@ -368,9 +338,7 @@ local function parseRBXMForSources(data)
             local refs = classref.Refs
             local sizeof = classref.Sizeof
             local name = basicTypes.String(buf)
-            if string.byte(buf:read(1, false) or "\0") == 0x1E then
-                buf:seek(1)
-            end
+            if string.byte(buf:read(1, false) or "\0") == 0x1E then buf:seek(1) end
             local typeByte = buf:read(1)
             if #typeByte > 0 then
                 local typeID = string.byte(typeByte)
@@ -409,9 +377,7 @@ local function parseRBXMForSources(data)
             for i = 1, count do
                 local child = virtualInstances[cr[i]]
                 local parent = virtualInstances[pr[i]]
-                if child and parent then
-                    table.insert(parent.Children, child)
-                end
+                if child and parent then table.insert(parent.Children, child) end
             end
         end
     end
@@ -547,9 +513,7 @@ local function injectAllScripts(root, sourceMap)
     local list = {}
     if root:IsA("LuaSourceContainer") then table.insert(list, root) end
     for _, d in ipairs(root:GetDescendants()) do
-        if d:IsA("LuaSourceContainer") then
-            table.insert(list, d)
-        end
+        if d:IsA("LuaSourceContainer") then table.insert(list, d) end
     end
     local count = 0
     for _, s in ipairs(list) do
@@ -564,15 +528,10 @@ local function ApplyStudioLiteProperties(obj)
     if not obj then return end
     pcall(function()
         if obj:IsA("BasePart") then
-            local oa = obj.Anchored
-            local oc = obj.CanCollide
+            local oa, oc = obj.Anchored, obj.CanCollide
             obj.Anchored = true
-            if obj:GetAttribute("SL_Anchored") == nil then
-                obj:SetAttribute("SL_Anchored", oa)
-            end
-            if obj:GetAttribute("SL_CanCollide") == nil then
-                obj:SetAttribute("SL_CanCollide", oc)
-            end
+            if obj:GetAttribute("SL_Anchored") == nil then obj:SetAttribute("SL_Anchored", oa) end
+            if obj:GetAttribute("SL_CanCollide") == nil then obj:SetAttribute("SL_CanCollide", oc) end
         end
     end)
     for _, child in ipairs(obj:GetChildren()) do
@@ -653,9 +612,9 @@ local function insertObjects(objects, isRbxl, sourceMap)
 end
 
 local function safeReadFile(p)
-    if not readfile then return nil end
+    if type(readfile) ~= "function" then return nil end
     local ok, d = pcall(readfile, p)
-    return ok and d or nil
+    return (ok and type(d) == "string") and d or nil
 end
 
 local function loadFile(fileInfo)
@@ -668,27 +627,23 @@ local function loadFile(fileInfo)
     local sourceMap = {}
     if not isRbxl then
         local ok, sources = pcall(parseRBXMForSources, data)
-        if ok and type(sources) == "table" then
-            sourceMap = sources
-        end
+        if ok and type(sources) == "table" then sourceMap = sources end
     end
 
     if isRbxl then
-        if getcustomasset then
+        if type(getcustomasset) == "function" then
             local ok1, aid = pcall(getcustomasset, fileInfo.path)
             if ok1 and aid then
                 local ok2, objs = pcall(function() return game:GetObjects(aid) end)
                 if ok2 and objs and #objs > 0 then
-                    local count = insertObjects(objs, isRbxl, sourceMap)
-                    return true, count .. " object(s) loaded from RBXL"
+                    return true, insertObjects(objs, isRbxl, sourceMap) .. " object(s) loaded from RBXL"
                 end
             end
         end
 
         local ok3, o3 = pcall(function() return game:GetObjects("rbxasset://" .. fileInfo.path) end)
         if ok3 and o3 and #o3 > 0 then
-            local count = insertObjects(o3, isRbxl, sourceMap)
-            return true, count .. " object(s) loaded from RBXL"
+            return true, insertObjects(o3, isRbxl, sourceMap) .. " object(s) loaded from RBXL"
         end
 
         if InsertService then
@@ -696,8 +651,7 @@ local function loadFile(fileInfo)
             if assetId then
                 local ok4, obj = pcall(function() return InsertService:LoadAsset(tonumber(assetId)) end)
                 if ok4 and obj then
-                    local count = insertObjects({ obj }, isRbxl, sourceMap)
-                    return true, count .. " object(s) loaded from RBXL"
+                    return true, insertObjects({ obj }, isRbxl, sourceMap) .. " object(s) loaded from RBXL"
                 end
             end
         end
@@ -705,7 +659,7 @@ local function loadFile(fileInfo)
         return false, "RBXL gagal dimuat di executor ini"
     end
 
-    if getcustomasset then
+    if type(getcustomasset) == "function" then
         local ok1, aid = pcall(getcustomasset, fileInfo.path)
         if ok1 and aid then
             local ok2, objs = pcall(function() return game:GetObjects(aid) end)
@@ -727,9 +681,9 @@ end
 --   FILE SCANNER
 -- ════════════════════════════════
 local function safeListFiles(p)
-    if not listfiles then return nil end
+    if type(listfiles) ~= "function" then return nil end
     local ok, f = pcall(listfiles, p)
-    return ok and type(f) == "table" and f or nil
+    return (ok and type(f) == "table") and f or nil
 end
 
 local function getFileName(p)
@@ -738,11 +692,8 @@ end
 
 local function getFileType(n)
     n = tostring(n):lower()
-    if n:match("%.rbxlx?$") then
-        return "RBXL"
-    elseif n:match("%.rbxmx?$") then
-        return "RBXM"
-    end
+    if n:match("%.rbxlx?$") then return "RBXL"
+    elseif n:match("%.rbxmx?$") then return "RBXM" end
     return nil
 end
 
@@ -773,17 +724,13 @@ local function scanDeep(folder, depth, results, seen)
         local ftype = getFileType(name)
         if ftype and not seen[path] then
             seen[path] = true
-            local sizeBytes = 0
             local raw = safeReadFile(path)
-            if type(raw) == "string" then
-                sizeBytes = #raw
-            end
             table.insert(results, {
                 name = name,
                 path = path,
                 ftype = ftype,
                 folder = folder,
-                sizeBytes = sizeBytes,
+                sizeBytes = raw and #raw or 0,
             })
         elseif looksFolder(path) then
             scanDeep(path, depth + 1, results, seen)
@@ -802,16 +749,13 @@ local function scanAll()
 end
 
 -- ════════════════════════════════
---   DESTROY OLD GUI
+--   DESTROY OLD GUI & BUILD GUI
 -- ════════════════════════════════
 for _, name in ipairs({ "MA_Importer", "LANGZImporterUI", "VNY_Importer" }) do
     local old = CoreDest:FindFirstChild(name)
     if old then old:Destroy() end
 end
 
--- ════════════════════════════════
---   BUILD GUI
--- ════════════════════════════════
 local ScreenGui = Instance.new("ScreenGui")
 ScreenGui.Name = "VNY_Importer"
 ScreenGui.ResetOnSpawn = false
@@ -936,8 +880,7 @@ local function addHover(btn, n, h)
     end)
 end
 
--- ── TOOLBAR BUTTON ─────────────────────────────────
-local ToolbarBtn = mkBtn(ScreenGui, "VNY", UDim2.new(0, 56, 0, 32), UDim2.new(0, 70, 0, 50), C.bg1, C.borderHi, 11)
+local ToolbarBtn = mkBtn(ScreenGui, "VNY", UDim2.new(0, 56, 0, 32), UDim2.new(0, 80, 0, 50), C.bg1, C.borderHi, 11)
 corner(ToolbarBtn, 8)
 glow(ToolbarBtn, C.borderGlow, 0.5)
 stroke(ToolbarBtn, C.border, 1.5)
@@ -952,7 +895,6 @@ ActiveDot.ZIndex = 21
 ActiveDot.Parent = ToolbarBtn
 corner(ActiveDot, 10)
 
--- ── MAIN PANEL (DUAL LAYOUT) ───────────────────────
 local Panel = Instance.new("Frame")
 Panel.Name = "MainPanel"
 Panel.Size = UDim2.new(0, 860, 0, 460)
@@ -967,10 +909,8 @@ corner(Panel, 16)
 glow(Panel, C.borderGlow, 1.5)
 stroke(Panel, C.border, 2.5)
 
--- ── LEFT PANEL: FILE LIBRARY ───────────────────────
 local leftPanel = Instance.new("Frame")
 leftPanel.Size = UDim2.new(0, 320, 1, 0)
-leftPanel.Position = UDim2.new(0, 0, 0, 0)
 leftPanel.BackgroundColor3 = C.bg1
 leftPanel.BorderSizePixel = 0
 leftPanel.ZIndex = 16
@@ -1048,7 +988,6 @@ leftEmptyLbl.TextYAlignment = Enum.TextYAlignment.Center
 leftEmptyLbl.ZIndex = 18
 leftEmptyLbl.Parent = leftFileScroll
 
--- ── RIGHT PANEL: IMPORT PROJECT ────────────────────
 local rightPanel = Instance.new("Frame")
 rightPanel.Size = UDim2.new(1, -320, 1, 0)
 rightPanel.Position = UDim2.new(0, 320, 0, 0)
@@ -1059,24 +998,22 @@ rightPanel.Parent = Panel
 corner(rightPanel, 16)
 
 lbl(rightPanel, "IMPORT PROJECT", UDim2.new(1, -60, 0, 20), UDim2.new(0, 12, 0, 12), C.txt0, 13, "GothamBold", "Left")
-lbl(rightPanel, "Scan & load RBXL/RBXM into session", UDim2.new(1, -60, 0, 12), UDim2.new(0, 12, 0, 33), C.txt2, 9, "Gotham", "Left")
+lbl(rightPanel, "Choose an RBXL/RBXM file", UDim2.new(1, -60, 0, 12), UDim2.new(0, 12, 0, 33), C.txt2, 9, "Gotham", "Left")
 
-local statusCard = Instance.new("Frame")
-statusCard.Size = UDim2.new(1, -24, 0, 136)
-statusCard.Position = UDim2.new(0, 12, 0, 50)
-statusCard.BackgroundColor3 = C.bg2
-statusCard.BorderSizePixel = 0
-statusCard.ZIndex = 17
-statusCard.Parent = rightPanel
-corner(statusCard, 8)
-stroke(statusCard, C.borderGlow, 2)
+local dropArea = Instance.new("Frame")
+dropArea.Size = UDim2.new(1, -24, 0, 130)
+dropArea.Position = UDim2.new(0, 12, 0, 50)
+dropArea.BackgroundColor3 = C.bg2
+dropArea.BorderSizePixel = 0
+dropArea.ZIndex = 17
+dropArea.Parent = rightPanel
+corner(dropArea, 8)
+stroke(dropArea, C.borderGlow, 2)
 
-local statusTitleLbl = lbl(statusCard, "STATUS: READY", UDim2.new(1, -16, 0, 18), UDim2.new(0, 10, 0, 10), C.hiWhite, 12, "GothamBold", "Left")
-local selectedFileLbl = lbl(statusCard, "File terpilih: Belum ada", UDim2.new(1, -16, 0, 16), UDim2.new(0, 10, 0, 34), C.txt1, 10, "Gotham", "Left")
-local loadedCountLbl = lbl(statusCard, "Total ter-load: 0", UDim2.new(1, -16, 0, 16), UDim2.new(0, 10, 0, 54), C.txt1, 10, "Gotham", "Left")
-local slStatusLbl = lbl(statusCard, serverFuncs and "Studio Lite: Terdeteksi" or "Studio Lite: Mode Standalone", UDim2.new(1, -16, 0, 16), UDim2.new(0, 10, 0, 74), serverFuncs and C.ok or C.txt2, 10, "Gotham", "Left")
+local dropText = lbl(dropArea, "Pilih file di panel kiri lalu tekan SELECT\nStatus Studio Lite: " .. (serverFuncs and "Aktif" or "Standalone"), UDim2.new(1, -16, 1, 0), UDim2.new(0, 8, 0, 0), C.txt1, 11, "Gotham", "Center")
+dropText.TextYAlignment = Enum.TextYAlignment.Center
 
-local scanBtn = mkBtn(rightPanel, "SCAN", UDim2.new(1, -24, 0, 48), UDim2.new(0, 12, 0, 196), C.darkBlue, C.txt0, 14)
+local scanBtn = mkBtn(rightPanel, "SCAN", UDim2.new(1, -24, 0, 48), UDim2.new(0, 12, 0, 190), C.darkBlue, C.txt0, 14)
 corner(scanBtn, 8)
 stroke(scanBtn, C.border, 2)
 shimmerBtn(scanBtn)
@@ -1084,7 +1021,7 @@ addHover(scanBtn, C.darkBlue, C.darkBlueH)
 
 local progContainer = Instance.new("Frame")
 progContainer.Size = UDim2.new(1, -24, 0, 104)
-progContainer.Position = UDim2.new(0, 12, 0, 254)
+progContainer.Position = UDim2.new(0, 12, 0, 248)
 progContainer.BackgroundColor3 = C.bg2
 progContainer.BorderSizePixel = 0
 progContainer.ZIndex = 17
@@ -1106,7 +1043,6 @@ stroke(progBarBg, C.border, 1)
 
 local progBarFill = Instance.new("Frame")
 progBarFill.Size = UDim2.new(0, 0, 1, 0)
-progBarFill.Position = UDim2.new(0, 0, 0, 0)
 progBarFill.BackgroundColor3 = C.darkBlue
 progBarFill.BorderSizePixel = 0
 progBarFill.ZIndex = 18
@@ -1128,21 +1064,18 @@ local filesInfo = lbl(infoBar, "FILES 0", UDim2.new(0, 90, 1, 0), UDim2.new(0, 0
 local mbInfo = lbl(infoBar, "MB: 0.00", UDim2.new(0, 110, 1, 0), UDim2.new(0, 95, 0, 0), C.txt2, 9, "Gotham", "Left")
 local statusInfo = lbl(infoBar, "0%", UDim2.new(0, 80, 1, 0), UDim2.new(1, -80, 0, 0), C.txt2, 9, "Gotham", "Right")
 
-local CloseBtn = mkBtn(Panel, "X", UDim2.new(0, 32, 0, 32), UDim2.new(1, -40, 0, 8), C.bg2, C.txt1, 12)
+local CloseBtn = mkBtn(Panel, "X", UDim2.new(0, 32, 0, 32), UDim2.new(1, -40, 0, 8), C.bg2, C.txt1, 13)
 corner(CloseBtn, 8)
 stroke(CloseBtn, C.border, 1)
 addHover(CloseBtn, C.bg2, Color3.fromRGB(60, 20, 20))
 
--- ════════════════════════════════
---   FILE CARD BUILDER
--- ════════════════════════════════
 local allFileCards = {}
 
 local function buildFileCard(fileInfo)
     leftEmptyLbl.Visible = false
 
     local row = Instance.new("Frame")
-    row.Size = UDim2.new(1, 0, 0, 44)
+    row.Size = UDim2.new(1, 0, 0, 42)
     row.BackgroundColor3 = C.bg3
     row.BorderSizePixel = 0
     row.ZIndex = 18
@@ -1187,7 +1120,7 @@ local function buildFileCard(fileInfo)
 
     local pathLbl = Instance.new("TextLabel")
     pathLbl.Size = UDim2.new(1, -126, 0, 12)
-    pathLbl.Position = UDim2.new(0, 60, 0, 23)
+    pathLbl.Position = UDim2.new(0, 60, 0, 22)
     pathLbl.BackgroundTransparency = 1
     pathLbl.Text = fileInfo.path
     pathLbl.TextColor3 = C.txt2
@@ -1208,27 +1141,25 @@ local function buildFileCard(fileInfo)
         if selBtn.Text == "LOADING..." then return end
         selBtn.Text = "LOADING..."
         selBtn.TextColor3 = C.txt1
-        selectedFileLbl.Text = "File terpilih: " .. fileInfo.name
-        statusTitleLbl.Text = "STATUS: LOADING"
+        dropText.Text = "Memuat: " .. fileInfo.name
 
         task.spawn(function()
             local ok, msg = loadFile(fileInfo)
             if ok then
                 selBtn.Text = "DONE"
                 selBtn.TextColor3 = C.hiWhite
-                selBtn.BackgroundColor3 = Color3.fromRGB(40, 110, 75)
+                selBtn.BackgroundColor3 = Color3.fromRGB(45, 115, 75)
                 totalLoaded += 1
-                loadedCountLbl.Text = "Total ter-load: " .. tostring(totalLoaded)
-                statusTitleLbl.Text = "STATUS: LOADED"
-                progText.Text = msg
+                progText.Text = msg .. " | Total: " .. totalLoaded
                 progText.TextColor3 = C.ok
+                dropText.Text = "Berhasil dimuat:\n" .. fileInfo.name
             else
                 selBtn.Text = "FAIL"
                 selBtn.TextColor3 = C.txt1
-                selBtn.BackgroundColor3 = Color3.fromRGB(95, 35, 35)
-                statusTitleLbl.Text = "STATUS: FAILED"
+                selBtn.BackgroundColor3 = Color3.fromRGB(100, 35, 35)
                 progText.Text = tostring(msg)
                 progText.TextColor3 = C.warn
+                dropText.Text = "Gagal memuat:\n" .. tostring(msg)
             end
 
             task.wait(1.5)
@@ -1239,9 +1170,6 @@ local function buildFileCard(fileInfo)
     end)
 end
 
--- ════════════════════════════════
---   SEARCH FILTER
--- ════════════════════════════════
 local function filterCards(query)
     query = tostring(query or ""):lower():gsub("^%s*", ""):gsub("%s*$", "")
     local anyVisible = false
@@ -1253,18 +1181,12 @@ local function filterCards(query)
         if vis then anyVisible = true end
     end
     leftEmptyLbl.Visible = not anyVisible
-    if not anyVisible and #allFileCards > 0 then
-        leftEmptyLbl.Text = "Tidak ada file cocok dengan pencarian"
-    end
 end
 
 leftSearchInput:GetPropertyChangedSignal("Text"):Connect(function()
     filterCards(leftSearchInput.Text)
 end)
 
--- ════════════════════════════════
---   SCAN LOGIC
--- ════════════════════════════════
 local function setProgress(pct, text, filesCount, totalBytes)
     pct = math.clamp(pct or 0, 0, 1)
     TweenService:Create(
@@ -1272,9 +1194,8 @@ local function setProgress(pct, text, filesCount, totalBytes)
         TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
         { Size = UDim2.new(pct, 0, 1, 0) }
     ):Play()
-    local pctText = math.floor(pct * 100) .. "%"
-    progPercent.Text = pctText
-    statusInfo.Text = pctText
+    progPercent.Text = math.floor(pct * 100) .. "%"
+    statusInfo.Text = math.floor(pct * 100) .. "%"
     if text then progText.Text = text end
     if filesCount ~= nil then filesInfo.Text = "FILES " .. tostring(filesCount) end
     if totalBytes ~= nil then
@@ -1287,20 +1208,22 @@ scanBtn.MouseButton1Click:Connect(function()
     scanBtn.Text = "SCANNING..."
     scanBtn.TextColor3 = C.txt1
     scanBtn.Active = false
-    statusTitleLbl.Text = "STATUS: SCANNING"
     progText.TextColor3 = C.warn
 
-    setProgress(0.15, "SCANNING...", 0, 0)
+    setProgress(0.1, "SCANNING...", 0, 0)
 
     for _, c in ipairs(leftFileScroll:GetChildren()) do
         if c:IsA("Frame") then c:Destroy() end
     end
     allFileCards = {}
     leftEmptyLbl.Visible = true
-    leftEmptyLbl.Text = "Memindai file..."
+    leftEmptyLbl.Text = "Memindai folder..."
+    totalLoaded = 0
 
     task.spawn(function()
-        setProgress(0.45, "SCANNING DIRECTORIES...", 0, 0)
+        setProgress(0.35, "SCANNING 35%...", 0, 0)
+        task.wait(0.1)
+        setProgress(0.65, "SCANNING 65%...", 0, 0)
         task.wait(0.1)
 
         local found = scanAll()
@@ -1309,22 +1232,19 @@ scanBtn.MouseButton1Click:Connect(function()
             totalBytes += (f.sizeBytes or 0)
         end
 
-        setProgress(0.8, "BUILDING LIBRARY...", #found, totalBytes)
+        setProgress(0.85, "LOADING FILES...", #found, totalBytes)
         for _, f in ipairs(found) do
             buildFileCard(f)
         end
-        allFiles = found
 
         if #found == 0 then
             leftEmptyLbl.Visible = true
             leftEmptyLbl.Text = "Tidak ditemukan file .rbxl atau .rbxm"
             setProgress(1, "NO FILES FOUND", 0, 0)
             progText.TextColor3 = C.warn
-            statusTitleLbl.Text = "STATUS: EMPTY"
         else
             setProgress(1, "DONE — " .. #found .. " FILE(S)", #found, totalBytes)
             progText.TextColor3 = C.ok
-            statusTitleLbl.Text = "STATUS: READY"
         end
 
         scanBtn.Text = "SCAN"
@@ -1333,9 +1253,6 @@ scanBtn.MouseButton1Click:Connect(function()
     end)
 end)
 
--- ════════════════════════════════
---   TOGGLE / DRAG
--- ════════════════════════════════
 local panelOpen = false
 local function togglePanel(f)
     if f ~= nil then
@@ -1347,13 +1264,8 @@ local function togglePanel(f)
     ActiveDot.BackgroundColor3 = panelOpen and C.ok or C.txt3
 end
 
-ToolbarBtn.MouseButton1Click:Connect(function()
-    togglePanel()
-end)
-
-CloseBtn.MouseButton1Click:Connect(function()
-    togglePanel(false)
-end)
+ToolbarBtn.MouseButton1Click:Connect(function() togglePanel() end)
+CloseBtn.MouseButton1Click:Connect(function() togglePanel(false) end)
 
 local drag, dragStart, startPos
 Panel.InputBegan:Connect(function(i)
@@ -1377,11 +1289,8 @@ Panel.InputEnded:Connect(function(i)
     end
 end)
 
--- ════════════════════════════════
---   HOOKS
--- ════════════════════════════════
 task.spawn(function()
-    if hookmetamethod and getnamecallmethod and checkcaller then
+    if type(hookmetamethod) == "function" and type(getnamecallmethod) == "function" and type(checkcaller) == "function" then
         local oldNamecall
         oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
             local method = getnamecallmethod()
@@ -1395,14 +1304,9 @@ task.spawn(function()
                         end
                     end
                     for _, place in ipairs({
-                        workspace,
-                        ReplicatedStorage,
-                        _G.sss,
-                        _G.ss,
-                        game:GetService("StarterGui"),
-                        game:GetService("StarterPlayer"),
-                        LocalPlayer:FindFirstChild("PlayerGui"),
-                        LocalPlayer:FindFirstChild("Backpack"),
+                        workspace, ReplicatedStorage, _G.sss, _G.ss,
+                        game:GetService("StarterGui"), game:GetService("StarterPlayer"),
+                        LocalPlayer:FindFirstChild("PlayerGui"), LocalPlayer:FindFirstChild("Backpack"),
                     }) do
                         if place then
                             for _, obj in ipairs(place:GetDescendants()) do
@@ -1428,8 +1332,8 @@ task.spawn(function()
         end)
     end
 
-    if hookfunction then
-        local targetRequire = (getrenv and getrenv().require) or require
+    if type(hookfunction) == "function" then
+        local targetRequire = (type(getrenv) == "function" and getrenv().require) or require
         if targetRequire then
             local oldRequire
             oldRequire = hookfunction(targetRequire, function(module)
@@ -1480,15 +1384,3 @@ end)
 
 togglePanel(false)
 print("[VNY Studio] RBXM/RBXL Importer " .. VERSION .. " loaded!")
-]==]
-
-local compiled, compileErr = loadstring(SOURCE_CODE)
-if not compiled then
-    warn("[VNY Importer] Gagal compile script: " .. tostring(compileErr))
-    return
-end
-
-local ok, runErr = pcall(compiled)
-if not ok then
-    warn("[VNY Importer] Gagal menjalankan script: " .. tostring(runErr))
-end
