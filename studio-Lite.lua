@@ -1,4 +1,4 @@
--- BY IKYY (VNY Studio RBXM/RBXL Importer - Full Executable)
+-- BY IKYY (VNY Studio RBXM/RBXL Importer - Centered Medium Square GUI)
 if not game:IsLoaded() then
     game.Loaded:Wait()
 end
@@ -880,7 +880,8 @@ local function addHover(btn, n, h)
     end)
 end
 
-local ToolbarBtn = mkBtn(ScreenGui, "VNY", UDim2.new(0, 56, 0, 32), UDim2.new(0, 80, 0, 50), C.bg1, C.borderHi, 11)
+-- Tombol toggle VNY
+local ToolbarBtn = mkBtn(ScreenGui, "VNY", UDim2.new(0, 56, 0, 32), UDim2.new(0, 24, 0, 24), C.bg1, C.borderHi, 11)
 corner(ToolbarBtn, 8)
 glow(ToolbarBtn, C.borderGlow, 0.5)
 stroke(ToolbarBtn, C.border, 1.5)
@@ -895,10 +896,11 @@ ActiveDot.ZIndex = 21
 ActiveDot.Parent = ToolbarBtn
 corner(ActiveDot, 10)
 
+-- Panel utama persegi empat agak sedang di tengah layar (480 x 460)
 local Panel = Instance.new("Frame")
 Panel.Name = "MainPanel"
-Panel.Size = UDim2.new(0, 860, 0, 460)
-Panel.Position = UDim2.new(0.5, -430, 0.5, -230)
+Panel.Size = UDim2.new(0, 480, 0, 460)
+Panel.Position = UDim2.new(0.5, -240, 0.5, -230)
 Panel.BackgroundColor3 = C.bg0
 Panel.BorderSizePixel = 0
 Panel.Visible = false
@@ -909,24 +911,31 @@ corner(Panel, 16)
 glow(Panel, C.borderGlow, 1.5)
 stroke(Panel, C.border, 2.5)
 
-local leftPanel = Instance.new("Frame")
-leftPanel.Size = UDim2.new(0, 320, 1, 0)
-leftPanel.BackgroundColor3 = C.bg1
-leftPanel.BorderSizePixel = 0
-leftPanel.ZIndex = 16
-leftPanel.Parent = Panel
-corner(leftPanel, 16)
+local mainCard = Instance.new("Frame")
+mainCard.Size = UDim2.new(1, 0, 1, 0)
+mainCard.Position = UDim2.new(0, 0, 0, 0)
+mainCard.BackgroundColor3 = C.bg1
+mainCard.BorderSizePixel = 0
+mainCard.ZIndex = 16
+mainCard.Parent = Panel
+corner(mainCard, 16)
 
-lbl(leftPanel, "FILE LIBRARY", UDim2.new(1, -16, 0, 20), UDim2.new(0, 12, 0, 12), C.txt0, 13, "GothamBold", "Left")
-lbl(leftPanel, "RBXL / RBXM PROJECTS", UDim2.new(1, -16, 0, 12), UDim2.new(0, 12, 0, 33), C.txt2, 9, "Gotham", "Left")
+lbl(mainCard, "VNY IMPORTER", UDim2.new(1, -60, 0, 20), UDim2.new(0, 14, 0, 12), C.txt0, 13, "GothamBold", "Left")
+lbl(mainCard, "RBXL / RBXM SQUARE LIBRARY (" .. VERSION .. ")", UDim2.new(1, -60, 0, 12), UDim2.new(0, 14, 0, 32), C.txt2, 9, "Gotham", "Left")
 
+local CloseBtn = mkBtn(Panel, "X", UDim2.new(0, 32, 0, 32), UDim2.new(1, -44, 0, 10), C.bg2, C.txt1, 13)
+corner(CloseBtn, 8)
+stroke(CloseBtn, C.border, 1)
+addHover(CloseBtn, C.bg2, Color3.fromRGB(60, 20, 20))
+
+-- Kolom pencarian
 local leftSearchRow = Instance.new("Frame")
-leftSearchRow.Size = UDim2.new(1, -24, 0, 32)
-leftSearchRow.Position = UDim2.new(0, 12, 0, 50)
+leftSearchRow.Size = UDim2.new(1, -28, 0, 32)
+leftSearchRow.Position = UDim2.new(0, 14, 0, 50)
 leftSearchRow.BackgroundColor3 = C.bg2
 leftSearchRow.BorderSizePixel = 0
 leftSearchRow.ZIndex = 17
-leftSearchRow.Parent = leftPanel
+leftSearchRow.Parent = mainCard
 corner(leftSearchRow, 8)
 stroke(leftSearchRow, C.border, 1.5)
 
@@ -935,7 +944,7 @@ leftSearchInput.Size = UDim2.new(1, -16, 1, 0)
 leftSearchInput.Position = UDim2.new(0, 8, 0, 0)
 leftSearchInput.BackgroundTransparency = 1
 leftSearchInput.Text = ""
-leftSearchInput.PlaceholderText = "Search files..."
+leftSearchInput.PlaceholderText = "Search RBXL / RBXM files..."
 leftSearchInput.PlaceholderColor3 = C.txt3
 leftSearchInput.TextColor3 = C.txt0
 leftSearchInput.Font = Enum.Font.Gotham
@@ -945,16 +954,17 @@ leftSearchInput.ClearTextOnFocus = false
 leftSearchInput.ZIndex = 18
 leftSearchInput.Parent = leftSearchRow
 
+-- Daftar file
 local leftFileScroll = Instance.new("ScrollingFrame")
-leftFileScroll.Size = UDim2.new(1, -24, 1, -104)
-leftFileScroll.Position = UDim2.new(0, 12, 0, 90)
+leftFileScroll.Size = UDim2.new(1, -28, 0, 184)
+leftFileScroll.Position = UDim2.new(0, 14, 0, 90)
 leftFileScroll.BackgroundColor3 = C.bg2
 leftFileScroll.BorderSizePixel = 0
 leftFileScroll.ScrollBarThickness = 3
 leftFileScroll.ScrollBarImageColor3 = C.border
 leftFileScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
 leftFileScroll.ZIndex = 17
-leftFileScroll.Parent = leftPanel
+leftFileScroll.Parent = mainCard
 corner(leftFileScroll, 8)
 stroke(leftFileScroll, C.border, 1.5)
 
@@ -988,48 +998,25 @@ leftEmptyLbl.TextYAlignment = Enum.TextYAlignment.Center
 leftEmptyLbl.ZIndex = 18
 leftEmptyLbl.Parent = leftFileScroll
 
-local rightPanel = Instance.new("Frame")
-rightPanel.Size = UDim2.new(1, -320, 1, 0)
-rightPanel.Position = UDim2.new(0, 320, 0, 0)
-rightPanel.BackgroundColor3 = C.bg1
-rightPanel.BorderSizePixel = 0
-rightPanel.ZIndex = 16
-rightPanel.Parent = Panel
-corner(rightPanel, 16)
-
-lbl(rightPanel, "IMPORT PROJECT", UDim2.new(1, -60, 0, 20), UDim2.new(0, 12, 0, 12), C.txt0, 13, "GothamBold", "Left")
-lbl(rightPanel, "Choose an RBXL/RBXM file", UDim2.new(1, -60, 0, 12), UDim2.new(0, 12, 0, 33), C.txt2, 9, "Gotham", "Left")
-
-local dropArea = Instance.new("Frame")
-dropArea.Size = UDim2.new(1, -24, 0, 130)
-dropArea.Position = UDim2.new(0, 12, 0, 50)
-dropArea.BackgroundColor3 = C.bg2
-dropArea.BorderSizePixel = 0
-dropArea.ZIndex = 17
-dropArea.Parent = rightPanel
-corner(dropArea, 8)
-stroke(dropArea, C.borderGlow, 2)
-
-local dropText = lbl(dropArea, "Pilih file di panel kiri lalu tekan SELECT\nStatus Studio Lite: " .. (serverFuncs and "Aktif" or "Standalone"), UDim2.new(1, -16, 1, 0), UDim2.new(0, 8, 0, 0), C.txt1, 11, "Gotham", "Center")
-dropText.TextYAlignment = Enum.TextYAlignment.Center
-
-local scanBtn = mkBtn(rightPanel, "SCAN", UDim2.new(1, -24, 0, 48), UDim2.new(0, 12, 0, 190), C.darkBlue, C.txt0, 14)
+-- Tombol SCAN
+local scanBtn = mkBtn(mainCard, "SCAN", UDim2.new(1, -28, 0, 44), UDim2.new(0, 14, 0, 282), C.darkBlue, C.txt0, 13)
 corner(scanBtn, 8)
 stroke(scanBtn, C.border, 2)
 shimmerBtn(scanBtn)
 addHover(scanBtn, C.darkBlue, C.darkBlueH)
 
+-- Progress & status box
 local progContainer = Instance.new("Frame")
-progContainer.Size = UDim2.new(1, -24, 0, 104)
-progContainer.Position = UDim2.new(0, 12, 0, 248)
+progContainer.Size = UDim2.new(1, -28, 0, 112)
+progContainer.Position = UDim2.new(0, 14, 0, 334)
 progContainer.BackgroundColor3 = C.bg2
 progContainer.BorderSizePixel = 0
 progContainer.ZIndex = 17
-progContainer.Parent = rightPanel
+progContainer.Parent = mainCard
 corner(progContainer, 8)
 stroke(progContainer, C.border, 1.5)
 
-local progText = lbl(progContainer, "READY", UDim2.new(1, -16, 0, 16), UDim2.new(0, 8, 0, 8), C.txt1, 10, "GothamBold", "Left")
+local progText = lbl(progContainer, "READY — " .. (serverFuncs and "Studio Lite Aktif" or "Mode Standalone"), UDim2.new(1, -16, 0, 16), UDim2.new(0, 8, 0, 8), C.txt1, 10, "GothamBold", "Left")
 
 local progBarBg = Instance.new("Frame")
 progBarBg.Size = UDim2.new(1, -16, 0, 16)
@@ -1051,10 +1038,11 @@ corner(progBarFill, 5)
 shimmerBtn(progBarFill)
 
 local progPercent = lbl(progContainer, "0%", UDim2.new(1, -16, 0, 12), UDim2.new(0, 8, 0, 50), C.txt2, 9, "Gotham", "Right")
+local selectedInfo = lbl(progContainer, "File: Belum dipilih", UDim2.new(1, -16, 0, 14), UDim2.new(0, 8, 0, 64), C.txt1, 9, "Gotham", "Left")
 
 local infoBar = Instance.new("Frame")
 infoBar.Size = UDim2.new(1, -16, 0, 16)
-infoBar.Position = UDim2.new(0, 8, 0, 72)
+infoBar.Position = UDim2.new(0, 8, 0, 84)
 infoBar.BackgroundTransparency = 1
 infoBar.BorderSizePixel = 0
 infoBar.ZIndex = 17
@@ -1062,12 +1050,7 @@ infoBar.Parent = progContainer
 
 local filesInfo = lbl(infoBar, "FILES 0", UDim2.new(0, 90, 1, 0), UDim2.new(0, 0, 0, 0), C.txt2, 9, "Gotham", "Left")
 local mbInfo = lbl(infoBar, "MB: 0.00", UDim2.new(0, 110, 1, 0), UDim2.new(0, 95, 0, 0), C.txt2, 9, "Gotham", "Left")
-local statusInfo = lbl(infoBar, "0%", UDim2.new(0, 80, 1, 0), UDim2.new(1, -80, 0, 0), C.txt2, 9, "Gotham", "Right")
-
-local CloseBtn = mkBtn(Panel, "X", UDim2.new(0, 32, 0, 32), UDim2.new(1, -40, 0, 8), C.bg2, C.txt1, 13)
-corner(CloseBtn, 8)
-stroke(CloseBtn, C.border, 1)
-addHover(CloseBtn, C.bg2, Color3.fromRGB(60, 20, 20))
+local statusInfo = lbl(infoBar, "LOADED: 0", UDim2.new(0, 110, 1, 0), UDim2.new(1, -110, 0, 0), C.txt2, 9, "Gotham", "Right")
 
 local allFileCards = {}
 
@@ -1141,7 +1124,7 @@ local function buildFileCard(fileInfo)
         if selBtn.Text == "LOADING..." then return end
         selBtn.Text = "LOADING..."
         selBtn.TextColor3 = C.txt1
-        dropText.Text = "Memuat: " .. fileInfo.name
+        selectedInfo.Text = "File: " .. fileInfo.name
 
         task.spawn(function()
             local ok, msg = loadFile(fileInfo)
@@ -1150,16 +1133,15 @@ local function buildFileCard(fileInfo)
                 selBtn.TextColor3 = C.hiWhite
                 selBtn.BackgroundColor3 = Color3.fromRGB(45, 115, 75)
                 totalLoaded += 1
-                progText.Text = msg .. " | Total: " .. totalLoaded
+                statusInfo.Text = "LOADED: " .. tostring(totalLoaded)
+                progText.Text = msg
                 progText.TextColor3 = C.ok
-                dropText.Text = "Berhasil dimuat:\n" .. fileInfo.name
             else
                 selBtn.Text = "FAIL"
                 selBtn.TextColor3 = C.txt1
                 selBtn.BackgroundColor3 = Color3.fromRGB(100, 35, 35)
                 progText.Text = tostring(msg)
                 progText.TextColor3 = C.warn
-                dropText.Text = "Gagal memuat:\n" .. tostring(msg)
             end
 
             task.wait(1.5)
@@ -1195,7 +1177,6 @@ local function setProgress(pct, text, filesCount, totalBytes)
         { Size = UDim2.new(pct, 0, 1, 0) }
     ):Play()
     progPercent.Text = math.floor(pct * 100) .. "%"
-    statusInfo.Text = math.floor(pct * 100) .. "%"
     if text then progText.Text = text end
     if filesCount ~= nil then filesInfo.Text = "FILES " .. tostring(filesCount) end
     if totalBytes ~= nil then
@@ -1219,6 +1200,7 @@ scanBtn.MouseButton1Click:Connect(function()
     leftEmptyLbl.Visible = true
     leftEmptyLbl.Text = "Memindai folder..."
     totalLoaded = 0
+    statusInfo.Text = "LOADED: 0"
 
     task.spawn(function()
         setProgress(0.35, "SCANNING 35%...", 0, 0)
@@ -1277,7 +1259,7 @@ Panel.InputBegan:Connect(function(i)
 end)
 
 Panel.InputChanged:Connect(function(i)
-    if drag and (i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseMovement) then
+    if drag and (i.UserInputType == Enum.UserInputType.Touch or i.UserInputType.MouseMovement) then
         local d = i.Position - dragStart
         Panel.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
     end
@@ -1383,4 +1365,4 @@ task.spawn(function()
 end)
 
 togglePanel(false)
-print("[VNY Studio] RBXM/RBXL Importer " .. VERSION .. " loaded!")
+print("[VNY Studio] RBXM/RBXL Importer " .. VERSION .. " centered square GUI loaded!")
