@@ -1158,25 +1158,47 @@ local function buildFileCard(fileInfo)
         selBtn.TextColor3 = C.ok
         selectedInfo.Text = "File: " .. fileInfo.name
 
-        setProgress(0.15, "LOADING... " .. fileInfo.name, nil, nil, C.ok)
+        local isLoading = true
+        setProgress(0.05, "LOADING...", nil, nil, C.ok)
+
+        -- Loop progress bar hijau berjalan terus selama proses load berlangsung
+        task.spawn(function()
+            local step = 0.05
+            while isLoading do
+                step += 0.12
+                if step > 0.95 then
+                    step = 0.1
+                end
+                progBarFill.BackgroundColor3 = C.progGreen
+                TweenService:Create(
+                    progBarFill,
+                    TweenInfo.new(0.18, Enum.EasingStyle.Linear, Enum.EasingDirection.Out),
+                    { Size = UDim2.new(step, 0, 1, 0) }
+                ):Play()
+                progPercent.Text = math.floor(step * 100) .. "%"
+                progText.Text = "LOADING..."
+                progText.TextColor3 = C.ok
+                task.wait(0.2)
+            end
+        end)
 
         task.spawn(function()
-            task.wait(0.08)
-            setProgress(0.55, "LOADING... " .. fileInfo.name, nil, nil, C.ok)
-
             local ok, msg = loadFile(fileInfo)
+            isLoading = false
+            task.wait(0.05)
+
             if ok then
                 selBtn.Text = "DONE"
                 selBtn.TextColor3 = C.ok
                 selBtn.BackgroundColor3 = Color3.fromRGB(225, 245, 235)
                 totalLoaded += 1
                 statusInfo.Text = "LOADED: " .. tostring(totalLoaded)
-                setProgress(1, "DONE — " .. tostring(msg), nil, nil, C.ok)
+                setProgress(1, "DONE", nil, nil, C.ok)
             else
                 selBtn.Text = "FAIL"
                 selBtn.TextColor3 = C.warn
                 selBtn.BackgroundColor3 = Color3.fromRGB(250, 238, 215)
-                setProgress(1, "FAIL — " .. tostring(msg), nil, nil, C.warn)
+                setProgress(1, "FAIL", nil, nil, C.warn)
             end
 
             task.wait(1.5)
@@ -1241,9 +1263,9 @@ scanBtn.MouseButton1Click:Connect(function()
         if #found == 0 then
             leftEmptyLbl.Visible = true
             leftEmptyLbl.Text = "Tidak ditemukan file .rbxl atau .rbxm"
-            setProgress(1, "FAIL — NO FILES FOUND", 0, 0, C.warn)
+            setProgress(1, "FAIL", 0, 0, C.warn)
         else
-            setProgress(1, "DONE — " .. #found .. " FILE(S)", #found, totalBytes, C.ok)
+            setProgress(1, "DONE", #found, totalBytes, C.ok)
         end
 
         scanBtn.Text = "SCAN"
