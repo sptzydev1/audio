@@ -1,4 +1,4 @@
--- ==== SCRIPT IMPOORT by ikyy PAKE INI (+ TOOLBOX & VOICE CHAT)
+-- ==== SCRIPT IMPOORT by ikyy PAKE INI (+ VOICE CHAT)
 
 if not game:IsLoaded() then
     game.Loaded:Wait()
@@ -16,8 +16,6 @@ local HttpService       = game:GetService("HttpService")
 local InsertService     = game:GetService("InsertService")
 local CoreGui           = game:GetService("CoreGui")
 local TweenService      = game:GetService("TweenService")
-local StarterPack       = game:GetService("StarterPack")
-local Lighting          = game:GetService("Lighting")
 
 local LocalPlayer = Players.LocalPlayer
 while not LocalPlayer do
@@ -787,189 +785,8 @@ local function scanAll()
 end
 
 -- ════════════════════════════════
---   TOOLBOX & VOICE LOGIC
+--   VOICE CHAT LOGIC
 -- ════════════════════════════════
-local ToolboxCategories = { "Model", "Decal", "Audio" }
-local ToolboxDefaults = {
-    Model = "free model",
-    Decal = "free decal",
-    Audio = "free sound",
-}
-
-local ToolboxLoadRemote  = slFolder and slFolder:FindFirstChild("LoadAssetModelToPlayerGuiServerFunction")
-local ToolboxClearRemote = slFolder and slFolder:FindFirstChild("ClearAssetModelToPlayerGuiServerFunction")
-
-local function toolboxSpawnCFrame()
-    local camera = workspace.CurrentCamera
-    if not camera then return CFrame.new(0, 5, 0) end
-    local pos = camera.CFrame.Position
-    local look = camera.CFrame.LookVector
-    local flat = Vector3.new(look.X, 0, look.Z)
-    flat = flat.Magnitude > 0.001 and flat.Unit or Vector3.new(0, 0, -1)
-    local spawn = pos + flat * 14
-    return CFrame.new(spawn, spawn + flat)
-end
-
-local function toolboxSearch(category, keyword, page)
-    local encoded = HttpService:UrlEncode(keyword)
-    local url = "https://apis.roproxy.com/toolbox-service/v1/items/list"
-        .. "?category=" .. tostring(category)
-        .. "&keyword=" .. encoded
-        .. "&pageNumber=" .. tostring((page or 0) + 1)
-        .. "&pageSize=10"
-
-    local body = httpRequest(url, "GET")
-    if body and #body > 5 then
-        local ok, data = pcall(function() return HttpService:JSONDecode(body) end)
-        if ok and type(data) == "table" and type(data.data) == "table" then
-            local items = {}
-            for _, entry in ipairs(data.data) do
-                local asset = entry.asset or {}
-                local creator = entry.creator or {}
-                if asset.id then
-                    table.insert(items, {
-                        AssetId = asset.id,
-                        Name = asset.name or "Unknown asset",
-                        Creator = creator.name or "Roblox",
-                        CreatorId = creator.id,
-                    })
-                end
-            end
-            if #items > 0 then return items end
-        end
-    end
-
-    local ok, result
-    if category == "Model" or category == "Audio" then
-        ok, result = pcall(InsertService.GetFreeModels, InsertService, keyword, page or 0)
-    else
-        ok, result = pcall(InsertService.GetFreeDecals, InsertService, keyword, page or 0)
-    end
-    if not ok or type(result) ~= "table" then return nil end
-    local first = result[1]
-    local items = first and (first.Results or first) or result
-    return type(items) == "table" and items or nil
-end
-
-local function toolboxInsert(assetId, category)
-    local id = tonumber(assetId)
-    if not id then return false, "ID asset tidak valid" end
-    local rawId = tostring(id)
-
-    if category == "Audio" then
-        local ok, err = pcall(function()
-            local sound = Instance.new("Sound")
-            sound.Name = "TB_" .. rawId
-            sound.SoundId = "rbxassetid://" .. rawId
-            sound.Volume = 0.5
-            sound.Parent = workspace
-        end)
-        return ok, err and tostring(err) or nil
-    end
-
-    if category == "Decal" then
-        local ok, err = pcall(function()
-            local decal = Instance.new("Decal")
-            decal.Name = "TB_" .. rawId
-            decal.Texture = "rbxassetid://" .. rawId
-            decal.Parent = workspace
-        end)
-        return ok, err and tostring(err) or nil
-    end
-
-    if not ToolboxLoadRemote then
-        local ok, objects = pcall(function()
-            return game:GetObjects("rbxassetid://" .. rawId)
-        end)
-        if not ok or type(objects) ~= "table" or #objects == 0 then
-            return false, "Remote Toolbox tidak ditemukan"
-        end
-        local spawn = toolboxSpawnCFrame()
-        for _, object in ipairs(objects) do
-            object.Parent = workspace
-            pcall(function()
-                if object:IsA("Model") then
-                    if not object.PrimaryPart then
-                        for _, descendant in ipairs(object:GetDescendants()) do
-                            if descendant:IsA("BasePart") then
-                                object.PrimaryPart = descendant
-                                break
-                            end
-                        end
-                    end
-                    if object.PrimaryPart then object:PivotTo(spawn) end
-                elseif object:IsA("BasePart") then
-                    object.CFrame = spawn
-                end
-            end)
-        end
-        return true
-    end
-
-    local invoked = pcall(function() ToolboxLoadRemote:InvokeServer(id) end)
-    if not invoked then return false, "Gagal meminta asset ke Studio Lite" end
-    task.wait(1.2)
-
-    local playerGui = LocalPlayer:FindFirstChild("PlayerGui") or LocalPlayer:WaitForChild("PlayerGui")
-    local folder = playerGui:FindFirstChild(rawId)
-    if not folder then return false, "Asset tidak dikirim oleh Studio Lite" end
-
-    local spawn = toolboxSpawnCFrame()
-    local inserted = false
-    for _, object in ipairs(folder:GetChildren()) do
-        local isSky = object:IsA("Sky")
-        local isTool = object:IsA("Tool") or object:IsA("HopperBin")
-        if not isSky and not isTool then
-            for _, descendant in ipairs(object:GetDescendants()) do
-                if descendant:IsA("Sky") then isSky = true break end
-                if descendant:IsA("Tool") or descendant:IsA("HopperBin") then isTool = true break end
-            end
-        end
-
-        if isSky then
-            if object:IsA("Sky") then object.Parent = Lighting end
-            inserted = true
-        elseif isTool then
-            local character = LocalPlayer.Character
-            if object:IsA("Tool") or object:IsA("HopperBin") then
-                object:Clone().Parent = StarterPack
-                if character then object.Parent = character else object:Destroy() end
-            else
-                for _, child in ipairs(object:GetChildren()) do
-                    if child:IsA("Tool") or child:IsA("HopperBin") then
-                        child:Clone().Parent = StarterPack
-                        if character then child.Parent = character else child:Destroy() end
-                    end
-                end
-                object:Destroy()
-            end
-            inserted = true
-        else
-            object.Parent = workspace
-            pcall(function()
-                if object:IsA("Model") then
-                    if not object.PrimaryPart then
-                        for _, descendant in ipairs(object:GetDescendants()) do
-                            if descendant:IsA("BasePart") then
-                                object.PrimaryPart = descendant
-                                break
-                            end
-                        end
-                    end
-                    if object.PrimaryPart then object:PivotTo(spawn) end
-                elseif object:IsA("BasePart") then
-                    object.CFrame = spawn
-                end
-            end)
-            inserted = true
-        end
-    end
-
-    folder:Destroy()
-    if ToolboxClearRemote then pcall(function() ToolboxClearRemote:InvokeServer() end) end
-    return inserted, inserted and nil or "Asset kosong"
-end
-
 local function setVoiceChatEnabled(apiKey, universeId, enabled)
     apiKey = tostring(apiKey or ""):match("^%s*(.-)%s*$")
     universeId = tostring(universeId or ""):match("^%s*(.-)%s*$")
@@ -1182,14 +999,14 @@ mainCard.Parent = Panel
 corner(mainCard, 12)
 
 lbl(mainCard, "IKYY IMPORTER", UDim2.new(1, -52, 0, 18), UDim2.new(0, 12, 0, 9), C.txt0, 12, "GothamBold", "Left")
-lbl(mainCard, "RBXL / RBXM • TOOLBOX • VOICE (" .. VERSION .. ")", UDim2.new(1, -52, 0, 11), UDim2.new(0, 12, 0, 26), C.txt2, 8, "Gotham", "Left")
+lbl(mainCard, "RBXL / RBXM • VOICE (" .. VERSION .. ")", UDim2.new(1, -52, 0, 11), UDim2.new(0, 12, 0, 26), C.txt2, 8, "Gotham", "Left")
 
 local CloseBtn = mkBtn(Panel, "X", UDim2.new(0, 26, 0, 26), UDim2.new(1, -36, 0, 9), C.bg2, C.txt0, 11)
 corner(CloseBtn, 6)
 stroke(CloseBtn, C.border, 1)
 addHover(CloseBtn, C.bg2, C.bg4)
 
--- Tab Bar: IMPORT | TOOLBOX | VOICE
+-- Tab Bar: IMPORT | VOICE
 local tabBar = Instance.new("Frame")
 tabBar.Size = UDim2.new(1, -24, 0, 24)
 tabBar.Position = UDim2.new(0, 12, 0, 42)
@@ -1200,11 +1017,9 @@ tabBar.Parent = mainCard
 corner(tabBar, 6)
 stroke(tabBar, C.border, 1)
 
-local tabImportBtn  = mkBtn(tabBar, "IMPORT",  UDim2.new(1/3, -4, 1, -4), UDim2.new(0, 2, 0, 2), C.bg0, C.txt0, 8)
-local tabToolboxBtn = mkBtn(tabBar, "TOOLBOX", UDim2.new(1/3, -4, 1, -4), UDim2.new(1/3, 2, 0, 2), C.bg2, C.txt2, 8)
-local tabVoiceBtn   = mkBtn(tabBar, "VOICE",   UDim2.new(1/3, -4, 1, -4), UDim2.new(2/3, 2, 0, 2), C.bg2, C.txt2, 8)
+local tabImportBtn = mkBtn(tabBar, "IMPORT", UDim2.new(0.5, -3, 1, -4), UDim2.new(0, 2, 0, 2), C.bg0, C.txt0, 8)
+local tabVoiceBtn  = mkBtn(tabBar, "VOICE",  UDim2.new(0.5, -3, 1, -4), UDim2.new(0.5, 1, 0, 2), C.bg2, C.txt2, 8)
 corner(tabImportBtn, 5)
-corner(tabToolboxBtn, 5)
 corner(tabVoiceBtn, 5)
 
 local pageSize = UDim2.new(1, -24, 1, -78)
@@ -1524,245 +1339,7 @@ scanBtn.MouseButton1Click:Connect(function()
 end)
 
 -- ════════════════════════════════
---   PAGE 2: TOOLBOX
--- ════════════════════════════════
-local toolboxPage = Instance.new("Frame")
-toolboxPage.Size = pageSize
-toolboxPage.Position = pagePos
-toolboxPage.BackgroundTransparency = 1
-toolboxPage.Visible = false
-toolboxPage.ZIndex = 17
-toolboxPage.Parent = mainCard
-
-local tbSearchRow = Instance.new("Frame")
-tbSearchRow.Size = UDim2.new(1, 0, 0, 28)
-tbSearchRow.Position = UDim2.new(0, 0, 0, 0)
-tbSearchRow.BackgroundColor3 = C.bg2
-tbSearchRow.BorderSizePixel = 0
-tbSearchRow.ZIndex = 17
-tbSearchRow.Parent = toolboxPage
-corner(tbSearchRow, 7)
-stroke(tbSearchRow, C.border, 1.2)
-
-local tbSearchInput = Instance.new("TextBox")
-tbSearchInput.Size = UDim2.new(1, -66, 1, 0)
-tbSearchInput.Position = UDim2.new(0, 7, 0, 0)
-tbSearchInput.BackgroundTransparency = 1
-tbSearchInput.Text = ""
-tbSearchInput.PlaceholderText = "Search toolbox asset..."
-tbSearchInput.PlaceholderColor3 = C.txt3
-tbSearchInput.TextColor3 = C.txt0
-tbSearchInput.Font = Enum.Font.Gotham
-tbSearchInput.TextSize = 9
-tbSearchInput.TextXAlignment = Enum.TextXAlignment.Left
-tbSearchInput.ClearTextOnFocus = false
-tbSearchInput.ZIndex = 18
-tbSearchInput.Parent = tbSearchRow
-
-local tbSearchBtn = mkBtn(tbSearchRow, "CARI", UDim2.new(0, 52, 0, 20), UDim2.new(1, -56, 0.5, -10), C.btnWhite, C.txt0, 8)
-corner(tbSearchBtn, 5)
-stroke(tbSearchBtn, C.border, 1)
-addHover(tbSearchBtn, C.btnWhite, C.btnWhiteH)
-
-local tbCatRow = Instance.new("Frame")
-tbCatRow.Size = UDim2.new(1, 0, 0, 22)
-tbCatRow.Position = UDim2.new(0, 0, 0, 32)
-tbCatRow.BackgroundTransparency = 1
-tbCatRow.ZIndex = 17
-tbCatRow.Parent = toolboxPage
-
-local tbActiveCat = "Model"
-local tbBusy = false
-local tbPageNum = 0
-local tbLastKw = ToolboxDefaults.Model
-local tbHasMore = false
-local tbCatBtns = {}
-
-for i, cat in ipairs(ToolboxCategories) do
-    local b = mkBtn(tbCatRow, cat, UDim2.new(1/3, -4, 1, 0), UDim2.new((i-1)/3, (i-1)*2, 0, 0), cat == "Model" and C.bg0 or C.bg2, cat == "Model" and C.txt0 or C.txt2, 8)
-    corner(b, 5)
-    stroke(b, C.border, 1)
-    tbCatBtns[cat] = b
-end
-
-local tbStatusLbl = lbl(toolboxPage, "Pilih kategori lalu tekan CARI", UDim2.new(1, 0, 0, 13), UDim2.new(0, 0, 0, 57), C.txt2, 8, "Gotham", "Left")
-
-local tbScroll = Instance.new("ScrollingFrame")
-tbScroll.Size = UDim2.new(1, 0, 0, 198)
-tbScroll.Position = UDim2.new(0, 0, 0, 72)
-tbScroll.BackgroundColor3 = C.bg2
-tbScroll.BorderSizePixel = 0
-tbScroll.ScrollBarThickness = 3
-tbScroll.ScrollBarImageColor3 = C.borderHi
-tbScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
-tbScroll.ZIndex = 17
-tbScroll.Parent = toolboxPage
-corner(tbScroll, 7)
-stroke(tbScroll, C.border, 1.2)
-
-local tbLayout = Instance.new("UIListLayout")
-tbLayout.Padding = UDim.new(0, 5)
-tbLayout.SortOrder = Enum.SortOrder.LayoutOrder
-tbLayout.Parent = tbScroll
-
-local tbPad = Instance.new("UIPadding")
-tbPad.PaddingLeft = UDim.new(0, 6)
-tbPad.PaddingRight = UDim.new(0, 6)
-tbPad.PaddingTop = UDim.new(0, 6)
-tbPad.PaddingBottom = UDim.new(0, 6)
-tbPad.Parent = tbScroll
-
-tbLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
-    tbScroll.CanvasSize = UDim2.new(0, 0, 0, tbLayout.AbsoluteContentSize.Y + 12)
-end)
-
-local tbEmptyLbl = lbl(tbScroll, "Belum ada hasil asset", UDim2.new(1, -12, 1, 0), UDim2.new(0, 6, 0, 0), C.txt2, 9, "Gotham", "Center", true)
-
-local tbMoreBtn = mkBtn(toolboxPage, "MUAT LEBIH BANYAK", UDim2.new(1, 0, 0, 26), UDim2.new(0, 0, 0, 276), C.btnWhite, C.txt0, 8)
-corner(tbMoreBtn, 6)
-stroke(tbMoreBtn, C.border, 1)
-addHover(tbMoreBtn, C.btnWhite, C.btnWhiteH)
-tbMoreBtn.Visible = false
-
-local function clearToolboxCards()
-    for _, c in ipairs(tbScroll:GetChildren()) do
-        if c:IsA("Frame") then c:Destroy() end
-    end
-    tbEmptyLbl.Visible = true
-    tbHasMore = false
-    tbMoreBtn.Visible = false
-end
-
-local function buildToolboxCard(item, order)
-    tbEmptyLbl.Visible = false
-    local assetId = item.AssetId or item.Id or item.id
-    if not assetId then return end
-    local assetName = tostring(item.Name or item.name or "Unknown asset")
-    local creator = item.Creator or item.CreatorName or "Roblox"
-    if type(creator) == "table" then creator = creator.Name or "Roblox" end
-
-    local row = Instance.new("Frame")
-    row.Size = UDim2.new(1, 0, 0, 38)
-    row.LayoutOrder = order
-    row.BackgroundColor3 = C.bg3
-    row.BorderSizePixel = 0
-    row.ZIndex = 18
-    row.Parent = tbScroll
-    corner(row, 6)
-    stroke(row, C.border, 1)
-
-    local badge = Instance.new("Frame")
-    badge.Size = UDim2.new(0, 42, 0, 18)
-    badge.Position = UDim2.new(0, 5, 0.5, -9)
-    badge.BackgroundColor3 = C.bg0
-    badge.BorderSizePixel = 0
-    badge.ZIndex = 19
-    badge.Parent = row
-    corner(badge, 4)
-    stroke(badge, C.border, 1)
-
-    lbl(badge, tbActiveCat, UDim2.new(1, 0, 1, 0), UDim2.new(0, 0, 0, 0), C.txt0, 7, "GothamBold", "Center")
-
-    lbl(row, assetName, UDim2.new(1, -108, 0, 14), UDim2.new(0, 52, 0, 3), C.txt0, 9, "GothamBold", "Left")
-    lbl(row, tostring(creator) .. " • ID " .. tostring(assetId), UDim2.new(1, -108, 0, 11), UDim2.new(0, 52, 0, 20), C.txt2, 7, "Gotham", "Left")
-
-    local insBtn = mkBtn(row, "INSERT", UDim2.new(0, 50, 0, 24), UDim2.new(1, -55, 0.5, -12), C.bg0, C.txt0, 8)
-    corner(insBtn, 5)
-    stroke(insBtn, C.border, 1)
-    addHover(insBtn, C.bg0, C.bg4)
-
-    insBtn.MouseButton1Click:Connect(function()
-        if not insBtn.Active then return end
-        insBtn.Active = false
-        insBtn.Text = "..."
-        tbStatusLbl.Text = "Memasukkan " .. assetName .. "..."
-        tbStatusLbl.TextColor3 = C.warn
-
-        task.spawn(function()
-            local ok, err = toolboxInsert(assetId, tbActiveCat)
-            if ok then
-                insBtn.Text = "DONE"
-                insBtn.TextColor3 = C.ok
-                tbStatusLbl.Text = "Inserted: " .. assetName
-                tbStatusLbl.TextColor3 = C.ok
-            else
-                insBtn.Text = "FAIL"
-                insBtn.TextColor3 = C.err
-                tbStatusLbl.Text = tostring(err or "Insert gagal")
-                tbStatusLbl.TextColor3 = C.err
-            end
-            task.wait(1.5)
-            insBtn.Text = "INSERT"
-            insBtn.TextColor3 = C.txt0
-            insBtn.Active = true
-        end)
-    end)
-end
-
-local function loadToolboxPage(kw, pg)
-    if tbBusy then return end
-    tbBusy = true
-    tbStatusLbl.Text = "Mencari " .. tbActiveCat .. "..."
-    tbStatusLbl.TextColor3 = C.warn
-    if pg == 0 then clearToolboxCards() end
-
-    task.spawn(function()
-        local res = toolboxSearch(tbActiveCat, kw, pg)
-        tbBusy = false
-        if not res or #res == 0 then
-            tbStatusLbl.Text = pg == 0 and ('Tidak ada hasil untuk "' .. kw .. '"') or "Batas hasil tercapai"
-            tbStatusLbl.TextColor3 = C.warn
-            tbHasMore = false
-            tbMoreBtn.Visible = false
-            return
-        end
-        for idx, item in ipairs(res) do
-            buildToolboxCard(item, pg * 20 + idx)
-        end
-        tbPageNum = pg
-        tbLastKw = kw
-        tbHasMore = #res >= 10
-        tbMoreBtn.Visible = tbHasMore
-        tbMoreBtn.Text = "MUAT LEBIH BANYAK • HAL " .. tostring(pg + 2)
-        tbStatusLbl.Text = '"' .. kw .. '" • ' .. tostring(#res) .. " hasil"
-        tbStatusLbl.TextColor3 = C.ok
-    end)
-end
-
-for cat, b in pairs(tbCatBtns) do
-    b.MouseButton1Click:Connect(function()
-        if tbBusy or tbActiveCat == cat then return end
-        tbActiveCat = cat
-        tbSearchInput.Text = ""
-        for k, btn in pairs(tbCatBtns) do
-            local act = (k == cat)
-            btn.BackgroundColor3 = act and C.bg0 or C.bg2
-            btn.TextColor3 = act and C.txt0 or C.txt2
-        end
-        loadToolboxPage(ToolboxDefaults[cat], 0)
-    end)
-end
-
-tbSearchBtn.MouseButton1Click:Connect(function()
-    local kw = tbSearchInput.Text:match("^%s*(.-)%s*$")
-    loadToolboxPage((kw and kw ~= "") and kw or ToolboxDefaults[tbActiveCat], 0)
-end)
-
-tbSearchInput.FocusLost:Connect(function(enterPressed)
-    if enterPressed then
-        local kw = tbSearchInput.Text:match("^%s*(.-)%s*$")
-        loadToolboxPage((kw and kw ~= "") and kw or ToolboxDefaults[tbActiveCat], 0)
-    end
-end)
-
-tbMoreBtn.MouseButton1Click:Connect(function()
-    if tbHasMore and not tbBusy then
-        loadToolboxPage(tbLastKw, tbPageNum + 1)
-    end
-end)
-
--- ════════════════════════════════
---   PAGE 3: VOICE CHAT
+--   PAGE 2: VOICE CHAT
 -- ════════════════════════════════
 local voicePage = Instance.new("Frame")
 voicePage.Size = pageSize
@@ -1922,34 +1499,18 @@ end)
 -- ════════════════════════════════
 --   TAB SWITCHING & PANEL CONTROLS
 -- ════════════════════════════════
-local activeTab = "Import"
-local toolboxInitialized = false
-
 local function setTab(tabName)
-    activeTab = tabName
-    importPage.Visible  = (tabName == "Import")
-    toolboxPage.Visible = (tabName == "Toolbox")
-    voicePage.Visible   = (tabName == "Voice")
+    importPage.Visible = (tabName == "Import")
+    voicePage.Visible  = (tabName == "Voice")
 
-    local map = {
-        { btn = tabImportBtn,  name = "Import" },
-        { btn = tabToolboxBtn, name = "Toolbox" },
-        { btn = tabVoiceBtn,   name = "Voice" },
-    }
-    for _, item in ipairs(map) do
-        local act = (item.name == tabName)
-        item.btn.BackgroundColor3 = act and C.bg0 or C.bg2
-        item.btn.TextColor3 = act and C.txt0 or C.txt2
-    end
+    tabImportBtn.BackgroundColor3 = (tabName == "Import") and C.bg0 or C.bg2
+    tabImportBtn.TextColor3       = (tabName == "Import") and C.txt0 or C.txt2
 
-    if tabName == "Toolbox" and not toolboxInitialized then
-        toolboxInitialized = true
-        loadToolboxPage(ToolboxDefaults[tbActiveCat], 0)
-    end
+    tabVoiceBtn.BackgroundColor3  = (tabName == "Voice") and C.bg0 or C.bg2
+    tabVoiceBtn.TextColor3        = (tabName == "Voice") and C.txt0 or C.txt2
 end
 
 tabImportBtn.MouseButton1Click:Connect(function() setTab("Import") end)
-tabToolboxBtn.MouseButton1Click:Connect(function() setTab("Toolbox") end)
 tabVoiceBtn.MouseButton1Click:Connect(function() setTab("Voice") end)
 
 local panelOpen = false
@@ -2082,5 +1643,5 @@ task.spawn(function()
 end)
 
 togglePanel(false)
-print("[IKYY Studio] RBXM/RBXL Importer + Toolbox + Voice " .. VERSION .. " loaded!")
+print("[IKYY Studio] RBXM/RBXL Importer + Voice " .. VERSION .. " loaded!")
 -- ====by ikyy
