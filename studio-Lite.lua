@@ -1,4 +1,4 @@
--- ==== SCRIPT IMPOORT by ikyy PAKE INI (+ VOICE CHAT)
+-- ==== SCRIPT IMPOORT by ikyy PAKE INI
 
 if not game:IsLoaded() then
     game.Loaded:Wait()
@@ -50,41 +50,9 @@ local C = {
     hiWhite    = Color3.fromRGB(255, 255, 255),
     ok         = Color3.fromRGB(20,  120, 70),
     warn       = Color3.fromRGB(140, 95,  10),
-    err        = Color3.fromRGB(175, 35,  45),
 }
 
 local totalLoaded = 0
-
--- ════════════════════════════════
---   HTTP HELPER
--- ════════════════════════════════
-local function httpRequest(url, method, headers, body)
-    method = method or "GET"
-    headers = headers or {}
-    headers["User-Agent"] = headers["User-Agent"] or "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
-
-    local reqFn = request or http_request or (syn and syn.request) or (fluxus and fluxus.request)
-    if type(reqFn) == "function" then
-        local ok, res = pcall(reqFn, {
-            Url = url,
-            Method = method,
-            Headers = headers,
-            Body = body,
-        })
-        if ok and type(res) == "table" then
-            return res.Body, res.StatusCode
-        end
-    end
-
-    if method == "GET" then
-        local ok, res = pcall(function() return game:HttpGet(url, true) end)
-        if ok and type(res) == "string" then
-            return res, 200
-        end
-    end
-
-    return nil, nil
-end
 
 -- ════════════════════════════════
 --   RBXM PARSER
@@ -785,48 +753,6 @@ local function scanAll()
 end
 
 -- ════════════════════════════════
---   VOICE CHAT LOGIC
--- ════════════════════════════════
-local function setVoiceChatEnabled(apiKey, universeId, enabled)
-    apiKey = tostring(apiKey or ""):match("^%s*(.-)%s*$")
-    universeId = tostring(universeId or ""):match("^%s*(.-)%s*$")
-
-    if apiKey == "" then return false, "API Key kosong" end
-    if universeId == "" or not tonumber(universeId) then return false, "Universe ID tidak valid" end
-
-    local endpoint = "https://apis.roblox.com/cloud/v2/universes/" .. universeId
-    local payload = HttpService:JSONEncode({
-        voiceChat = {
-            isUniverseEnabledForVoice = enabled and true or false,
-        },
-    })
-
-    local body, status = httpRequest(endpoint, "PATCH", {
-        ["x-api-key"] = apiKey,
-        ["Content-Type"] = "application/json",
-    }, payload)
-
-    if status and (status == 200 or status == 204) then
-        return true, nil
-    end
-
-    local errMsg = "Request gagal (" .. tostring(status or "?") .. ")"
-    if body and #body > 0 then
-        local ok, parsed = pcall(function() return HttpService:JSONDecode(body) end)
-        if ok and type(parsed) == "table" then
-            if parsed.message then
-                errMsg = tostring(parsed.message)
-            elseif type(parsed.errors) == "table" and parsed.errors[1] and parsed.errors[1].message then
-                errMsg = tostring(parsed.errors[1].message)
-            end
-        else
-            errMsg = body:sub(1, 100)
-        end
-    end
-    return false, errMsg
-end
-
--- ════════════════════════════════
 --   DESTROY OLD GUI & BUILD GUI
 -- ════════════════════════════════
 for _, name in ipairs({ "MA_Importer", "LANGZImporterUI", "VNY_Importer", "IKYY_Importer" }) do
@@ -917,7 +843,7 @@ local function shimmerBtn(btn)
     return gradient
 end
 
-local function lbl(parent, txt, sz, pos, col, fs, font, xalign, wrapped)
+local function lbl(parent, txt, sz, pos, col, fs, font, xalign)
     local l = Instance.new("TextLabel")
     l.Size = sz
     l.Position = pos
@@ -927,8 +853,7 @@ local function lbl(parent, txt, sz, pos, col, fs, font, xalign, wrapped)
     l.TextSize = fs or 10
     l.Font = font or Enum.Font.Gotham
     l.TextXAlignment = xalign or Enum.TextXAlignment.Left
-    l.TextWrapped = wrapped or false
-    l.TextTruncate = wrapped and Enum.TextTruncate.None or Enum.TextTruncate.AtEnd
+    l.TextTruncate = Enum.TextTruncate.AtEnd
     l.ZIndex = 18
     l.Parent = parent
     return l
@@ -975,10 +900,11 @@ ActiveDot.ZIndex = 21
 ActiveDot.Parent = ToolbarBtn
 corner(ActiveDot, 10)
 
+-- Panel utama persegi empat lebih kecil & rapi di tengah layar (360 x 360)
 local Panel = Instance.new("Frame")
 Panel.Name = "MainPanel"
-Panel.Size = UDim2.new(0, 360, 0, 386)
-Panel.Position = UDim2.new(0.5, -180, 0.5, -193)
+Panel.Size = UDim2.new(0, 360, 0, 360)
+Panel.Position = UDim2.new(0.5, -180, 0.5, -180)
 Panel.BackgroundColor3 = C.bg0
 Panel.BorderSizePixel = 0
 Panel.Visible = false
@@ -998,50 +924,22 @@ mainCard.ZIndex = 16
 mainCard.Parent = Panel
 corner(mainCard, 12)
 
-lbl(mainCard, "IKYY IMPORTER", UDim2.new(1, -52, 0, 18), UDim2.new(0, 12, 0, 9), C.txt0, 12, "GothamBold", "Left")
-lbl(mainCard, "RBXL / RBXM • VOICE (" .. VERSION .. ")", UDim2.new(1, -52, 0, 11), UDim2.new(0, 12, 0, 26), C.txt2, 8, "Gotham", "Left")
+lbl(mainCard, "IKYY IMPORTER", UDim2.new(1, -52, 0, 18), UDim2.new(0, 12, 0, 10), C.txt0, 12, "GothamBold", "Left")
+lbl(mainCard, "RBXL / RBXM (" .. VERSION .. ")", UDim2.new(1, -52, 0, 11), UDim2.new(0, 12, 0, 27), C.txt2, 8, "Gotham", "Left")
 
 local CloseBtn = mkBtn(Panel, "X", UDim2.new(0, 26, 0, 26), UDim2.new(1, -36, 0, 9), C.bg2, C.txt0, 11)
 corner(CloseBtn, 6)
 stroke(CloseBtn, C.border, 1)
 addHover(CloseBtn, C.bg2, C.bg4)
 
--- Tab Bar: IMPORT | VOICE
-local tabBar = Instance.new("Frame")
-tabBar.Size = UDim2.new(1, -24, 0, 24)
-tabBar.Position = UDim2.new(0, 12, 0, 42)
-tabBar.BackgroundColor3 = C.bg2
-tabBar.BorderSizePixel = 0
-tabBar.ZIndex = 17
-tabBar.Parent = mainCard
-corner(tabBar, 6)
-stroke(tabBar, C.border, 1)
-
-local tabImportBtn = mkBtn(tabBar, "IMPORT", UDim2.new(0.5, -3, 1, -4), UDim2.new(0, 2, 0, 2), C.bg0, C.txt0, 8)
-local tabVoiceBtn  = mkBtn(tabBar, "VOICE",  UDim2.new(0.5, -3, 1, -4), UDim2.new(0.5, 1, 0, 2), C.bg2, C.txt2, 8)
-corner(tabImportBtn, 5)
-corner(tabVoiceBtn, 5)
-
-local pageSize = UDim2.new(1, -24, 1, -78)
-local pagePos  = UDim2.new(0, 12, 0, 70)
-
--- ════════════════════════════════
---   PAGE 1: IMPORT
--- ════════════════════════════════
-local importPage = Instance.new("Frame")
-importPage.Size = pageSize
-importPage.Position = pagePos
-importPage.BackgroundTransparency = 1
-importPage.ZIndex = 17
-importPage.Parent = mainCard
-
+-- Kolom pencarian
 local leftSearchRow = Instance.new("Frame")
-leftSearchRow.Size = UDim2.new(1, 0, 0, 28)
-leftSearchRow.Position = UDim2.new(0, 0, 0, 0)
+leftSearchRow.Size = UDim2.new(1, -24, 0, 28)
+leftSearchRow.Position = UDim2.new(0, 12, 0, 44)
 leftSearchRow.BackgroundColor3 = C.bg2
 leftSearchRow.BorderSizePixel = 0
 leftSearchRow.ZIndex = 17
-leftSearchRow.Parent = importPage
+leftSearchRow.Parent = mainCard
 corner(leftSearchRow, 7)
 stroke(leftSearchRow, C.border, 1.2)
 
@@ -1060,16 +958,17 @@ leftSearchInput.ClearTextOnFocus = false
 leftSearchInput.ZIndex = 18
 leftSearchInput.Parent = leftSearchRow
 
+-- Daftar file
 local leftFileScroll = Instance.new("ScrollingFrame")
-leftFileScroll.Size = UDim2.new(1, 0, 0, 128)
-leftFileScroll.Position = UDim2.new(0, 0, 0, 34)
+leftFileScroll.Size = UDim2.new(1, -24, 0, 134)
+leftFileScroll.Position = UDim2.new(0, 12, 0, 78)
 leftFileScroll.BackgroundColor3 = C.bg2
 leftFileScroll.BorderSizePixel = 0
 leftFileScroll.ScrollBarThickness = 3
 leftFileScroll.ScrollBarImageColor3 = C.borderHi
 leftFileScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
 leftFileScroll.ZIndex = 17
-leftFileScroll.Parent = importPage
+leftFileScroll.Parent = mainCard
 corner(leftFileScroll, 7)
 stroke(leftFileScroll, C.border, 1.2)
 
@@ -1103,19 +1002,21 @@ leftEmptyLbl.TextYAlignment = Enum.TextYAlignment.Center
 leftEmptyLbl.ZIndex = 18
 leftEmptyLbl.Parent = leftFileScroll
 
-local scanBtn = mkBtn(importPage, "SCAN", UDim2.new(1, 0, 0, 34), UDim2.new(0, 0, 0, 168), C.btnWhite, C.txt0, 11)
+-- Tombol SCAN
+local scanBtn = mkBtn(mainCard, "SCAN", UDim2.new(1, -24, 0, 36), UDim2.new(0, 12, 0, 218), C.btnWhite, C.txt0, 11)
 corner(scanBtn, 7)
 stroke(scanBtn, C.border, 1.2)
 shimmerBtn(scanBtn)
 addHover(scanBtn, C.btnWhite, C.btnWhiteH)
 
+-- Progress & status box
 local progContainer = Instance.new("Frame")
-progContainer.Size = UDim2.new(1, 0, 0, 94)
-progContainer.Position = UDim2.new(0, 0, 0, 208)
+progContainer.Size = UDim2.new(1, -24, 0, 88)
+progContainer.Position = UDim2.new(0, 12, 0, 260)
 progContainer.BackgroundColor3 = C.bg2
 progContainer.BorderSizePixel = 0
 progContainer.ZIndex = 17
-progContainer.Parent = importPage
+progContainer.Parent = mainCard
 corner(progContainer, 7)
 stroke(progContainer, C.border, 1.2)
 
@@ -1145,7 +1046,7 @@ local selectedInfo = lbl(progContainer, "File: Belum dipilih", UDim2.new(1, -14,
 
 local infoBar = Instance.new("Frame")
 infoBar.Size = UDim2.new(1, -14, 0, 14)
-infoBar.Position = UDim2.new(0, 7, 0, 70)
+infoBar.Position = UDim2.new(0, 7, 0, 68)
 infoBar.BackgroundTransparency = 1
 infoBar.BorderSizePixel = 0
 infoBar.ZIndex = 17
@@ -1338,181 +1239,6 @@ scanBtn.MouseButton1Click:Connect(function()
     end)
 end)
 
--- ════════════════════════════════
---   PAGE 2: VOICE CHAT
--- ════════════════════════════════
-local voicePage = Instance.new("Frame")
-voicePage.Size = pageSize
-voicePage.Position = pagePos
-voicePage.BackgroundTransparency = 1
-voicePage.Visible = false
-voicePage.ZIndex = 17
-voicePage.Parent = mainCard
-
-local vcInfoBox = Instance.new("Frame")
-vcInfoBox.Size = UDim2.new(1, 0, 0, 56)
-vcInfoBox.Position = UDim2.new(0, 0, 0, 0)
-vcInfoBox.BackgroundColor3 = C.bg2
-vcInfoBox.BorderSizePixel = 0
-vcInfoBox.ZIndex = 17
-vcInfoBox.Parent = voicePage
-corner(vcInfoBox, 7)
-stroke(vcInfoBox, C.border, 1.2)
-
-lbl(vcInfoBox, "OPEN CLOUD VOICE SETTINGS", UDim2.new(1, -14, 0, 14), UDim2.new(0, 7, 0, 5), C.txt0, 9, "GothamBold", "Left")
-lbl(vcInfoBox, "Scope: universe-voice-settings:write • IP: 0.0.0.0/0 • Isi Universe ID target.", UDim2.new(1, -14, 0, 28), UDim2.new(0, 7, 0, 21), C.txt2, 8, "Gotham", "Left", true)
-
-lbl(voicePage, "API KEY", UDim2.new(1, 0, 0, 13), UDim2.new(0, 0, 0, 62), C.txt1, 8, "GothamBold", "Left")
-
-local vcKeyRow = Instance.new("Frame")
-vcKeyRow.Size = UDim2.new(1, 0, 0, 30)
-vcKeyRow.Position = UDim2.new(0, 0, 0, 77)
-vcKeyRow.BackgroundColor3 = C.bg2
-vcKeyRow.BorderSizePixel = 0
-vcKeyRow.ZIndex = 17
-vcKeyRow.Parent = voicePage
-corner(vcKeyRow, 7)
-stroke(vcKeyRow, C.border, 1.2)
-
-local vcKeyInput = Instance.new("TextBox")
-vcKeyInput.Size = UDim2.new(1, -60, 1, 0)
-vcKeyInput.Position = UDim2.new(0, 7, 0, 0)
-vcKeyInput.BackgroundTransparency = 1
-vcKeyInput.Text = ""
-vcKeyInput.PlaceholderText = "Paste Open Cloud API Key..."
-vcKeyInput.PlaceholderColor3 = C.txt3
-vcKeyInput.TextColor3 = C.txt0
-vcKeyInput.Font = Enum.Font.Gotham
-vcKeyInput.TextSize = 9
-vcKeyInput.TextXAlignment = Enum.TextXAlignment.Left
-vcKeyInput.ClearTextOnFocus = false
-vcKeyInput.ZIndex = 18
-vcKeyInput.Parent = vcKeyRow
-
-local vcCopyBtn = mkBtn(vcKeyRow, "COPY", UDim2.new(0, 46, 0, 22), UDim2.new(1, -50, 0.5, -11), C.bg0, C.txt0, 8)
-corner(vcCopyBtn, 5)
-stroke(vcCopyBtn, C.border, 1)
-addHover(vcCopyBtn, C.bg0, C.bg4)
-
-lbl(voicePage, "UNIVERSE ID", UDim2.new(1, 0, 0, 13), UDim2.new(0, 0, 0, 113), C.txt1, 8, "GothamBold", "Left")
-
-local vcUnivRow = Instance.new("Frame")
-vcUnivRow.Size = UDim2.new(1, 0, 0, 30)
-vcUnivRow.Position = UDim2.new(0, 0, 0, 128)
-vcUnivRow.BackgroundColor3 = C.bg2
-vcUnivRow.BorderSizePixel = 0
-vcUnivRow.ZIndex = 17
-vcUnivRow.Parent = voicePage
-corner(vcUnivRow, 7)
-stroke(vcUnivRow, C.border, 1.2)
-
-local vcUnivInput = Instance.new("TextBox")
-vcUnivInput.Size = UDim2.new(1, -14, 1, 0)
-vcUnivInput.Position = UDim2.new(0, 7, 0, 0)
-vcUnivInput.BackgroundTransparency = 1
-vcUnivInput.Text = tostring(game.GameId)
-vcUnivInput.PlaceholderText = "Universe ID..."
-vcUnivInput.PlaceholderColor3 = C.txt3
-vcUnivInput.TextColor3 = C.txt0
-vcUnivInput.Font = Enum.Font.Gotham
-vcUnivInput.TextSize = 9
-vcUnivInput.TextXAlignment = Enum.TextXAlignment.Left
-vcUnivInput.ClearTextOnFocus = false
-vcUnivInput.ZIndex = 18
-vcUnivInput.Parent = vcUnivRow
-
-local vcToggleRow = Instance.new("Frame")
-vcToggleRow.Size = UDim2.new(1, 0, 0, 34)
-vcToggleRow.Position = UDim2.new(0, 0, 0, 166)
-vcToggleRow.BackgroundColor3 = C.bg2
-vcToggleRow.BorderSizePixel = 0
-vcToggleRow.ZIndex = 17
-vcToggleRow.Parent = voicePage
-corner(vcToggleRow, 7)
-stroke(vcToggleRow, C.border, 1.2)
-
-local vcStateLbl = lbl(vcToggleRow, "Voice Chat: OFF", UDim2.new(1, -90, 1, 0), UDim2.new(0, 8, 0, 0), C.txt2, 9, "GothamBold", "Left")
-local vcToggleBtn = mkBtn(vcToggleRow, "OFF", UDim2.new(0, 68, 0, 24), UDim2.new(1, -74, 0.5, -12), C.bg0, C.txt0, 8)
-corner(vcToggleBtn, 5)
-stroke(vcToggleBtn, C.border, 1)
-addHover(vcToggleBtn, C.bg0, C.bg4)
-
-local vcEnabled = false
-vcToggleBtn.MouseButton1Click:Connect(function()
-    vcEnabled = not vcEnabled
-    vcToggleBtn.Text = vcEnabled and "ON" or "OFF"
-    vcToggleBtn.TextColor3 = vcEnabled and C.ok or C.txt0
-    vcStateLbl.Text = vcEnabled and "Voice Chat: ON" or "Voice Chat: OFF"
-    vcStateLbl.TextColor3 = vcEnabled and C.ok or C.txt2
-end)
-
-vcCopyBtn.MouseButton1Click:Connect(function()
-    if vcKeyInput.Text == "" then return end
-    local clipFn = setclipboard or (syn and syn.write_clipboard)
-    if type(clipFn) == "function" then
-        pcall(clipFn, vcKeyInput.Text)
-        vcCopyBtn.Text = "COPIED"
-        task.wait(1)
-        vcCopyBtn.Text = "COPY"
-    end
-end)
-
-local vcApplyBtn = mkBtn(voicePage, "TERAPKAN VOICE CHAT", UDim2.new(1, 0, 0, 34), UDim2.new(0, 0, 0, 208), C.btnWhite, C.txt0, 10)
-corner(vcApplyBtn, 7)
-stroke(vcApplyBtn, C.border, 1.2)
-shimmerBtn(vcApplyBtn)
-addHover(vcApplyBtn, C.btnWhite, C.btnWhiteH)
-
-local vcStatusBox = Instance.new("Frame")
-vcStatusBox.Size = UDim2.new(1, 0, 0, 52)
-vcStatusBox.Position = UDim2.new(0, 0, 0, 250)
-vcStatusBox.BackgroundColor3 = C.bg2
-vcStatusBox.BorderSizePixel = 0
-vcStatusBox.ZIndex = 17
-vcStatusBox.Parent = voicePage
-corner(vcStatusBox, 7)
-stroke(vcStatusBox, C.border, 1.2)
-
-local vcStatusLbl = lbl(vcStatusBox, "Siap mengirim pengaturan Voice Chat ke Open Cloud.", UDim2.new(1, -14, 1, -10), UDim2.new(0, 7, 0, 5), C.txt1, 8, "Gotham", "Left", true)
-
-vcApplyBtn.MouseButton1Click:Connect(function()
-    if not vcApplyBtn.Active then return end
-    vcApplyBtn.Active = false
-    vcApplyBtn.Text = "MEMPROSES..."
-    vcStatusLbl.Text = "Menghubungi Roblox Open Cloud..."
-    vcStatusLbl.TextColor3 = C.warn
-
-    task.spawn(function()
-        local ok, err = setVoiceChatEnabled(vcKeyInput.Text, vcUnivInput.Text, vcEnabled)
-        if ok then
-            vcStatusLbl.Text = "Berhasil: Voice Chat " .. (vcEnabled and "DIAKTIFKAN" or "DINONAKTIFKAN") .. " (Universe " .. tostring(vcUnivInput.Text) .. ")"
-            vcStatusLbl.TextColor3 = C.ok
-        else
-            vcStatusLbl.Text = "Gagal: " .. tostring(err or "Terjadi kesalahan")
-            vcStatusLbl.TextColor3 = C.err
-        end
-        vcApplyBtn.Text = "TERAPKAN VOICE CHAT"
-        vcApplyBtn.Active = true
-    end)
-end)
-
--- ════════════════════════════════
---   TAB SWITCHING & PANEL CONTROLS
--- ════════════════════════════════
-local function setTab(tabName)
-    importPage.Visible = (tabName == "Import")
-    voicePage.Visible  = (tabName == "Voice")
-
-    tabImportBtn.BackgroundColor3 = (tabName == "Import") and C.bg0 or C.bg2
-    tabImportBtn.TextColor3       = (tabName == "Import") and C.txt0 or C.txt2
-
-    tabVoiceBtn.BackgroundColor3  = (tabName == "Voice") and C.bg0 or C.bg2
-    tabVoiceBtn.TextColor3        = (tabName == "Voice") and C.txt0 or C.txt2
-end
-
-tabImportBtn.MouseButton1Click:Connect(function() setTab("Import") end)
-tabVoiceBtn.MouseButton1Click:Connect(function() setTab("Voice") end)
-
 local panelOpen = false
 local function togglePanel(f)
     if f ~= nil then
@@ -1537,7 +1263,7 @@ Panel.InputBegan:Connect(function(i)
 end)
 
 Panel.InputChanged:Connect(function(i)
-    if drag and (i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseMovement) then
+    if drag and (i.UserInputType == Enum.UserInputType.Touch or i.UserInputType.MouseMovement) then
         local d = i.Position - dragStart
         Panel.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
     end
@@ -1643,5 +1369,5 @@ task.spawn(function()
 end)
 
 togglePanel(false)
-print("[IKYY Studio] RBXM/RBXL Importer + Voice " .. VERSION .. " loaded!")
+print("[IKYY Studio] RBXM/RBXL Importer " .. VERSION .. " loaded!")
 -- ====by ikyy
