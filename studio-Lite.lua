@@ -1,11 +1,12 @@
--- BY IKYY (VNY Studio RBXM/RBXL Importer - Centered Medium Square GUI)
+-- ====by ikyy
+
 if not game:IsLoaded() then
     game.Loaded:Wait()
 end
 
-local ALLOWED_PLACE_ID = 0 -- 0 = semua place; isi angka PlaceId jika ingin membatasi
+local ALLOWED_PLACE_ID = 0
 if ALLOWED_PLACE_ID ~= 0 and game.PlaceId ~= ALLOWED_PLACE_ID then
-    warn("[VNY Importer] PlaceId tidak diizinkan: " .. tostring(game.PlaceId))
+    warn("[IKYY Importer] PlaceId tidak diizinkan: " .. tostring(game.PlaceId))
     return
 end
 
@@ -28,24 +29,27 @@ local VERSION = "v20.0"
 
 _G.MA_IMPORTER_SOURCES = _G.MA_IMPORTER_SOURCES or {}
 
+-- ════════════════════════════════
+--   PALETTE (White & Soft Gray — IKYY Style)
+-- ════════════════════════════════
 local C = {
-    bg0        = Color3.fromRGB(5,   5,   5),
-    bg1        = Color3.fromRGB(10,  10,  10),
-    bg2        = Color3.fromRGB(15,  15,  15),
-    bg3        = Color3.fromRGB(20,  20,  20),
-    bg4        = Color3.fromRGB(28,  28,  28),
-    border     = Color3.fromRGB(45,  80,  160),
-    borderHi   = Color3.fromRGB(70,  120, 200),
-    borderGlow = Color3.fromRGB(60,  100, 180),
-    darkBlue   = Color3.fromRGB(20,  40,  95),
-    darkBlueH  = Color3.fromRGB(35,  65,  140),
-    txt0       = Color3.fromRGB(240, 240, 240),
-    txt1       = Color3.fromRGB(180, 180, 180),
-    txt2       = Color3.fromRGB(120, 120, 120),
-    txt3       = Color3.fromRGB(70,  70,  70),
+    bg0        = Color3.fromRGB(255, 255, 255),
+    bg1        = Color3.fromRGB(250, 250, 252),
+    bg2        = Color3.fromRGB(244, 244, 247),
+    bg3        = Color3.fromRGB(238, 238, 242),
+    bg4        = Color3.fromRGB(230, 230, 236),
+    border     = Color3.fromRGB(215, 215, 222),
+    borderHi   = Color3.fromRGB(190, 190, 200),
+    borderGlow = Color3.fromRGB(220, 220, 228),
+    btnWhite   = Color3.fromRGB(242, 242, 246),
+    btnWhiteH  = Color3.fromRGB(228, 228, 235),
+    txt0       = Color3.fromRGB(15,  15,  15),
+    txt1       = Color3.fromRGB(25,  25,  25),
+    txt2       = Color3.fromRGB(55,  55,  55),
+    txt3       = Color3.fromRGB(90,  90,  90),
     hiWhite    = Color3.fromRGB(255, 255, 255),
-    ok         = Color3.fromRGB(100, 200, 150),
-    warn       = Color3.fromRGB(220, 180, 80),
+    ok         = Color3.fromRGB(20,  120, 70),
+    warn       = Color3.fromRGB(140, 95,  10),
 }
 
 local totalLoaded = 0
@@ -440,13 +444,13 @@ local function injectStudioLiteUI(scr, sourceMap)
         local _np = string.char(0)
         realSource = realSource:gsub(_np .. "*$", "")
     else
-        realSource = "-- [VNY Importer] Source tidak ditemukan."
+        realSource = "-- [IKYY Importer] Source tidak ditemukan."
     end
 
     _G.MA_IMPORTER_SOURCES[scr] = realSource
     local UI_TEXT = realSource
     if #UI_TEXT > 150000 then
-        UI_TEXT = "-- [VNY Importer] Source terlalu panjang.\n\n"
+        UI_TEXT = "-- [IKYY Importer] Source terlalu panjang.\n\n"
             .. string.sub(UI_TEXT, 1, 150000)
             .. "\n\n... [TERPOTONG]"
     end
@@ -751,13 +755,13 @@ end
 -- ════════════════════════════════
 --   DESTROY OLD GUI & BUILD GUI
 -- ════════════════════════════════
-for _, name in ipairs({ "MA_Importer", "LANGZImporterUI", "VNY_Importer" }) do
+for _, name in ipairs({ "MA_Importer", "LANGZImporterUI", "VNY_Importer", "IKYY_Importer" }) do
     local old = CoreDest:FindFirstChild(name)
     if old then old:Destroy() end
 end
 
 local ScreenGui = Instance.new("ScreenGui")
-ScreenGui.Name = "VNY_Importer"
+ScreenGui.Name = "IKYY_Importer"
 ScreenGui.ResetOnSpawn = false
 ScreenGui.IgnoreGuiInset = true
 ScreenGui.DisplayOrder = 999
@@ -766,7 +770,7 @@ ScreenGui.Parent = CoreDest
 
 local function corner(p, r)
     local c = Instance.new("UICorner")
-    c.CornerRadius = UDim.new(0, r or 8)
+    c.CornerRadius = UDim.new(0, r or 7)
     c.Parent = p
     return c
 end
@@ -774,9 +778,9 @@ end
 local function glow(p, col, th)
     local s = Instance.new("UIStroke")
     s.Color = col or C.borderGlow
-    s.Thickness = (th or 1) + 1.5
+    s.Thickness = (th or 1) + 1
     s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-    s.Transparency = 0.6
+    s.Transparency = 0.35
     s.Parent = p
     return s
 end
@@ -784,18 +788,18 @@ end
 local function stroke(p, col, th)
     local s = Instance.new("UIStroke")
     s.Color = col or C.border
-    s.Thickness = th or 2
+    s.Thickness = th or 1.2
     s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
     s.Parent = p
 
     local gradient = Instance.new("UIGradient")
-    gradient.Name = "VNYShimmer"
+    gradient.Name = "IKYYShimmer"
     gradient.Color = ColorSequence.new({
-        ColorSequenceKeypoint.new(0,   Color3.fromRGB(30,  60,  140)),
-        ColorSequenceKeypoint.new(0.4, Color3.fromRGB(50,  90,  180)),
-        ColorSequenceKeypoint.new(0.5, Color3.fromRGB(100, 150, 255)),
-        ColorSequenceKeypoint.new(0.6, Color3.fromRGB(50,  90,  180)),
-        ColorSequenceKeypoint.new(1,   Color3.fromRGB(30,  60,  140)),
+        ColorSequenceKeypoint.new(0,   Color3.fromRGB(225, 225, 232)),
+        ColorSequenceKeypoint.new(0.4, Color3.fromRGB(245, 245, 250)),
+        ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 255, 255)),
+        ColorSequenceKeypoint.new(0.6, Color3.fromRGB(245, 245, 250)),
+        ColorSequenceKeypoint.new(1,   Color3.fromRGB(225, 225, 232)),
     })
     gradient.Rotation = 120
     gradient.Parent = s
@@ -815,13 +819,13 @@ end
 
 local function shimmerBtn(btn)
     local gradient = Instance.new("UIGradient")
-    gradient.Name = "VNYBtnShimmer"
+    gradient.Name = "IKYYBtnShimmer"
     gradient.Color = ColorSequence.new({
-        ColorSequenceKeypoint.new(0,    Color3.fromRGB(15, 30,  70)),
-        ColorSequenceKeypoint.new(0.35, Color3.fromRGB(25, 50,  110)),
-        ColorSequenceKeypoint.new(0.5,  Color3.fromRGB(55, 100, 200)),
-        ColorSequenceKeypoint.new(0.65, Color3.fromRGB(25, 50,  110)),
-        ColorSequenceKeypoint.new(1,    Color3.fromRGB(15, 30,  70)),
+        ColorSequenceKeypoint.new(0,    Color3.fromRGB(236, 236, 242)),
+        ColorSequenceKeypoint.new(0.35, Color3.fromRGB(246, 246, 250)),
+        ColorSequenceKeypoint.new(0.5,  Color3.fromRGB(255, 255, 255)),
+        ColorSequenceKeypoint.new(0.65, Color3.fromRGB(246, 246, 250)),
+        ColorSequenceKeypoint.new(1,    Color3.fromRGB(236, 236, 242)),
     })
     gradient.Rotation = 45
     gradient.Parent = btn
@@ -845,8 +849,8 @@ local function lbl(parent, txt, sz, pos, col, fs, font, xalign)
     l.Position = pos
     l.BackgroundTransparency = 1
     l.Text = txt
-    l.TextColor3 = col or C.txt1
-    l.TextSize = fs or 11
+    l.TextColor3 = col or C.txt0
+    l.TextSize = fs or 10
     l.Font = font or Enum.Font.Gotham
     l.TextXAlignment = xalign or Enum.TextXAlignment.Left
     l.TextTruncate = Enum.TextTruncate.AtEnd
@@ -880,36 +884,36 @@ local function addHover(btn, n, h)
     end)
 end
 
--- Tombol toggle VNY
-local ToolbarBtn = mkBtn(ScreenGui, "VNY", UDim2.new(0, 56, 0, 32), UDim2.new(0, 24, 0, 24), C.bg1, C.borderHi, 11)
-corner(ToolbarBtn, 8)
+-- Letak icon tetap seperti sebelumnya
+local ToolbarBtn = mkBtn(ScreenGui, "IKYY", UDim2.new(0, 52, 0, 30), UDim2.new(0, 710, 0, 38), C.bg0, C.txt0, 10)
+corner(ToolbarBtn, 7)
 glow(ToolbarBtn, C.borderGlow, 0.5)
-stroke(ToolbarBtn, C.border, 1.5)
-addHover(ToolbarBtn, C.bg1, C.bg3)
+stroke(ToolbarBtn, C.border, 1.2)
+addHover(ToolbarBtn, C.bg0, C.bg2)
 
 local ActiveDot = Instance.new("Frame")
-ActiveDot.Size = UDim2.new(0, 7, 0, 7)
-ActiveDot.Position = UDim2.new(1, -8, 0, 1)
+ActiveDot.Size = UDim2.new(0, 6, 0, 6)
+ActiveDot.Position = UDim2.new(1, -7, 0, 1)
 ActiveDot.BackgroundColor3 = C.txt3
 ActiveDot.BorderSizePixel = 0
 ActiveDot.ZIndex = 21
 ActiveDot.Parent = ToolbarBtn
 corner(ActiveDot, 10)
 
--- Panel utama persegi empat agak sedang di tengah layar (480 x 460)
+-- Panel utama persegi empat lebih kecil & rapi di tengah layar (360 x 360)
 local Panel = Instance.new("Frame")
 Panel.Name = "MainPanel"
-Panel.Size = UDim2.new(0, 480, 0, 460)
-Panel.Position = UDim2.new(0.5, -240, 0.5, -230)
+Panel.Size = UDim2.new(0, 360, 0, 360)
+Panel.Position = UDim2.new(0.5, -180, 0.5, -180)
 Panel.BackgroundColor3 = C.bg0
 Panel.BorderSizePixel = 0
 Panel.Visible = false
 Panel.ClipsDescendants = false
 Panel.ZIndex = 15
 Panel.Parent = ScreenGui
-corner(Panel, 16)
-glow(Panel, C.borderGlow, 1.5)
-stroke(Panel, C.border, 2.5)
+corner(Panel, 12)
+glow(Panel, C.borderGlow, 1)
+stroke(Panel, C.border, 1.5)
 
 local mainCard = Instance.new("Frame")
 mainCard.Size = UDim2.new(1, 0, 1, 0)
@@ -918,37 +922,37 @@ mainCard.BackgroundColor3 = C.bg1
 mainCard.BorderSizePixel = 0
 mainCard.ZIndex = 16
 mainCard.Parent = Panel
-corner(mainCard, 16)
+corner(mainCard, 12)
 
-lbl(mainCard, "VNY IMPORTER", UDim2.new(1, -60, 0, 20), UDim2.new(0, 14, 0, 12), C.txt0, 13, "GothamBold", "Left")
-lbl(mainCard, "RBXL / RBXM SQUARE LIBRARY (" .. VERSION .. ")", UDim2.new(1, -60, 0, 12), UDim2.new(0, 14, 0, 32), C.txt2, 9, "Gotham", "Left")
+lbl(mainCard, "IKYY IMPORTER", UDim2.new(1, -52, 0, 18), UDim2.new(0, 12, 0, 10), C.txt0, 12, "GothamBold", "Left")
+lbl(mainCard, "RBXL / RBXM (" .. VERSION .. ")", UDim2.new(1, -52, 0, 11), UDim2.new(0, 12, 0, 27), C.txt2, 8, "Gotham", "Left")
 
-local CloseBtn = mkBtn(Panel, "X", UDim2.new(0, 32, 0, 32), UDim2.new(1, -44, 0, 10), C.bg2, C.txt1, 13)
-corner(CloseBtn, 8)
+local CloseBtn = mkBtn(Panel, "X", UDim2.new(0, 26, 0, 26), UDim2.new(1, -36, 0, 9), C.bg2, C.txt0, 11)
+corner(CloseBtn, 6)
 stroke(CloseBtn, C.border, 1)
-addHover(CloseBtn, C.bg2, Color3.fromRGB(60, 20, 20))
+addHover(CloseBtn, C.bg2, C.bg4)
 
 -- Kolom pencarian
 local leftSearchRow = Instance.new("Frame")
-leftSearchRow.Size = UDim2.new(1, -28, 0, 32)
-leftSearchRow.Position = UDim2.new(0, 14, 0, 50)
+leftSearchRow.Size = UDim2.new(1, -24, 0, 28)
+leftSearchRow.Position = UDim2.new(0, 12, 0, 44)
 leftSearchRow.BackgroundColor3 = C.bg2
 leftSearchRow.BorderSizePixel = 0
 leftSearchRow.ZIndex = 17
 leftSearchRow.Parent = mainCard
-corner(leftSearchRow, 8)
-stroke(leftSearchRow, C.border, 1.5)
+corner(leftSearchRow, 7)
+stroke(leftSearchRow, C.border, 1.2)
 
 local leftSearchInput = Instance.new("TextBox")
-leftSearchInput.Size = UDim2.new(1, -16, 1, 0)
-leftSearchInput.Position = UDim2.new(0, 8, 0, 0)
+leftSearchInput.Size = UDim2.new(1, -14, 1, 0)
+leftSearchInput.Position = UDim2.new(0, 7, 0, 0)
 leftSearchInput.BackgroundTransparency = 1
 leftSearchInput.Text = ""
-leftSearchInput.PlaceholderText = "Search RBXL / RBXM files..."
+leftSearchInput.PlaceholderText = "Search files..."
 leftSearchInput.PlaceholderColor3 = C.txt3
 leftSearchInput.TextColor3 = C.txt0
 leftSearchInput.Font = Enum.Font.Gotham
-leftSearchInput.TextSize = 11
+leftSearchInput.TextSize = 10
 leftSearchInput.TextXAlignment = Enum.TextXAlignment.Left
 leftSearchInput.ClearTextOnFocus = false
 leftSearchInput.ZIndex = 18
@@ -956,42 +960,42 @@ leftSearchInput.Parent = leftSearchRow
 
 -- Daftar file
 local leftFileScroll = Instance.new("ScrollingFrame")
-leftFileScroll.Size = UDim2.new(1, -28, 0, 184)
-leftFileScroll.Position = UDim2.new(0, 14, 0, 90)
+leftFileScroll.Size = UDim2.new(1, -24, 0, 134)
+leftFileScroll.Position = UDim2.new(0, 12, 0, 78)
 leftFileScroll.BackgroundColor3 = C.bg2
 leftFileScroll.BorderSizePixel = 0
 leftFileScroll.ScrollBarThickness = 3
-leftFileScroll.ScrollBarImageColor3 = C.border
+leftFileScroll.ScrollBarImageColor3 = C.borderHi
 leftFileScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
 leftFileScroll.ZIndex = 17
 leftFileScroll.Parent = mainCard
-corner(leftFileScroll, 8)
-stroke(leftFileScroll, C.border, 1.5)
+corner(leftFileScroll, 7)
+stroke(leftFileScroll, C.border, 1.2)
 
 local leftFileLayout = Instance.new("UIListLayout")
-leftFileLayout.Padding = UDim.new(0, 6)
+leftFileLayout.Padding = UDim.new(0, 5)
 leftFileLayout.SortOrder = Enum.SortOrder.LayoutOrder
 leftFileLayout.Parent = leftFileScroll
 
 local leftFilePad = Instance.new("UIPadding")
-leftFilePad.PaddingLeft = UDim.new(0, 8)
-leftFilePad.PaddingRight = UDim.new(0, 8)
-leftFilePad.PaddingTop = UDim.new(0, 8)
-leftFilePad.PaddingBottom = UDim.new(0, 8)
+leftFilePad.PaddingLeft = UDim.new(0, 6)
+leftFilePad.PaddingRight = UDim.new(0, 6)
+leftFilePad.PaddingTop = UDim.new(0, 6)
+leftFilePad.PaddingBottom = UDim.new(0, 6)
 leftFilePad.Parent = leftFileScroll
 
 leftFileLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
-    leftFileScroll.CanvasSize = UDim2.new(0, 0, 0, leftFileLayout.AbsoluteContentSize.Y + 16)
+    leftFileScroll.CanvasSize = UDim2.new(0, 0, 0, leftFileLayout.AbsoluteContentSize.Y + 12)
 end)
 
 local leftEmptyLbl = Instance.new("TextLabel")
-leftEmptyLbl.Size = UDim2.new(1, -16, 1, 0)
-leftEmptyLbl.Position = UDim2.new(0, 8, 0, 0)
+leftEmptyLbl.Size = UDim2.new(1, -12, 1, 0)
+leftEmptyLbl.Position = UDim2.new(0, 6, 0, 0)
 leftEmptyLbl.BackgroundTransparency = 1
-leftEmptyLbl.Text = "Tekan SCAN untuk mencari file RBXL / RBXM"
+leftEmptyLbl.Text = "Tekan SCAN untuk mencari file"
 leftEmptyLbl.TextColor3 = C.txt2
 leftEmptyLbl.Font = Enum.Font.Gotham
-leftEmptyLbl.TextSize = 11
+leftEmptyLbl.TextSize = 10
 leftEmptyLbl.TextWrapped = true
 leftEmptyLbl.TextXAlignment = Enum.TextXAlignment.Center
 leftEmptyLbl.TextYAlignment = Enum.TextYAlignment.Center
@@ -999,58 +1003,58 @@ leftEmptyLbl.ZIndex = 18
 leftEmptyLbl.Parent = leftFileScroll
 
 -- Tombol SCAN
-local scanBtn = mkBtn(mainCard, "SCAN", UDim2.new(1, -28, 0, 44), UDim2.new(0, 14, 0, 282), C.darkBlue, C.txt0, 13)
-corner(scanBtn, 8)
-stroke(scanBtn, C.border, 2)
+local scanBtn = mkBtn(mainCard, "SCAN", UDim2.new(1, -24, 0, 36), UDim2.new(0, 12, 0, 218), C.btnWhite, C.txt0, 11)
+corner(scanBtn, 7)
+stroke(scanBtn, C.border, 1.2)
 shimmerBtn(scanBtn)
-addHover(scanBtn, C.darkBlue, C.darkBlueH)
+addHover(scanBtn, C.btnWhite, C.btnWhiteH)
 
 -- Progress & status box
 local progContainer = Instance.new("Frame")
-progContainer.Size = UDim2.new(1, -28, 0, 112)
-progContainer.Position = UDim2.new(0, 14, 0, 334)
+progContainer.Size = UDim2.new(1, -24, 0, 88)
+progContainer.Position = UDim2.new(0, 12, 0, 260)
 progContainer.BackgroundColor3 = C.bg2
 progContainer.BorderSizePixel = 0
 progContainer.ZIndex = 17
 progContainer.Parent = mainCard
-corner(progContainer, 8)
-stroke(progContainer, C.border, 1.5)
+corner(progContainer, 7)
+stroke(progContainer, C.border, 1.2)
 
-local progText = lbl(progContainer, "READY — " .. (serverFuncs and "Studio Lite Aktif" or "Mode Standalone"), UDim2.new(1, -16, 0, 16), UDim2.new(0, 8, 0, 8), C.txt1, 10, "GothamBold", "Left")
+local progText = lbl(progContainer, "READY — " .. (serverFuncs and "Studio Lite" or "Standalone"), UDim2.new(1, -14, 0, 14), UDim2.new(0, 7, 0, 6), C.txt0, 9, "GothamBold", "Left")
 
 local progBarBg = Instance.new("Frame")
-progBarBg.Size = UDim2.new(1, -16, 0, 16)
-progBarBg.Position = UDim2.new(0, 8, 0, 28)
+progBarBg.Size = UDim2.new(1, -14, 0, 13)
+progBarBg.Position = UDim2.new(0, 7, 0, 23)
 progBarBg.BackgroundColor3 = C.bg3
 progBarBg.BorderSizePixel = 0
 progBarBg.ZIndex = 17
 progBarBg.Parent = progContainer
-corner(progBarBg, 6)
+corner(progBarBg, 5)
 stroke(progBarBg, C.border, 1)
 
 local progBarFill = Instance.new("Frame")
 progBarFill.Size = UDim2.new(0, 0, 1, 0)
-progBarFill.BackgroundColor3 = C.darkBlue
+progBarFill.BackgroundColor3 = C.bg0
 progBarFill.BorderSizePixel = 0
 progBarFill.ZIndex = 18
 progBarFill.Parent = progBarBg
-corner(progBarFill, 5)
+corner(progBarFill, 4)
 shimmerBtn(progBarFill)
 
-local progPercent = lbl(progContainer, "0%", UDim2.new(1, -16, 0, 12), UDim2.new(0, 8, 0, 50), C.txt2, 9, "Gotham", "Right")
-local selectedInfo = lbl(progContainer, "File: Belum dipilih", UDim2.new(1, -16, 0, 14), UDim2.new(0, 8, 0, 64), C.txt1, 9, "Gotham", "Left")
+local progPercent = lbl(progContainer, "0%", UDim2.new(1, -14, 0, 11), UDim2.new(0, 7, 0, 39), C.txt1, 8, "GothamBold", "Right")
+local selectedInfo = lbl(progContainer, "File: Belum dipilih", UDim2.new(1, -14, 0, 13), UDim2.new(0, 7, 0, 51), C.txt1, 8, "Gotham", "Left")
 
 local infoBar = Instance.new("Frame")
-infoBar.Size = UDim2.new(1, -16, 0, 16)
-infoBar.Position = UDim2.new(0, 8, 0, 84)
+infoBar.Size = UDim2.new(1, -14, 0, 14)
+infoBar.Position = UDim2.new(0, 7, 0, 68)
 infoBar.BackgroundTransparency = 1
 infoBar.BorderSizePixel = 0
 infoBar.ZIndex = 17
 infoBar.Parent = progContainer
 
-local filesInfo = lbl(infoBar, "FILES 0", UDim2.new(0, 90, 1, 0), UDim2.new(0, 0, 0, 0), C.txt2, 9, "Gotham", "Left")
-local mbInfo = lbl(infoBar, "MB: 0.00", UDim2.new(0, 110, 1, 0), UDim2.new(0, 95, 0, 0), C.txt2, 9, "Gotham", "Left")
-local statusInfo = lbl(infoBar, "LOADED: 0", UDim2.new(0, 110, 1, 0), UDim2.new(1, -110, 0, 0), C.txt2, 9, "Gotham", "Right")
+local filesInfo = lbl(infoBar, "FILES 0", UDim2.new(0, 72, 1, 0), UDim2.new(0, 0, 0, 0), C.txt1, 8, "Gotham", "Left")
+local mbInfo = lbl(infoBar, "MB: 0.00", UDim2.new(0, 86, 1, 0), UDim2.new(0, 76, 0, 0), C.txt1, 8, "Gotham", "Left")
+local statusInfo = lbl(infoBar, "LOADED: 0", UDim2.new(0, 92, 1, 0), UDim2.new(1, -92, 0, 0), C.txt1, 8, "Gotham", "Right")
 
 local allFileCards = {}
 
@@ -1058,7 +1062,7 @@ local function buildFileCard(fileInfo)
     leftEmptyLbl.Visible = false
 
     local row = Instance.new("Frame")
-    row.Size = UDim2.new(1, 0, 0, 42)
+    row.Size = UDim2.new(1, 0, 0, 36)
     row.BackgroundColor3 = C.bg3
     row.BorderSizePixel = 0
     row.ZIndex = 18
@@ -1069,56 +1073,56 @@ local function buildFileCard(fileInfo)
     table.insert(allFileCards, { fileInfo = fileInfo, row = row })
 
     local badge = Instance.new("Frame")
-    badge.Size = UDim2.new(0, 46, 0, 20)
-    badge.Position = UDim2.new(0, 6, 0.5, -10)
-    badge.BackgroundColor3 = C.bg4
+    badge.Size = UDim2.new(0, 38, 0, 18)
+    badge.Position = UDim2.new(0, 5, 0.5, -9)
+    badge.BackgroundColor3 = C.bg0
     badge.BorderSizePixel = 0
     badge.ZIndex = 19
     badge.Parent = row
-    corner(badge, 5)
+    corner(badge, 4)
     stroke(badge, C.border, 1)
 
     local badgeLbl = Instance.new("TextLabel")
     badgeLbl.Size = UDim2.new(1, 0, 1, 0)
     badgeLbl.BackgroundTransparency = 1
     badgeLbl.Text = fileInfo.ftype
-    badgeLbl.TextColor3 = C.hiWhite
+    badgeLbl.TextColor3 = C.txt0
     badgeLbl.Font = Enum.Font.GothamBold
-    badgeLbl.TextSize = 9
+    badgeLbl.TextSize = 8
     badgeLbl.ZIndex = 20
     badgeLbl.Parent = badge
 
     local nameLbl = Instance.new("TextLabel")
-    nameLbl.Size = UDim2.new(1, -126, 0, 16)
-    nameLbl.Position = UDim2.new(0, 60, 0, 4)
+    nameLbl.Size = UDim2.new(1, -104, 0, 14)
+    nameLbl.Position = UDim2.new(0, 48, 0, 3)
     nameLbl.BackgroundTransparency = 1
     nameLbl.Text = fileInfo.name
     nameLbl.TextColor3 = C.txt0
     nameLbl.Font = Enum.Font.GothamBold
-    nameLbl.TextSize = 10
+    nameLbl.TextSize = 9
     nameLbl.TextXAlignment = Enum.TextXAlignment.Left
     nameLbl.TextTruncate = Enum.TextTruncate.AtEnd
     nameLbl.ZIndex = 19
     nameLbl.Parent = row
 
     local pathLbl = Instance.new("TextLabel")
-    pathLbl.Size = UDim2.new(1, -126, 0, 12)
-    pathLbl.Position = UDim2.new(0, 60, 0, 22)
+    pathLbl.Size = UDim2.new(1, -104, 0, 11)
+    pathLbl.Position = UDim2.new(0, 48, 0, 19)
     pathLbl.BackgroundTransparency = 1
     pathLbl.Text = fileInfo.path
     pathLbl.TextColor3 = C.txt2
     pathLbl.Font = Enum.Font.Gotham
-    pathLbl.TextSize = 8
+    pathLbl.TextSize = 7
     pathLbl.TextXAlignment = Enum.TextXAlignment.Left
     pathLbl.TextTruncate = Enum.TextTruncate.AtEnd
     pathLbl.ZIndex = 19
     pathLbl.Parent = row
 
-    local selBtn = mkBtn(row, "SELECT", UDim2.new(0, 60, 0, 28), UDim2.new(1, -68, 0.5, -14), C.darkBlue, C.txt0, 9)
+    local selBtn = mkBtn(row, "SELECT", UDim2.new(0, 50, 0, 24), UDim2.new(1, -55, 0.5, -12), C.bg0, C.txt0, 8)
     corner(selBtn, 5)
-    stroke(selBtn, C.border, 1.5)
+    stroke(selBtn, C.border, 1)
     shimmerBtn(selBtn)
-    addHover(selBtn, C.darkBlue, C.darkBlueH)
+    addHover(selBtn, C.bg0, C.bg4)
 
     selBtn.MouseButton1Click:Connect(function()
         if selBtn.Text == "LOADING..." then return end
@@ -1130,16 +1134,16 @@ local function buildFileCard(fileInfo)
             local ok, msg = loadFile(fileInfo)
             if ok then
                 selBtn.Text = "DONE"
-                selBtn.TextColor3 = C.hiWhite
-                selBtn.BackgroundColor3 = Color3.fromRGB(45, 115, 75)
+                selBtn.TextColor3 = C.ok
+                selBtn.BackgroundColor3 = Color3.fromRGB(225, 245, 235)
                 totalLoaded += 1
                 statusInfo.Text = "LOADED: " .. tostring(totalLoaded)
                 progText.Text = msg
                 progText.TextColor3 = C.ok
             else
                 selBtn.Text = "FAIL"
-                selBtn.TextColor3 = C.txt1
-                selBtn.BackgroundColor3 = Color3.fromRGB(100, 35, 35)
+                selBtn.TextColor3 = C.warn
+                selBtn.BackgroundColor3 = Color3.fromRGB(250, 238, 215)
                 progText.Text = tostring(msg)
                 progText.TextColor3 = C.warn
             end
@@ -1147,7 +1151,7 @@ local function buildFileCard(fileInfo)
             task.wait(1.5)
             selBtn.Text = "SELECT"
             selBtn.TextColor3 = C.txt0
-            selBtn.BackgroundColor3 = C.darkBlue
+            selBtn.BackgroundColor3 = C.bg0
         end)
     end)
 end
@@ -1365,4 +1369,5 @@ task.spawn(function()
 end)
 
 togglePanel(false)
-print("[VNY Studio] RBXM/RBXL Importer " .. VERSION .. " centered square GUI loaded!")
+print("[IKYY Studio] RBXM/RBXL Importer " .. VERSION .. " loaded!")
+-- ====by ikyy
