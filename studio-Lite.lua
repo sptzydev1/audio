@@ -1,4 +1,4 @@
--- ==== SCRIPT IMPOORT by ikyy PAKE INI (v20.1 - Long Source Support)
+-- ==== SCRIPT IMPOORT by ikyy PAKE INI
 
 if not game:IsLoaded() then
 	game.Loaded:Wait()
@@ -25,7 +25,7 @@ end
 
 local CoreDest = (pcall(function() return CoreGui.Name end) and CoreGui)
 	or LocalPlayer:WaitForChild("PlayerGui")
-local VERSION = "v20.1"
+local VERSION = "v20.0"
 
 _G.MA_IMPORTER_SOURCES = _G.MA_IMPORTER_SOURCES or {}
 
@@ -191,7 +191,7 @@ local function lz4(data)
 	if reserved ~= 0 then error("not lz4") end
 	if compLen == 0 then return is:read(decLen) end
 
-	local out = table.create(decLen)
+	local out = {}
 	local outLen = 0
 
 	while outLen < decLen and is.Offset < is.Length do
@@ -213,7 +213,7 @@ local function lz4(data)
 		if litLen > 0 then
 			local lit = is:read(litLen)
 			for i = 1, #lit do
-				outLen += 1
+				outLen = outLen + 1
 				out[outLen] = string.sub(lit, i, i)
 			end
 		end
@@ -235,7 +235,7 @@ local function lz4(data)
 			if outLen >= decLen then break end
 			local srcChar = out[startIdx + (i % offset)]
 			if srcChar then
-				outLen += 1
+				outLen = outLen + 1
 				out[outLen] = srcChar
 			end
 		end
@@ -246,15 +246,14 @@ end
 
 local function b64encode(str)
 	local chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-	local out = table.create(math.ceil(#str / 3) * 4)
-	local idx = 0
+	local out = {}
 	for i = 1, #str, 3 do
 		local b0, b1, b2 = string.byte(str, i, i + 2)
 		local b = bit32.lshift(b0 or 0, 16) + bit32.lshift(b1 or 0, 8) + (b2 or 0)
-		idx += 1; out[idx] = chars:sub(bit32.extract(b, 18, 6) + 1, bit32.extract(b, 18, 6) + 1)
-		idx += 1; out[idx] = chars:sub(bit32.extract(b, 12, 6) + 1, bit32.extract(b, 12, 6) + 1)
-		idx += 1; out[idx] = b1 and chars:sub(bit32.extract(b, 6, 6) + 1, bit32.extract(b, 6, 6) + 1) or "="
-		idx += 1; out[idx] = b2 and chars:sub(bit32.band(b, 63) + 1, bit32.band(b, 63) + 1) or "="
+		table.insert(out, chars:sub(bit32.extract(b, 18, 6) + 1, bit32.extract(b, 18, 6) + 1))
+		table.insert(out, chars:sub(bit32.extract(b, 12, 6) + 1, bit32.extract(b, 12, 6) + 1))
+		table.insert(out, b1 and chars:sub(bit32.extract(b, 6, 6) + 1, bit32.extract(b, 6, 6) + 1) or "=")
+		table.insert(out, b2 and chars:sub(bit32.band(b, 63) + 1, bit32.band(b, 63) + 1) or "=")
 	end
 	return table.concat(out)
 end
@@ -266,7 +265,7 @@ local function zstd(stream)
 end
 
 local function parseRBXMForSources(data)
-	local sources = { byPath = {}, byName = {} }
+	local sources = {}
 	local rb = Buffer(data, false)
 	if rb:read(8) ~= "<roblox!" or rb:read(6) ~= string.char(137, 255, 13, 10, 26, 10) then
 		return sources, "Invalid header"
@@ -396,12 +395,8 @@ local function parseRBXMForSources(data)
 
 	local function buildSourceMap(node, path)
 		local src = node.Properties["Source"] or node.Properties["ContentText"]
-		local objName = node.Properties["Name"] or "unnamed"
 		if type(src) == "string" and #src > 0 then
-			sources.byPath[path] = src
-			local key = node.ClassName .. ":" .. objName
-			sources.byName[key] = sources.byName[key] or {}
-			table.insert(sources.byName[key], src)
+			sources[path] = src
 		end
 		for _, child in ipairs(node.Children or {}) do
 			local childName = child.Properties["Name"] or "unnamed"
@@ -420,7 +415,7 @@ local function parseRBXMForSources(data)
 end
 
 -- ════════════════════════════════
---   STUDIO LITE INTEGRATION (LONG SOURCE SAFE)
+--   STUDIO LITE INTEGRATION
 -- ════════════════════════════════
 local slFolder    = ReplicatedStorage:FindFirstChild("StudioLiteFolder")
 local serverFuncs = slFolder and slFolder:FindFirstChild("ServerFunctions")
@@ -437,46 +432,13 @@ end
 
 local SL_CACHE = {}
 
-local function resolveSourceForScript(scr, sourceMap)
-	if type(sourceMap) == "table" then
-		local key = scr.ClassName .. ":" .. scr.Name
-		if sourceMap.byPath and sourceMap.byPath[key] then
-			return sourceMap.byPath[key]
-		end
-		if sourceMap.byName and sourceMap.byName[key] and #sourceMap.byName[key] > 0 then
-			return table.remove(sourceMap.byName[key], 1)
-		end
-		if sourceMap[key] then
-			return sourceMap[key]
-		end
-	end
-	local fallback
-	pcall(function() fallback = scr.Source end)
-	return fallback
-end
-
-local function setFullSourceText(box, text)
-	if not box then return end
-	pcall(function()
-		box.MultiLine = true
-		box.TextEditable = true
-		box.Text = text
-	end)
-	-- Jika TextBox memotong string sangat panjang saat satu kali assign, coba set ulang via task.defer
-	if #text > 150000 then
-		task.defer(function()
-			pcall(function()
-				if box and box.Parent and box.Text ~= text then
-					box.Text = text
-				end
-			end)
-		end)
-	end
-end
-
 local function injectStudioLiteUI(scr, sourceMap)
 	if not scr or not scr:IsA("LuaSourceContainer") then return end
-	local realSource = resolveSourceForScript(scr, sourceMap)
+	local path = scr.ClassName .. ":" .. scr.Name
+	local realSource = sourceMap and sourceMap[path]
+	if not realSource then
+		pcall(function() realSource = scr.Source end)
+	end
 
 	if type(realSource) == "string" and #realSource > 0 then
 		local _np = string.char(0)
@@ -485,28 +447,23 @@ local function injectStudioLiteUI(scr, sourceMap)
 		realSource = "-- [IKYY Importer] Source tidak ditemukan."
 	end
 
-	-- Simpan source penuh utuh tanpa pemotongan
 	_G.MA_IMPORTER_SOURCES[scr] = realSource
-	pcall(function()
-		scr:SetAttribute("IKYY_SourceLength", #realSource)
-		local holder = scr:FindFirstChild("__IKYY_FULL_SOURCE")
-		if not holder then
-			holder = Instance.new("StringValue")
-			holder.Name = "__IKYY_FULL_SOURCE"
-			holder.Parent = scr
-		end
-		holder.Value = realSource
-	end)
+	local UI_TEXT = realSource
+	if #UI_TEXT > 150000 then
+		UI_TEXT = "-- [IKYY Importer] Source terlalu panjang.\n\n"
+			.. string.sub(UI_TEXT, 1, 150000)
+			.. "\n\n... [TERPOTONG]"
+	end
 
 	local existingTB = scr:FindFirstChild("SL_CodeTextBox")
 	if existingTB then
-		setFullSourceText(existingTB, realSource)
+		pcall(function() existingTB.Text = UI_TEXT end)
 		if scr.ClassName == "ModuleScript" then
 			local ro = scr:FindFirstChild("SL_1ReadOnly")
 			if ro then
 				pcall(function()
-					ro.ContentText = realSource
-					ro.Text = realSource
+					ro.ContentText = UI_TEXT
+					ro.Text = UI_TEXT
 				end)
 			end
 		end
@@ -543,12 +500,12 @@ local function injectStudioLiteUI(scr, sourceMap)
 		end
 		local tb = scr:FindFirstChild("SL_CodeTextBox")
 		if tb then
-			setFullSourceText(tb, realSource)
+			tb.Text = UI_TEXT
 			if scr.ClassName == "ModuleScript" then
 				local ro = scr:FindFirstChild("SL_1ReadOnly")
 				if ro then
-					ro.ContentText = realSource
-					ro.Text = realSource
+					ro.ContentText = UI_TEXT
+					ro.Text = UI_TEXT
 				end
 			end
 		end
@@ -566,9 +523,7 @@ local function injectAllScripts(root, sourceMap)
 	for _, s in ipairs(list) do
 		pcall(injectStudioLiteUI, s, sourceMap)
 		count += 1
-		if count % 25 == 0 then
-			task.wait()
-		end
+		task.wait(0.02)
 	end
 	return count
 end
@@ -1101,7 +1056,24 @@ local filesInfo = lbl(infoBar, "FILES 0", UDim2.new(0, 72, 1, 0), UDim2.new(0, 0
 local mbInfo = lbl(infoBar, "MB: 0.00", UDim2.new(0, 86, 1, 0), UDim2.new(0, 76, 0, 0), C.txt1, 8, "Gotham", "Left")
 local statusInfo = lbl(infoBar, "LOADED: 0", UDim2.new(0, 92, 1, 0), UDim2.new(1, -92, 0, 0), C.txt1, 8, "Gotham", "Right")
 
+local function setProgress(pct, text, filesCount, totalBytes, textColor)
+	pct = math.clamp(pct or 0, 0, 1)
+	TweenService:Create(
+		progBarFill,
+		TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+		{ Size = UDim2.new(pct, 0, 1, 0) }
+	):Play()
+	progPercent.Text = math.floor(pct * 100) .. "%"
+	if text then progText.Text = text end
+	if textColor then progText.TextColor3 = textColor end
+	if filesCount ~= nil then filesInfo.Text = "FILES " .. tostring(filesCount) end
+	if totalBytes ~= nil then
+		mbInfo.Text = string.format("MB: %.2f", totalBytes / (1024 * 1024))
+	end
+end
+
 local allFileCards = {}
+local isLoadingFile = false
 
 local function buildFileCard(fileInfo)
 	leftEmptyLbl.Visible = false
@@ -1170,33 +1142,40 @@ local function buildFileCard(fileInfo)
 	addHover(selBtn, C.bg0, C.bg4)
 
 	selBtn.MouseButton1Click:Connect(function()
-		if selBtn.Text == "LOADING..." then return end
+		if isLoadingFile or selBtn.Text == "LOADING..." then return end
+		isLoadingFile = true
+
 		selBtn.Text = "LOADING..."
 		selBtn.TextColor3 = C.txt1
 		selectedInfo.Text = "File: " .. fileInfo.name
 
+		setProgress(0.15, "LOADING: " .. fileInfo.name, nil, nil, C.warn)
+
 		task.spawn(function()
+			task.wait(0.08)
+			setProgress(0.50, "PARSING & INSERTING...", nil, nil, C.warn)
+
 			local ok, msg = loadFile(fileInfo)
+
 			if ok then
+				setProgress(1, msg, nil, nil, C.ok)
 				selBtn.Text = "DONE"
 				selBtn.TextColor3 = C.ok
 				selBtn.BackgroundColor3 = Color3.fromRGB(225, 245, 235)
 				totalLoaded += 1
 				statusInfo.Text = "LOADED: " .. tostring(totalLoaded)
-				progText.Text = msg
-				progText.TextColor3 = C.ok
 			else
+				setProgress(1, tostring(msg), nil, nil, C.warn)
 				selBtn.Text = "FAIL"
 				selBtn.TextColor3 = C.warn
 				selBtn.BackgroundColor3 = Color3.fromRGB(250, 238, 215)
-				progText.Text = tostring(msg)
-				progText.TextColor3 = C.warn
 			end
 
 			task.wait(1.5)
 			selBtn.Text = "SELECT"
 			selBtn.TextColor3 = C.txt0
 			selBtn.BackgroundColor3 = C.bg0
+			isLoadingFile = false
 		end)
 	end)
 end
@@ -1218,29 +1197,13 @@ leftSearchInput:GetPropertyChangedSignal("Text"):Connect(function()
 	filterCards(leftSearchInput.Text)
 end)
 
-local function setProgress(pct, text, filesCount, totalBytes)
-	pct = math.clamp(pct or 0, 0, 1)
-	TweenService:Create(
-		progBarFill,
-		TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-		{ Size = UDim2.new(pct, 0, 1, 0) }
-	):Play()
-	progPercent.Text = math.floor(pct * 100) .. "%"
-	if text then progText.Text = text end
-	if filesCount ~= nil then filesInfo.Text = "FILES " .. tostring(filesCount) end
-	if totalBytes ~= nil then
-		mbInfo.Text = string.format("MB: %.2f", totalBytes / (1024 * 1024))
-	end
-end
-
 scanBtn.MouseButton1Click:Connect(function()
 	if not scanBtn.Active then return end
 	scanBtn.Text = "SCANNING..."
 	scanBtn.TextColor3 = C.txt1
 	scanBtn.Active = false
-	progText.TextColor3 = C.warn
 
-	setProgress(0.1, "SCANNING...", 0, 0)
+	setProgress(0.1, "SCANNING...", 0, 0, C.warn)
 
 	for _, c in ipairs(leftFileScroll:GetChildren()) do
 		if c:IsA("Frame") then c:Destroy() end
@@ -1252,9 +1215,9 @@ scanBtn.MouseButton1Click:Connect(function()
 	statusInfo.Text = "LOADED: 0"
 
 	task.spawn(function()
-		setProgress(0.35, "SCANNING 35%...", 0, 0)
+		setProgress(0.35, "SCANNING 35%...", 0, 0, C.warn)
 		task.wait(0.1)
-		setProgress(0.65, "SCANNING 65%...", 0, 0)
+		setProgress(0.65, "SCANNING 65%...", 0, 0, C.warn)
 		task.wait(0.1)
 
 		local found = scanAll()
@@ -1263,7 +1226,7 @@ scanBtn.MouseButton1Click:Connect(function()
 			totalBytes += (f.sizeBytes or 0)
 		end
 
-		setProgress(0.85, "LOADING FILES...", #found, totalBytes)
+		setProgress(0.85, "LOADING FILES...", #found, totalBytes, C.warn)
 		for _, f in ipairs(found) do
 			buildFileCard(f)
 		end
@@ -1271,11 +1234,9 @@ scanBtn.MouseButton1Click:Connect(function()
 		if #found == 0 then
 			leftEmptyLbl.Visible = true
 			leftEmptyLbl.Text = "Tidak ditemukan file .rbxl atau .rbxm"
-			setProgress(1, "NO FILES FOUND", 0, 0)
-			progText.TextColor3 = C.warn
+			setProgress(1, "NO FILES FOUND", 0, 0, C.warn)
 		else
-			setProgress(1, "DONE — " .. #found .. " FILE(S)", #found, totalBytes)
-			progText.TextColor3 = C.ok
+			setProgress(1, "DONE — " .. #found .. " FILE(S)", #found, totalBytes, C.ok)
 		end
 
 		scanBtn.Text = "SCAN"
@@ -1320,17 +1281,6 @@ Panel.InputEnded:Connect(function(i)
 	end
 end)
 
-local function getStoredSource(obj)
-	if _G.MA_IMPORTER_SOURCES[obj] and type(_G.MA_IMPORTER_SOURCES[obj]) == "string" and _G.MA_IMPORTER_SOURCES[obj] ~= "" then
-		return _G.MA_IMPORTER_SOURCES[obj]
-	end
-	local holder = typeof(obj) == "Instance" and obj:FindFirstChild("__IKYY_FULL_SOURCE")
-	if holder and holder:IsA("StringValue") and holder.Value ~= "" then
-		return holder.Value
-	end
-	return nil
-end
-
 task.spawn(function()
 	if type(hookmetamethod) == "function" and type(getnamecallmethod) == "function" and type(checkcaller) == "function" then
 		local oldNamecall
@@ -1353,7 +1303,7 @@ task.spawn(function()
 						if place then
 							for _, obj in ipairs(place:GetDescendants()) do
 								if obj:IsA("LuaSourceContainer") and (obj.ClassName .. obj.Name) == target then
-									local src = getStoredSource(obj)
+									local src = _G.MA_IMPORTER_SOURCES[obj]
 									if type(src) == "string" and src ~= "" then return src end
 								end
 							end
@@ -1380,7 +1330,7 @@ task.spawn(function()
 			local oldRequire
 			oldRequire = hookfunction(targetRequire, function(module)
 				if typeof(module) == "Instance" and module:IsA("ModuleScript") then
-					local src = getStoredSource(module)
+					local src = _G.MA_IMPORTER_SOURCES[module]
 					if type(src) == "string" and src ~= "" then
 						local fn = loadstring(src)
 						if fn then
