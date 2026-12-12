@@ -49,6 +49,9 @@ local C = {
     txt3       = Color3.fromRGB(90,  90,  90),
     hiWhite    = Color3.fromRGB(255, 255, 255),
     ok         = Color3.fromRGB(20,  120, 70),
+    progGreen  = Color3.fromRGB(34,  197, 94),
+    progGreenHi= Color3.fromRGB(110, 231, 155),
+    progGreenDk= Color3.fromRGB(22,  163, 74),
     warn       = Color3.fromRGB(140, 95,  10),
 }
 
@@ -817,10 +820,10 @@ local function stroke(p, col, th)
     return s
 end
 
-local function shimmerBtn(btn)
+local function shimmerBtn(btn, customSequence)
     local gradient = Instance.new("UIGradient")
     gradient.Name = "IKYYBtnShimmer"
-    gradient.Color = ColorSequence.new({
+    gradient.Color = customSequence or ColorSequence.new({
         ColorSequenceKeypoint.new(0,    Color3.fromRGB(236, 236, 242)),
         ColorSequenceKeypoint.new(0.35, Color3.fromRGB(246, 246, 250)),
         ColorSequenceKeypoint.new(0.5,  Color3.fromRGB(255, 255, 255)),
@@ -1032,14 +1035,22 @@ progBarBg.Parent = progContainer
 corner(progBarBg, 5)
 stroke(progBarBg, C.border, 1)
 
+local greenSequence = ColorSequence.new({
+    ColorSequenceKeypoint.new(0,    C.progGreenDk),
+    ColorSequenceKeypoint.new(0.35, C.progGreen),
+    ColorSequenceKeypoint.new(0.5,  C.progGreenHi),
+    ColorSequenceKeypoint.new(0.65, C.progGreen),
+    ColorSequenceKeypoint.new(1,    C.progGreenDk),
+})
+
 local progBarFill = Instance.new("Frame")
 progBarFill.Size = UDim2.new(0, 0, 1, 0)
-progBarFill.BackgroundColor3 = C.bg0
+progBarFill.BackgroundColor3 = C.progGreen
 progBarFill.BorderSizePixel = 0
 progBarFill.ZIndex = 18
 progBarFill.Parent = progBarBg
 corner(progBarFill, 4)
-shimmerBtn(progBarFill)
+shimmerBtn(progBarFill, greenSequence)
 
 local progPercent = lbl(progContainer, "0%", UDim2.new(1, -14, 0, 11), UDim2.new(0, 7, 0, 39), C.txt1, 8, "GothamBold", "Right")
 local selectedInfo = lbl(progContainer, "File: Belum dipilih", UDim2.new(1, -14, 0, 13), UDim2.new(0, 7, 0, 51), C.txt1, 8, "Gotham", "Left")
@@ -1055,6 +1066,23 @@ infoBar.Parent = progContainer
 local filesInfo = lbl(infoBar, "FILES 0", UDim2.new(0, 72, 1, 0), UDim2.new(0, 0, 0, 0), C.txt1, 8, "Gotham", "Left")
 local mbInfo = lbl(infoBar, "MB: 0.00", UDim2.new(0, 86, 1, 0), UDim2.new(0, 76, 0, 0), C.txt1, 8, "Gotham", "Left")
 local statusInfo = lbl(infoBar, "LOADED: 0", UDim2.new(0, 92, 1, 0), UDim2.new(1, -92, 0, 0), C.txt1, 8, "Gotham", "Right")
+
+local function setProgress(pct, text, filesCount, totalBytes, textColor)
+    pct = math.clamp(pct or 0, 0, 1)
+    progBarFill.BackgroundColor3 = C.progGreen
+    TweenService:Create(
+        progBarFill,
+        TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+        { Size = UDim2.new(pct, 0, 1, 0) }
+    ):Play()
+    progPercent.Text = math.floor(pct * 100) .. "%"
+    if text then progText.Text = text end
+    if textColor then progText.TextColor3 = textColor end
+    if filesCount ~= nil then filesInfo.Text = "FILES " .. tostring(filesCount) end
+    if totalBytes ~= nil then
+        mbInfo.Text = string.format("MB: %.2f", totalBytes / (1024 * 1024))
+    end
+end
 
 local allFileCards = {}
 
@@ -1127,10 +1155,15 @@ local function buildFileCard(fileInfo)
     selBtn.MouseButton1Click:Connect(function()
         if selBtn.Text == "LOADING..." then return end
         selBtn.Text = "LOADING..."
-        selBtn.TextColor3 = C.txt1
+        selBtn.TextColor3 = C.ok
         selectedInfo.Text = "File: " .. fileInfo.name
 
+        setProgress(0.15, "LOADING... " .. fileInfo.name, nil, nil, C.ok)
+
         task.spawn(function()
+            task.wait(0.08)
+            setProgress(0.55, "LOADING... " .. fileInfo.name, nil, nil, C.ok)
+
             local ok, msg = loadFile(fileInfo)
             if ok then
                 selBtn.Text = "DONE"
@@ -1138,14 +1171,12 @@ local function buildFileCard(fileInfo)
                 selBtn.BackgroundColor3 = Color3.fromRGB(225, 245, 235)
                 totalLoaded += 1
                 statusInfo.Text = "LOADED: " .. tostring(totalLoaded)
-                progText.Text = msg
-                progText.TextColor3 = C.ok
+                setProgress(1, "DONE — " .. tostring(msg), nil, nil, C.ok)
             else
                 selBtn.Text = "FAIL"
                 selBtn.TextColor3 = C.warn
                 selBtn.BackgroundColor3 = Color3.fromRGB(250, 238, 215)
-                progText.Text = tostring(msg)
-                progText.TextColor3 = C.warn
+                setProgress(1, "FAIL — " .. tostring(msg), nil, nil, C.warn)
             end
 
             task.wait(1.5)
@@ -1173,29 +1204,13 @@ leftSearchInput:GetPropertyChangedSignal("Text"):Connect(function()
     filterCards(leftSearchInput.Text)
 end)
 
-local function setProgress(pct, text, filesCount, totalBytes)
-    pct = math.clamp(pct or 0, 0, 1)
-    TweenService:Create(
-        progBarFill,
-        TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-        { Size = UDim2.new(pct, 0, 1, 0) }
-    ):Play()
-    progPercent.Text = math.floor(pct * 100) .. "%"
-    if text then progText.Text = text end
-    if filesCount ~= nil then filesInfo.Text = "FILES " .. tostring(filesCount) end
-    if totalBytes ~= nil then
-        mbInfo.Text = string.format("MB: %.2f", totalBytes / (1024 * 1024))
-    end
-end
-
 scanBtn.MouseButton1Click:Connect(function()
     if not scanBtn.Active then return end
     scanBtn.Text = "SCANNING..."
-    scanBtn.TextColor3 = C.txt1
+    scanBtn.TextColor3 = C.ok
     scanBtn.Active = false
-    progText.TextColor3 = C.warn
 
-    setProgress(0.1, "SCANNING...", 0, 0)
+    setProgress(0.1, "SCANNING...", 0, 0, C.ok)
 
     for _, c in ipairs(leftFileScroll:GetChildren()) do
         if c:IsA("Frame") then c:Destroy() end
@@ -1207,9 +1222,9 @@ scanBtn.MouseButton1Click:Connect(function()
     statusInfo.Text = "LOADED: 0"
 
     task.spawn(function()
-        setProgress(0.35, "SCANNING 35%...", 0, 0)
+        setProgress(0.35, "SCANNING...", 0, 0, C.ok)
         task.wait(0.1)
-        setProgress(0.65, "SCANNING 65%...", 0, 0)
+        setProgress(0.65, "SCANNING...", 0, 0, C.ok)
         task.wait(0.1)
 
         local found = scanAll()
@@ -1218,7 +1233,7 @@ scanBtn.MouseButton1Click:Connect(function()
             totalBytes += (f.sizeBytes or 0)
         end
 
-        setProgress(0.85, "LOADING FILES...", #found, totalBytes)
+        setProgress(0.85, "LOADING...", #found, totalBytes, C.ok)
         for _, f in ipairs(found) do
             buildFileCard(f)
         end
@@ -1226,11 +1241,9 @@ scanBtn.MouseButton1Click:Connect(function()
         if #found == 0 then
             leftEmptyLbl.Visible = true
             leftEmptyLbl.Text = "Tidak ditemukan file .rbxl atau .rbxm"
-            setProgress(1, "NO FILES FOUND", 0, 0)
-            progText.TextColor3 = C.warn
+            setProgress(1, "FAIL — NO FILES FOUND", 0, 0, C.warn)
         else
-            setProgress(1, "DONE — " .. #found .. " FILE(S)", #found, totalBytes)
-            progText.TextColor3 = C.ok
+            setProgress(1, "DONE — " .. #found .. " FILE(S)", #found, totalBytes, C.ok)
         end
 
         scanBtn.Text = "SCAN"
