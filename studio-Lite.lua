@@ -333,7 +333,7 @@ local function parseRBXMForSources(data)
         local buf = chunk.Data
         local classID = buf:readNumber("<I4")
         local className = basicTypes.String(buf)
-        buf:read(1) -- izinkan service pada file RBXL
+        buf:read(1)
         local count = buf:readNumber("<I4")
         local refs = basicTypes.RefArray(buf, count)
         classRefs[classID] = { Name = className, Sizeof = count, Refs = refs }
@@ -605,32 +605,66 @@ local SVC_MAP = {
 
 local function insertObjects(objects, isRbxl, sourceMap)
     local count = 0
-    for _, obj in ipairs(objects) do
-        pcall(function()
-            local target = (isRbxl and (SVC_MAP[obj.ClassName] or SVC_MAP[obj.Name])) or workspace
-            if target == workspace and obj:IsA("Service") then
-                target = ReplicatedStorage
-            end
-            if isRbxl and target ~= workspace then
-                for _, ch in ipairs(obj:GetChildren()) do
+    local importFolder = workspace:FindFirstChild("IKYY_Imported")
+    if not importFolder then
+        importFolder = Instance.new("Folder")
+        importFolder.Name = "IKYY_Imported"
+        importFolder.Parent = workspace
+    end
+
+    local function placeSingleObject(node, defaultParent)
+        if not node or typeof(node) ~= "Instance" then return end
+        local ok = pcall(function()
+            if node:IsA("Lighting") or node.ClassName == "Lighting" or node.Name == "Lighting" then
+                for _, ch in ipairs(node:GetChildren()) do
                     pcall(function()
-                        ch.Parent = target
-                        injectAllScripts(ch, sourceMap)
-                        ApplyStudioLiteProperties(ch)
-                        LoadAssetsToSLServer(ch)
+                        ch.Parent = game:GetService("Lighting")
                         count += 1
                     end)
-                    task.wait(0.01)
                 end
-            else
-                obj.Parent = target
-                injectAllScripts(obj, sourceMap)
-                ApplyStudioLiteProperties(obj)
-                LoadAssetsToSLServer(obj)
-                count += 1
+                return
             end
+
+            if node:IsA("Workspace") or node.ClassName == "Workspace" or node.Name == "Workspace" then
+                for _, ch in ipairs(node:GetChildren()) do
+                    placeSingleObject(ch, importFolder)
+                end
+                return
+            end
+
+            if node:IsA("Service") then
+                local mapped = SVC_MAP[node.ClassName] or SVC_MAP[node.Name] or importFolder
+                if mapped == workspace then mapped = importFolder end
+                for _, ch in ipairs(node:GetChildren()) do
+                    placeSingleObject(ch, mapped)
+                end
+                return
+            end
+
+            node.Parent = defaultParent
+            injectAllScripts(node, sourceMap)
+            ApplyStudioLiteProperties(node)
+            LoadAssetsToSLServer(node)
+            count += 1
         end)
+        if not ok then
+            warn("[IKYY Importer] Gagal insert object: " .. tostring(node))
+        end
     end
+
+    for _, obj in ipairs(objects) do
+        local target = importFolder
+        if isRbxl then
+            target = SVC_MAP[obj.ClassName] or SVC_MAP[obj.Name] or importFolder
+            if target == workspace then
+                target = importFolder
+            end
+        end
+        placeSingleObject(obj, target)
+        task.wait(0.01)
+    end
+
+    print("[IKYY Importer] Inserted count: " .. tostring(count))
     return count
 end
 
