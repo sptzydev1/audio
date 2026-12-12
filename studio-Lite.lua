@@ -58,7 +58,7 @@ local C = {
 local totalLoaded = 0
 
 -- ════════════════════════════════
---   RBXM PARSER
+--   RBXM / RBXL PARSER
 -- ════════════════════════════════
 local function Buffer(str, allowOverflows)
     local S = {
@@ -284,6 +284,7 @@ local function parseRBXMForSources(data)
     end
 
     local classRefs, virtualInstances, chunkInfo = {}, {}, {}
+    local sharedStrings = {}
     local _EC = "END" .. string.char(0)
     local valid = {
         [_EC] = true, ["INST"] = true, ["META"] = true,
@@ -318,11 +319,21 @@ local function parseRBXMForSources(data)
         last_chunk = chunk
     until last_chunk and last_chunk.Header == _EC
 
+    for _, chunk in ipairs(chunkInfo["SSTR"] or {}) do
+        local buf = chunk.Data
+        buf:readNumber("<I4")
+        local count = buf:readNumber("<I4")
+        for i = 0, count - 1 do
+            buf:read(16)
+            sharedStrings[i] = basicTypes.String(buf)
+        end
+    end
+
     for _, chunk in ipairs(chunkInfo["INST"] or {}) do
         local buf = chunk.Data
         local classID = buf:readNumber("<I4")
         local className = basicTypes.String(buf)
-        if buf:read(1) == "\1" then return sources, "Contains services" end
+        buf:read(1) -- izinkan service pada file RBXL
         local count = buf:readNumber("<I4")
         local refs = basicTypes.RefArray(buf, count)
         classRefs[classID] = { Name = className, Sizeof = count, Refs = refs }
@@ -352,6 +363,11 @@ local function parseRBXMForSources(data)
                 local props = {}
                 if typeID == 0x01 or typeID == 0x1D then
                     for i = 1, sizeof do props[i] = basicTypes.String(buf) end
+                elseif typeID == 0x1B then
+                    local indices = basicTypes.Int32Array(buf, sizeof)
+                    for i = 1, sizeof do
+                        props[i] = sharedStrings[indices[i]] or ""
+                    end
                 elseif typeID == 0x02 then
                     for i = 1, sizeof do props[i] = (buf:read(1) ~= string.char(0)) end
                 elseif typeID == 0x03 then
@@ -632,9 +648,9 @@ local function loadFile(fileInfo)
     end
 
     local sourceMap = {}
-    if not isRbxl then
-        local ok, sources = pcall(parseRBXMForSources, data)
-        if ok and type(sources) == "table" then sourceMap = sources end
+    local okParse, sources = pcall(parseRBXMForSources, data)
+    if okParse and type(sources) == "table" then
+        sourceMap = sources
     end
 
     if isRbxl then
@@ -937,8 +953,8 @@ addHover(CloseBtn, C.bg2, C.bg4)
 
 -- Kolom pencarian
 local leftSearchRow = Instance.new("Frame")
-leftSearchRow.Size = UDim2.new(1, -24, 0, 28)
-leftSearchRow.Position = UDim2.new(0, 12, 0, 44)
+leftSearchRow.Size = UDim2.new(1, -24, 0, 26)
+leftSearchRow.Position = UDim2.new(0, 12, 0, 42)
 leftSearchRow.BackgroundColor3 = C.bg2
 leftSearchRow.BorderSizePixel = 0
 leftSearchRow.ZIndex = 17
@@ -961,10 +977,44 @@ leftSearchInput.ClearTextOnFocus = false
 leftSearchInput.ZIndex = 18
 leftSearchInput.Parent = leftSearchRow
 
+-- Tab filter tipe file (ALL | RBXM | RBXL)
+local activeTab = "ALL"
+local tabBar = Instance.new("Frame")
+tabBar.Size = UDim2.new(1, -24, 0, 22)
+tabBar.Position = UDim2.new(0, 12, 0, 72)
+tabBar.BackgroundTransparency = 1
+tabBar.ZIndex = 17
+tabBar.Parent = mainCard
+
+local tabButtons = {}
+local tabDefs = {
+    { key = "ALL",  label = "ALL" },
+    { key = "RBXM", label = "RBXM" },
+    { key = "RBXL", label = "RBXL" },
+}
+
+local function refreshTabStyles()
+    for key, btn in pairs(tabButtons) do
+        local isSel = (key == activeTab)
+        btn.BackgroundColor3 = isSel and C.bg4 or C.bg2
+        btn.TextColor3 = isSel and C.ok or C.txt1
+    end
+end
+
+for idx, t in ipairs(tabDefs) do
+    local w = (336 - 8) / 3
+    local x = (idx - 1) * (w + 4)
+    local b = mkBtn(tabBar, t.label, UDim2.new(0, w, 1, 0), UDim2.new(0, x, 0, 0), C.bg2, C.txt1, 8)
+    corner(b, 5)
+    stroke(b, C.border, 1)
+    tabButtons[t.key] = b
+end
+refreshTabStyles()
+
 -- Daftar file
 local leftFileScroll = Instance.new("ScrollingFrame")
-leftFileScroll.Size = UDim2.new(1, -24, 0, 134)
-leftFileScroll.Position = UDim2.new(0, 12, 0, 78)
+leftFileScroll.Size = UDim2.new(1, -24, 0, 114)
+leftFileScroll.Position = UDim2.new(0, 12, 0, 98)
 leftFileScroll.BackgroundColor3 = C.bg2
 leftFileScroll.BorderSizePixel = 0
 leftFileScroll.ScrollBarThickness = 3
@@ -1006,7 +1056,7 @@ leftEmptyLbl.ZIndex = 18
 leftEmptyLbl.Parent = leftFileScroll
 
 -- Tombol SCAN
-local scanBtn = mkBtn(mainCard, "SCAN", UDim2.new(1, -24, 0, 36), UDim2.new(0, 12, 0, 218), C.btnWhite, C.txt0, 11)
+local scanBtn = mkBtn(mainCard, "SCAN", UDim2.new(1, -24, 0, 34), UDim2.new(0, 12, 0, 218), C.btnWhite, C.txt0, 11)
 corner(scanBtn, 7)
 stroke(scanBtn, C.border, 1.2)
 shimmerBtn(scanBtn)
@@ -1015,7 +1065,7 @@ addHover(scanBtn, C.btnWhite, C.btnWhiteH)
 -- Progress & status box
 local progContainer = Instance.new("Frame")
 progContainer.Size = UDim2.new(1, -24, 0, 88)
-progContainer.Position = UDim2.new(0, 12, 0, 260)
+progContainer.Position = UDim2.new(0, 12, 0, 258)
 progContainer.BackgroundColor3 = C.bg2
 progContainer.BorderSizePixel = 0
 progContainer.ZIndex = 17
@@ -1085,6 +1135,34 @@ local function setProgress(pct, text, filesCount, totalBytes, textColor)
 end
 
 local allFileCards = {}
+
+local function applyFilters()
+    local query = tostring(leftSearchInput.Text or ""):lower():gsub("^%s*", ""):gsub("%s*$", "")
+    local anyVisible = false
+    for _, entry in ipairs(allFileCards) do
+        local matchesTab = (activeTab == "ALL") or (entry.fileInfo.ftype == activeTab)
+        local n = entry.fileInfo.name:lower()
+        local p = entry.fileInfo.path:lower()
+        local matchesQuery = (query == "") or (n:find(query, 1, true) ~= nil) or (p:find(query, 1, true) ~= nil)
+        local vis = matchesTab and matchesQuery
+        entry.row.Visible = vis
+        if vis then anyVisible = true end
+    end
+    leftEmptyLbl.Visible = not anyVisible
+    if not anyVisible then
+        leftEmptyLbl.Text = (#allFileCards == 0)
+            and "Tidak ditemukan file .rbxl atau .rbxm"
+            or ("Tidak ada file pada tab " .. activeTab)
+    end
+end
+
+for key, btn in pairs(tabButtons) do
+    btn.MouseButton1Click:Connect(function()
+        activeTab = key
+        refreshTabStyles()
+        applyFilters()
+    end)
+end
 
 local function buildFileCard(fileInfo)
     leftEmptyLbl.Visible = false
@@ -1161,7 +1239,6 @@ local function buildFileCard(fileInfo)
         local isLoading = true
         setProgress(0.05, "LOADING...", nil, nil, C.ok)
 
-        -- Loop progress bar hijau berjalan terus selama proses load berlangsung
         task.spawn(function()
             local step = 0.05
             while isLoading do
@@ -1209,21 +1286,8 @@ local function buildFileCard(fileInfo)
     end)
 end
 
-local function filterCards(query)
-    query = tostring(query or ""):lower():gsub("^%s*", ""):gsub("%s*$", "")
-    local anyVisible = false
-    for _, entry in ipairs(allFileCards) do
-        local n = entry.fileInfo.name:lower()
-        local p = entry.fileInfo.path:lower()
-        local vis = (query == "") or (n:find(query, 1, true) ~= nil) or (p:find(query, 1, true) ~= nil)
-        entry.row.Visible = vis
-        if vis then anyVisible = true end
-    end
-    leftEmptyLbl.Visible = not anyVisible
-end
-
 leftSearchInput:GetPropertyChangedSignal("Text"):Connect(function()
-    filterCards(leftSearchInput.Text)
+    applyFilters()
 end)
 
 scanBtn.MouseButton1Click:Connect(function()
@@ -1259,6 +1323,7 @@ scanBtn.MouseButton1Click:Connect(function()
         for _, f in ipairs(found) do
             buildFileCard(f)
         end
+        applyFilters()
 
         if #found == 0 then
             leftEmptyLbl.Visible = true
