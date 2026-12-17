@@ -10,12 +10,13 @@ if ALLOWED_PLACE_ID ~= 0 and game.PlaceId ~= ALLOWED_PLACE_ID then
     return
 end
 
-local Players           = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local HttpService       = game:GetService("HttpService")
-local InsertService     = game:GetService("InsertService")
-local CoreGui           = game:GetService("CoreGui")
-local TweenService      = game:GetService("TweenService")
+local Players             = game:GetService("Players")
+local ReplicatedStorage   = game:GetService("ReplicatedStorage")
+local HttpService         = game:GetService("HttpService")
+local InsertService       = game:GetService("InsertService")
+local MarketplaceService  = game:GetService("MarketplaceService")
+local CoreGui             = game:GetService("CoreGui")
+local TweenService        = game:GetService("TweenService")
 
 local LocalPlayer = Players.LocalPlayer
 while not LocalPlayer do
@@ -25,7 +26,7 @@ end
 
 local CoreDest = (pcall(function() return CoreGui.Name end) and CoreGui)
     or LocalPlayer:WaitForChild("PlayerGui")
-local VERSION = "v21.0"
+local VERSION = "v22.0"
 
 _G.MA_IMPORTER_SOURCES = _G.MA_IMPORTER_SOURCES or {}
 
@@ -985,7 +986,7 @@ local selectedColor = Color3.fromRGB(255, 255, 255)
 local recolorOn = false
 
 -- ════════════════════════════════
---   MAP JSON SERIALIZER & BUILDER (COPY + REPLACER)
+--   MAP JSON (AUTO GAME FILENAME + INJECT SL + REPLACER/RESTORE)
 -- ════════════════════════════════
 local EXPORTABLE_CLASSES = {
     Folder = true, Model = true, Part = true, WedgePart = true, CornerWedgePart = true,
@@ -993,7 +994,35 @@ local EXPORTABLE_CLASSES = {
     MeshPart = true, UnionOperation = true, Decal = true, Texture = true,
     SpecialMesh = true, PointLight = true, SpotLight = true, SurfaceLight = true,
     ParticleEmitter = true, Highlight = true, SelectionBox = true,
+    Script = true, LocalScript = true, ModuleScript = true,
 }
+
+local function sanitizeGameFileName(rawName)
+    local clean = tostring(rawName or ""):gsub("[\\/:*?\"<>|]", "_"):gsub("%s+", "_")
+    clean = clean:gsub("_+", "_"):gsub("^_+", ""):gsub("_+$", "")
+    if clean == "" then
+        clean = "Place_" .. tostring(game.PlaceId)
+    end
+    return clean .. ".json"
+end
+
+local function getGameFileName()
+    local gameName = nil
+    pcall(function()
+        local info = MarketplaceService:GetProductInfo(game.PlaceId)
+        if info and type(info.Name) == "string" and info.Name ~= "" then
+            gameName = info.Name
+        end
+    end)
+    if not gameName or gameName == "" then
+        pcall(function()
+            if game.Name and game.Name ~= "" and game.Name ~= "Roblox" then
+                gameName = game.Name
+            end
+        end)
+    end
+    return sanitizeGameFileName(gameName)
+end
 
 local function cframeToArray(cf)
     local x, y, z, r00, r01, r02, r10, r11, r12, r20, r21, r22 = cf:GetComponents()
@@ -1044,7 +1073,7 @@ local function serializeInstance(inst, depth, counter)
     if (depth or 0) > 25 then return nil end
 
     counter.nodes = (counter.nodes or 0) + 1
-    if counter.nodes > 2500 then return nil end
+    if counter.nodes > 3000 then return nil end
 
     local node = {
         c = inst.ClassName,
@@ -1088,6 +1117,14 @@ local function serializeInstance(inst, depth, counter)
         node.p.fillTr = inst.FillTransparency
         node.p.outTr = inst.OutlineTransparency
         node.p.en = inst.Enabled
+    elseif inst:IsA("LuaSourceContainer") then
+        local src = _G.MA_IMPORTER_SOURCES[inst]
+        if not src then
+            pcall(function() src = inst.Source end)
+        end
+        if type(src) == "string" and #src > 0 then
+            node.p.src = src
+        end
     end
 
     for _, child in ipairs(inst:GetChildren()) do
@@ -1100,7 +1137,7 @@ local function serializeInstance(inst, depth, counter)
     return node
 end
 
-local function exportMapToJSON(filterName, customFileName)
+local function exportMapAutoByGameName(filterName)
     local cleanFilter = tostring(filterName or ""):match("^%s*(.-)%s*$")
     local roots = {}
 
@@ -1134,10 +1171,12 @@ local function exportMapToJSON(filterName, customFileName)
         return false, "Tidak ada objek yang bisa di-copy"
     end
 
+    local autoFileName = getGameFileName()
     local payload = {
         tool = "IKYY_IMPORTER",
         version = VERSION,
         placeId = game.PlaceId,
+        fileName = autoFileName,
         filter = cleanFilter,
         exportedAt = os.date("%Y-%m-%d_%H-%M-%S"),
         count = counter.nodes,
@@ -1151,17 +1190,9 @@ local function exportMapToJSON(filterName, customFileName)
         return false, "JSONEncode gagal"
     end
 
-    local baseName = tostring(customFileName or ""):match("^%s*(.-)%s*$")
-    if baseName == "" then
-        baseName = (cleanFilter ~= "" and cleanFilter:gsub("[^%w_%-]", "_") or "MapCopy") .. "_" .. os.date("%H%M%S")
-    end
-    if not baseName:lower():match("%.json$") then
-        baseName = baseName .. ".json"
-    end
-
-    local targetPath = baseName
+    local targetPath = autoFileName
     if type(listfiles) == "function" and pcall(listfiles, "workspace") then
-        targetPath = "workspace/" .. baseName
+        targetPath = "workspace/" .. autoFileName
     end
 
     local okWrite, writeErr = safeWriteFile(targetPath, encoded)
@@ -1169,10 +1200,10 @@ local function exportMapToJSON(filterName, customFileName)
         return false, writeErr
     end
 
-    return true, string.format("Saved %s (%d obj, %.1f KB)", baseName, counter.nodes, #encoded / 1024), targetPath, payload
+    return true, string.format("Saved %s (%d obj, %.1f KB)", autoFileName, counter.nodes, #encoded / 1024), targetPath, payload, autoFileName
 end
 
-local function buildInstanceFromNode(node, parent)
+local function buildInstanceFromNode(node, parent, sourceMap)
     if type(node) ~= "table" or type(node.c) ~= "string" then return nil end
 
     local inst
@@ -1233,11 +1264,14 @@ local function buildInstanceFromNode(node, parent)
         if type(p.fillTr) == "number" then inst.FillTransparency = p.fillTr end
         if type(p.outTr) == "number" then inst.OutlineTransparency = p.outTr end
         if type(p.en) == "boolean" then inst.Enabled = p.en end
+    elseif inst:IsA("LuaSourceContainer") and type(p.src) == "string" and #p.src > 0 then
+        sourceMap[inst.ClassName .. ":" .. inst.Name] = p.src
+        _G.MA_IMPORTER_SOURCES[inst] = p.src
     end
 
     if type(node.ch) == "table" then
         for _, childNode in ipairs(node.ch) do
-            buildInstanceFromNode(childNode, inst)
+            buildInstanceFromNode(childNode, inst, sourceMap)
         end
     end
 
@@ -1253,9 +1287,10 @@ local function buildFromJSONPayload(payload, overridePivot)
         return nil
     end
 
+    local sourceMap = {}
     local built = {}
     for _, rNode in ipairs(payload.roots) do
-        local inst = buildInstanceFromNode(rNode, nil)
+        local inst = buildInstanceFromNode(rNode, nil, sourceMap)
         if inst then
             if overridePivot then
                 pcall(repPlaceClone, inst, overridePivot)
@@ -1263,6 +1298,7 @@ local function buildFromJSONPayload(payload, overridePivot)
             if recolorOn then
                 pcall(applyColorToObject, inst, selectedColor, nil)
             end
+            injectAllScripts(inst, sourceMap)
             ApplyStudioLiteProperties(inst)
             LoadAssetsToSLServer(inst)
             built[#built + 1] = inst
@@ -1271,7 +1307,6 @@ local function buildFromJSONPayload(payload, overridePivot)
 
     if #built == 0 then return nil end
     if #built == 1 then
-        built[1].Name = "IKYY_Clone"
         return built[1]
     end
 
@@ -1283,6 +1318,9 @@ local function buildFromJSONPayload(payload, overridePivot)
     if overridePivot then
         pcall(repPlaceClone, wrapModel, overridePivot)
     end
+    injectAllScripts(wrapModel, sourceMap)
+    ApplyStudioLiteProperties(wrapModel)
+    LoadAssetsToSLServer(wrapModel)
     return wrapModel
 end
 
@@ -1948,7 +1986,7 @@ local function setRepStatus(txt, col)
 end
 
 -- ════════════════════════════════
---   PAGE 3: MAP JSON (COPY -> .JSON & IMPORT + REPLACER)
+--   PAGE 3: MAP JSON (AUTO NAMA GAME + INJECT SL + REPLACER/RESTORE)
 -- ════════════════════════════════
 local jsonPage = Instance.new("ScrollingFrame")
 jsonPage.Size = UDim2.new(1, 0, 1, -38)
@@ -1957,13 +1995,13 @@ jsonPage.BackgroundTransparency = 1
 jsonPage.BorderSizePixel = 0
 jsonPage.ScrollBarThickness = 3
 jsonPage.ScrollBarImageColor3 = C.borderHi
-jsonPage.CanvasSize = UDim2.new(0, 0, 0, 375)
+jsonPage.CanvasSize = UDim2.new(0, 0, 0, 370)
 jsonPage.Visible = false
 jsonPage.ZIndex = 17
 jsonPage.Parent = mainCard
 
 local copyBox = Instance.new("Frame")
-copyBox.Size = UDim2.new(1, -24, 0, 74)
+copyBox.Size = UDim2.new(1, -24, 0, 72)
 copyBox.Position = UDim2.new(0, 12, 0, 4)
 copyBox.BackgroundColor3 = C.bg2
 copyBox.BorderSizePixel = 0
@@ -1972,14 +2010,14 @@ copyBox.Parent = jsonPage
 corner(copyBox, 7)
 stroke(copyBox, C.border, 1.2)
 
-lbl(copyBox, "COPY MAP -> SAVE .JSON", UDim2.new(1, -16, 0, 12), UDim2.new(0, 8, 0, 3), C.txt0, 8, "GothamBold", "Left")
+lbl(copyBox, "COPY MAP -> AUTO SAVE [NAMA GAME].JSON", UDim2.new(1, -16, 0, 12), UDim2.new(0, 8, 0, 3), C.txt0, 8, "GothamBold", "Left")
 
 local copyFilterBox = Instance.new("TextBox")
-copyFilterBox.Size = UDim2.new(0.54, -10, 0, 20)
-copyFilterBox.Position = UDim2.new(0, 8, 0, 18)
+copyFilterBox.Size = UDim2.new(1, -16, 0, 19)
+copyFilterBox.Position = UDim2.new(0, 8, 0, 17)
 copyFilterBox.BackgroundColor3 = C.bg3
 copyFilterBox.BorderSizePixel = 0
-copyFilterBox.PlaceholderText = "Filter (kosong = semua)"
+copyFilterBox.PlaceholderText = "Filter objek/folder (kosong = semua map)"
 copyFilterBox.PlaceholderColor3 = C.txt3
 copyFilterBox.Text = ""
 copyFilterBox.TextColor3 = C.txt0
@@ -1991,32 +2029,15 @@ copyFilterBox.Parent = copyBox
 corner(copyFilterBox, 5)
 stroke(copyFilterBox, C.border, 1)
 
-local copyFileNameBox = Instance.new("TextBox")
-copyFileNameBox.Size = UDim2.new(0.46, -10, 0, 20)
-copyFileNameBox.Position = UDim2.new(0.54, 2, 0, 18)
-copyFileNameBox.BackgroundColor3 = C.bg3
-copyFileNameBox.BorderSizePixel = 0
-copyFileNameBox.PlaceholderText = "Nama file .json"
-copyFileNameBox.PlaceholderColor3 = C.txt3
-copyFileNameBox.Text = ""
-copyFileNameBox.TextColor3 = C.txt0
-copyFileNameBox.Font = Enum.Font.Gotham
-copyFileNameBox.TextSize = 8
-copyFileNameBox.ClearTextOnFocus = false
-copyFileNameBox.ZIndex = 18
-copyFileNameBox.Parent = copyBox
-corner(copyFileNameBox, 5)
-stroke(copyFileNameBox, C.border, 1)
-
-local saveJsonBtn = mkBtn(copyBox, "COPY & SAVE .JSON", UDim2.new(1, -16, 0, 24), UDim2.new(0, 8, 0, 43), C.btnWhite, C.txt0, 9)
+local saveJsonBtn = mkBtn(copyBox, "COPY MAP (AUTO SAVE NAMA GAME)", UDim2.new(1, -16, 0, 23), UDim2.new(0, 8, 0, 41), C.btnWhite, C.txt0, 8)
 corner(saveJsonBtn, 6)
 stroke(saveJsonBtn, C.border, 1.2)
 shimmerBtn(saveJsonBtn)
 addHover(saveJsonBtn, C.btnWhite, C.btnWhiteH)
 
 local jsonListScroll = Instance.new("ScrollingFrame")
-jsonListScroll.Size = UDim2.new(1, -24, 0, 84)
-jsonListScroll.Position = UDim2.new(0, 12, 0, 83)
+jsonListScroll.Size = UDim2.new(1, -24, 0, 82)
+jsonListScroll.Position = UDim2.new(0, 12, 0, 81)
 jsonListScroll.BackgroundColor3 = C.bg2
 jsonListScroll.BorderSizePixel = 0
 jsonListScroll.ScrollBarThickness = 3
@@ -2046,17 +2067,17 @@ end)
 local jsonEmptyLbl = lbl(jsonListScroll, "Tekan SCAN JSON untuk memuat file .json", UDim2.new(1, -10, 1, 0), UDim2.new(0, 5, 0, 0), C.txt2, 8, "Gotham", "Center")
 jsonEmptyLbl.TextWrapped = true
 
-local scanJsonBtn = mkBtn(jsonPage, "SCAN JSON", UDim2.new(0.45, -14, 0, 24), UDim2.new(0, 12, 0, 172), C.btnWhite, C.txt0, 8)
+local scanJsonBtn = mkBtn(jsonPage, "SCAN JSON", UDim2.new(0.42, -14, 0, 24), UDim2.new(0, 12, 0, 168), C.btnWhite, C.txt0, 8)
 corner(scanJsonBtn, 6)
 stroke(scanJsonBtn, C.border, 1)
 addHover(scanJsonBtn, C.btnWhite, C.btnWhiteH)
 
 local jsonTargetBox = Instance.new("TextBox")
-jsonTargetBox.Size = UDim2.new(0.55, -14, 0, 24)
-jsonTargetBox.Position = UDim2.new(0.45, 2, 0, 172)
+jsonTargetBox.Size = UDim2.new(0.58, -14, 0, 24)
+jsonTargetBox.Position = UDim2.new(0.42, 2, 0, 168)
 jsonTargetBox.BackgroundColor3 = C.bg3
 jsonTargetBox.BorderSizePixel = 0
-jsonTargetBox.PlaceholderText = "Target replace (kosong = Copy)"
+jsonTargetBox.PlaceholderText = "Target susunan/replace (kosong = rapi)"
 jsonTargetBox.PlaceholderColor3 = C.txt3
 jsonTargetBox.Text = ""
 jsonTargetBox.TextColor3 = C.txt0
@@ -2068,20 +2089,20 @@ jsonTargetBox.Parent = jsonPage
 corner(jsonTargetBox, 6)
 stroke(jsonTargetBox, C.border, 1)
 
-local importJsonBtn = mkBtn(jsonPage, "IMPORT (COPY + REPLACE)", UDim2.new(0.67, -14, 0, 28), UDim2.new(0, 12, 0, 201), C.btnWhite, C.txt0, 8)
+local importJsonBtn = mkBtn(jsonPage, "IMPORT -> INJECT SL + REPLACE", UDim2.new(0.67, -14, 0, 28), UDim2.new(0, 12, 0, 197), C.btnWhite, C.txt0, 8)
 corner(importJsonBtn, 6)
 stroke(importJsonBtn, C.border, 1.2)
 shimmerBtn(importJsonBtn)
 addHover(importJsonBtn, C.btnWhite, C.btnWhiteH)
 
-local restoreJsonBtn = mkBtn(jsonPage, "RESTORE", UDim2.new(0.33, -12, 0, 28), UDim2.new(0.67, 0, 0, 201), C.bg2, C.txt0, 8)
+local restoreJsonBtn = mkBtn(jsonPage, "RESTORE", UDim2.new(0.33, -12, 0, 28), UDim2.new(0.67, 0, 0, 197), C.bg2, C.txt0, 8)
 corner(restoreJsonBtn, 6)
 stroke(restoreJsonBtn, C.border, 1.2)
 addHover(restoreJsonBtn, C.bg2, C.bg4)
 
 local jsonStatusBox = Instance.new("Frame")
 jsonStatusBox.Size = UDim2.new(1, -24, 0, 56)
-jsonStatusBox.Position = UDim2.new(0, 12, 0, 234)
+jsonStatusBox.Position = UDim2.new(0, 12, 0, 230)
 jsonStatusBox.BackgroundColor3 = C.bg2
 jsonStatusBox.BorderSizePixel = 0
 jsonStatusBox.ZIndex = 17
@@ -2090,7 +2111,7 @@ corner(jsonStatusBox, 7)
 stroke(jsonStatusBox, C.border, 1.2)
 
 lbl(jsonStatusBox, "MAP JSON STATUS", UDim2.new(1, -14, 0, 11), UDim2.new(0, 8, 0, 4), C.txt2, 8, "GothamBold", "Left")
-local jsonStatusLbl = lbl(jsonStatusBox, "File JSON: Belum dipilih.", UDim2.new(1, -14, 0, 34), UDim2.new(0, 8, 0, 16), C.txt1, 8, "Gotham", "Left")
+local jsonStatusLbl = lbl(jsonStatusBox, "Auto file: " .. getGameFileName(), UDim2.new(1, -14, 0, 34), UDim2.new(0, 8, 0, 16), C.txt1, 8, "Gotham", "Left")
 jsonStatusLbl.TextWrapped = true
 
 local function setJsonStatus(txt, col)
@@ -2154,16 +2175,16 @@ saveJsonBtn.MouseButton1Click:Connect(function()
     if repBusy then return end
     repBusy = true
     saveJsonBtn.Text = "SAVING..."
-    local ok, msg, _, payload = exportMapToJSON(copyFilterBox.Text, copyFileNameBox.Text)
+    local ok, msg, _, payload, autoName = exportMapAutoByGameName(copyFilterBox.Text)
     if ok then
         loadedJsonData = payload
-        loadedJsonName = (copyFileNameBox.Text ~= "" and copyFileNameBox.Text or "MapCopy") .. ".json"
+        loadedJsonName = autoName
         setJsonStatus(msg, C.ok)
         refreshJsonList()
     else
         setJsonStatus(msg, C.err)
     end
-    saveJsonBtn.Text = "COPY & SAVE .JSON"
+    saveJsonBtn.Text = "COPY MAP (AUTO SAVE NAMA GAME)"
     repBusy = false
 end)
 
@@ -2195,7 +2216,7 @@ importJsonBtn.MouseButton1Click:Connect(function()
                 repBackup[#repBackup + 1] = {
                     Clone = built,
                 }
-                setJsonStatus("Copy Import sukses dari " .. loadedJsonName .. " (bisa di-RESTORE).", C.ok)
+                setJsonStatus("Import + Inject SL sukses dari " .. loadedJsonName .. " (bisa di-RESTORE).", C.ok)
             else
                 local tgtC, tgtNamed = repResolve(tgtName)
                 local units = repGetTargetUnits(tgtC, tgtNamed)
@@ -2231,14 +2252,14 @@ importJsonBtn.MouseButton1Click:Connect(function()
                         end
                     end
                 end
-                setJsonStatus(string.format("Replacer+Copy: %d target diganti (%d hidden).", doneCount, hiddenCount), C.ok)
+                setJsonStatus(string.format("Inject SL + Replace %d target (%d hidden).", doneCount, hiddenCount), C.ok)
             end
         end)
 
         if not okRun then
             setJsonStatus("Error import JSON: " .. tostring(errRun):sub(1, 80), C.err)
         end
-        importJsonBtn.Text = "IMPORT (COPY + REPLACE)"
+        importJsonBtn.Text = "IMPORT -> INJECT SL + REPLACE"
         repBusy = false
     end)
 end)
@@ -2843,5 +2864,5 @@ task.spawn(function()
 end)
 
 togglePanel(false)
-print("[IKYY Studio] RBXM/RBXL Importer + Replacer + Color + Map JSON " .. VERSION .. " loaded!")
+print("[IKYY Studio] RBXM/RBXL Importer + Replacer + Color + Auto-Name Map JSON " .. VERSION .. " loaded!")
 -- ====by ikyy
