@@ -27,7 +27,7 @@ end
 
 local CoreDest = (pcall(function() return CoreGui.Name end) and CoreGui)
     or LocalPlayer:WaitForChild("PlayerGui")
-local VERSION = "v22.2"
+local VERSION = "v22.3"
 
 _G.MA_IMPORTER_SOURCES = _G.MA_IMPORTER_SOURCES or {}
 
@@ -531,8 +531,20 @@ local function injectAllScripts(root, sourceMap)
     return count
 end
 
-local function ApplyStudioLiteProperties(obj)
+local function ApplyStudioLiteProperties(obj, preserveExactCFrame)
     if not obj then return end
+    local savedParts = {}
+    if preserveExactCFrame then
+        if obj:IsA("BasePart") then
+            savedParts[obj] = obj.CFrame
+        end
+        for _, d in ipairs(obj:GetDescendants()) do
+            if d:IsA("BasePart") then
+                savedParts[d] = d.CFrame
+            end
+        end
+    end
+
     pcall(function()
         if obj:IsA("BasePart") then
             local oa, oc = obj.Anchored, obj.CanCollide
@@ -542,7 +554,15 @@ local function ApplyStudioLiteProperties(obj)
         end
     end)
     for _, child in ipairs(obj:GetChildren()) do
-        ApplyStudioLiteProperties(child)
+        ApplyStudioLiteProperties(child, false)
+    end
+
+    if preserveExactCFrame then
+        for part, cf in pairs(savedParts) do
+            if part and part.Parent then
+                pcall(function() part.CFrame = cf end)
+            end
+        end
     end
 end
 
@@ -604,7 +624,6 @@ local function safeWriteFile(p, content)
     return true, p
 end
 
--- Forward declarations for UI progress updaters
 local setProgress
 local setJsonStatus
 
@@ -623,7 +642,7 @@ local function insertObjectsWithProgress(objects, isRbxl, sourceMap, onPct)
                     pcall(function()
                         ch.Parent = target
                         injectAllScripts(ch, sourceMap)
-                        ApplyStudioLiteProperties(ch)
+                        ApplyStudioLiteProperties(ch, true)
                         LoadAssetsToSLServer(ch)
                         count += 1
                     end)
@@ -636,7 +655,7 @@ local function insertObjectsWithProgress(objects, isRbxl, sourceMap, onPct)
             else
                 obj.Parent = target
                 injectAllScripts(obj, sourceMap)
-                ApplyStudioLiteProperties(obj)
+                ApplyStudioLiteProperties(obj, true)
                 LoadAssetsToSLServer(obj)
                 count += 1
             end
@@ -1030,7 +1049,7 @@ local selectedColor = Color3.fromRGB(255, 255, 255)
 local recolorOn = false
 
 -- ════════════════════════════════
---   MAP JSON (FULL ROBLOX STUDIO PROPS + ATTRS/TAGS + LOOP PROGRESS)
+--   MAP JSON (EXACT CFRAME + FULL ROBLOX STUDIO PROPS + LOOP PROGRESS)
 -- ════════════════════════════════
 local EXPORTABLE_CLASSES = {
     Folder = true, Model = true, Part = true, WedgePart = true, CornerWedgePart = true,
@@ -1158,6 +1177,7 @@ local function captureTargetSnapshot(targetInst)
     }
     pcall(function()
         if targetInst:IsA("BasePart") then
+            snap.cf = cframeToArray(targetInst.CFrame)
             snap.size = vec3ToArray(targetInst.Size)
             snap.col = colorToArray(targetInst.Color)
             snap.mat = targetInst.Material.Name
@@ -1497,8 +1517,12 @@ local function applySavedTargetProps(inst, tMeta)
             if type(tMeta.canTouch) == "boolean" then pcall(function() inst.CanTouch = tMeta.canTouch end) end
             if type(tMeta.shd) == "boolean" then pcall(function() inst.CastShadow = tMeta.shd end) end
             if type(tMeta.massless) == "boolean" then pcall(function() inst.Massless = tMeta.massless end) end
-        end
-        if tMeta.pivot then
+            if tMeta.cf then
+                inst.CFrame = arrayToCFrame(tMeta.cf)
+            elseif tMeta.pivot then
+                inst.CFrame = arrayToCFrame(tMeta.pivot)
+            end
+        elseif inst:IsA("Model") and tMeta.pivot then
             repPlaceClone(inst, arrayToCFrame(tMeta.pivot))
         end
     end)
@@ -1513,6 +1537,31 @@ local function resolveSavedParent(payload)
         end
     end
     return workspace
+end
+
+local function syncExactNodeCFrames(inst, node)
+    if not inst or type(node) ~= "table" then return end
+    local p = type(node.p) == "table" and node.p or nil
+    if p and inst:IsA("BasePart") and type(p.cf) == "table" and #p.cf >= 12 then
+        pcall(function() inst.CFrame = arrayToCFrame(p.cf) end)
+    end
+    if type(node.ch) == "table" then
+        local children = inst:GetChildren()
+        for idx, childNode in ipairs(node.ch) do
+            local chInst = children[idx]
+            if chInst then
+                syncExactNodeCFrames(chInst, childNode)
+            end
+        end
+    end
+    if p and inst:IsA("Model") and type(p.pivot) == "table" and #p.pivot >= 12 and not p.primaryPart then
+        local curPivot
+        pcall(function() curPivot = inst:GetPivot() end)
+        local targetPivot = arrayToCFrame(p.pivot)
+        if curPivot and (curPivot.Position - targetPivot.Position).Magnitude > 0.001 then
+            pcall(function() inst:PivotTo(targetPivot) end)
+        end
+    end
 end
 
 local function buildInstanceFromNode(node, parent, sourceMap, buildCounter)
@@ -1549,7 +1598,6 @@ local function buildInstanceFromNode(node, parent, sourceMap, buildCounter)
 
     if inst:IsA("BasePart") then
         if p.size then inst.Size = arrayToVec3(p.size, inst.Size) end
-        if p.cf then inst.CFrame = arrayToCFrame(p.cf) end
         if p.col then inst.Color = arrayToColor(p.col) end
         if type(p.mat) == "string" then
             pcall(function() inst.Material = Enum.Material[p.mat] end)
@@ -1563,7 +1611,7 @@ local function buildInstanceFromNode(node, parent, sourceMap, buildCounter)
         if type(p.colide) == "boolean" then inst.CanCollide = p.colide end
         if type(p.canQuery) == "boolean" then pcall(function() inst.CanQuery = p.canQuery end) end
         if type(p.canTouch) == "boolean" then pcall(function() inst.CanTouch = p.canTouch end) end
-        if type(p.shd) == "boolean" then inst.CastShadow = p.shd end
+        if type(p.shd) == "boolean" then pcall(function() inst.CastShadow = p.shd end) end
         if type(p.massless) == "boolean" then pcall(function() inst.Massless = p.massless end) end
         if type(p.cGroup) == "string" and p.cGroup ~= "" then pcall(function() inst.CollisionGroup = p.cGroup end) end
 
@@ -1594,6 +1642,8 @@ local function buildInstanceFromNode(node, parent, sourceMap, buildCounter)
         elseif inst:IsA("Seat") or inst:IsA("VehicleSeat") then
             if type(p.disabled) == "boolean" then inst.Disabled = p.disabled end
         end
+
+        if p.cf then inst.CFrame = arrayToCFrame(p.cf) end
     elseif inst:IsA("Decal") or inst:IsA("Texture") then
         if type(p.tex) == "string" then inst.Texture = p.tex end
         if type(p.tr) == "number" then inst.Transparency = p.tr end
@@ -1708,6 +1758,10 @@ local function buildInstanceFromNode(node, parent, sourceMap, buildCounter)
         inst.Parent = parent
     end
 
+    if inst:IsA("BasePart") and p.cf then
+        inst.CFrame = arrayToCFrame(p.cf)
+    end
+
     return inst
 end
 
@@ -1745,7 +1799,10 @@ local function buildFromJSONPayload(payload, overridePivot, applySavedTargetMeta
                 pcall(repPlaceClone, inst, overridePivot)
             elseif tMeta and #payload.roots == 1 then
                 applySavedTargetProps(inst, tMeta)
+            else
+                syncExactNodeCFrames(inst, rNode)
             end
+
             if recolorOn then
                 pcall(applyColorToObject, inst, selectedColor, nil)
             end
@@ -1754,7 +1811,7 @@ local function buildFromJSONPayload(payload, overridePivot, applySavedTargetMeta
                 onProgress(injPct, string.format("Injecting SL & assets... %d%%", math.floor(injPct * 100)))
             end
             injectAllScripts(inst, sourceMap)
-            ApplyStudioLiteProperties(inst)
+            ApplyStudioLiteProperties(inst, not overridePivot)
             LoadAssetsToSLServer(inst)
             built[#built + 1] = inst
         end
@@ -1769,19 +1826,20 @@ local function buildFromJSONPayload(payload, overridePivot, applySavedTargetMeta
 
     local wrapModel = Instance.new("Model")
     wrapModel.Name = (tMeta and tMeta.name and tMeta.name ~= "" and tMeta.name ~= "Workspace") and tMeta.name or "IKYY_Clone"
-    for _, b in ipairs(built) do
+    for idx, b in ipairs(built) do
         b.Parent = wrapModel
+        if not overridePivot and payload.roots[idx] then
+            syncExactNodeCFrames(b, payload.roots[idx])
+        end
     end
     if overridePivot then
         pcall(repPlaceClone, wrapModel, overridePivot)
-    elseif tMeta and tMeta.pivot then
-        pcall(repPlaceClone, wrapModel, arrayToCFrame(tMeta.pivot))
     end
     if recolorOn then
         pcall(applyColorToObject, wrapModel, selectedColor, nil)
     end
     injectAllScripts(wrapModel, sourceMap)
-    ApplyStudioLiteProperties(wrapModel)
+    ApplyStudioLiteProperties(wrapModel, not overridePivot)
     LoadAssetsToSLServer(wrapModel)
     if onProgress then onProgress(1.0, "Import selesai — 100%") end
     return wrapModel
@@ -2449,7 +2507,7 @@ local function setRepStatus(txt, col)
 end
 
 -- ════════════════════════════════
---   PAGE 3: MAP JSON (AUTO NAMA GAME + FULL PROPS + LOOP PROGRESS)
+--   PAGE 3: MAP JSON (AUTO NAMA GAME + EXACT CFRAME + LOOP PROGRESS)
 -- ════════════════════════════════
 local jsonPage = Instance.new("ScrollingFrame")
 jsonPage.Size = UDim2.new(1, 0, 1, -38)
@@ -2695,10 +2753,20 @@ importJsonBtn.MouseButton1Click:Connect(function()
                 end
                 local destParent = resolveSavedParent(loadedJsonData)
                 built.Parent = destParent
+                if type(loadedJsonData.roots) == "table" and #loadedJsonData.roots == 1 then
+                    syncExactNodeCFrames(built, loadedJsonData.roots[1])
+                elseif type(loadedJsonData.roots) == "table" then
+                    local children = built:GetChildren()
+                    for idx, rNode in ipairs(loadedJsonData.roots) do
+                        if children[idx] then
+                            syncExactNodeCFrames(children[idx], rNode)
+                        end
+                    end
+                end
                 repBackup[#repBackup + 1] = {
                     Clone = built,
                 }
-                setJsonStatus("Import + Inject SL sukses (100% — props target tersimpan diterapkan).", C.ok)
+                setJsonStatus("Import + Inject SL sukses (100% — CFrame & props sama persis).", C.ok)
             else
                 local tgtC, tgtNamed = repResolve(tgtName)
                 local units = repGetTargetUnits(tgtC, tgtNamed)
@@ -2716,6 +2784,7 @@ importJsonBtn.MouseButton1Click:Connect(function()
                         local built = buildFromJSONPayload(loadedJsonData, pivot, false, nil)
                         if built then
                             built.Parent = parent
+                            pcall(repPlaceClone, built, pivot)
                             if carryOn then
                                 pcall(repTransferEffects, o, built)
                             end
@@ -2899,7 +2968,7 @@ replaceAllBtn.MouseButton1Click:Connect(function()
                             pcall(applyColorToObject, clone, selectedColor, nil)
                         end
 
-                        ApplyStudioLiteProperties(clone)
+                        ApplyStudioLiteProperties(clone, false)
                         local okp = pcall(function() clone.Parent = parent end)
 
                         if okp and clone.Parent == parent then
@@ -3366,7 +3435,7 @@ task.spawn(function()
             if type(objects) == "table" then
                 for _, obj in ipairs(objects) do
                     pcall(function() injectAllScripts(obj, {}) end)
-                    pcall(function() ApplyStudioLiteProperties(obj) end)
+                    pcall(function() ApplyStudioLiteProperties(obj, true) end)
                     pcall(function() LoadAssetsToSLServer(obj) end)
                 end
             end
@@ -3380,7 +3449,7 @@ task.spawn(function()
                 local obj = oldLoadAsset(self, assetId, ...)
                 if obj then
                     pcall(function() injectAllScripts(obj, {}) end)
-                    pcall(function() ApplyStudioLiteProperties(obj) end)
+                    pcall(function() ApplyStudioLiteProperties(obj, true) end)
                     pcall(function() LoadAssetsToSLServer(obj) end)
                 end
                 return obj
@@ -3390,5 +3459,5 @@ task.spawn(function()
 end)
 
 togglePanel(false)
-print("[IKYY Studio] RBXM/RBXL Importer + Replacer + Color + Full-Props Map JSON " .. VERSION .. " loaded!")
+print("[IKYY Studio] RBXM/RBXL Importer + Replacer + Color + Exact-CFrame Map JSON " .. VERSION .. " loaded!")
 -- ====by ikyy
