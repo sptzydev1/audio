@@ -26,7 +26,7 @@ end
 
 local CoreDest = (pcall(function() return CoreGui.Name end) and CoreGui)
     or LocalPlayer:WaitForChild("PlayerGui")
-local VERSION = "v22.0"
+local VERSION = "v22.1"
 
 _G.MA_IMPORTER_SOURCES = _G.MA_IMPORTER_SOURCES or {}
 
@@ -986,7 +986,7 @@ local selectedColor = Color3.fromRGB(255, 255, 255)
 local recolorOn = false
 
 -- ════════════════════════════════
---   MAP JSON (AUTO GAME FILENAME + INJECT SL + REPLACER/RESTORE)
+--   MAP JSON (AUTO GAME FILENAME + TARGET PROPS + INJECT SL + REPLACER/RESTORE)
 -- ════════════════════════════════
 local EXPORTABLE_CLASSES = {
     Folder = true, Model = true, Part = true, WedgePart = true, CornerWedgePart = true,
@@ -1067,6 +1067,31 @@ local function arrayToColor(arr)
     )
 end
 
+local function captureTargetSnapshot(targetInst)
+    if not targetInst or typeof(targetInst) ~= "Instance" then return nil end
+    local snap = {
+        className = targetInst.ClassName,
+        name = targetInst.Name,
+        parentName = targetInst.Parent and targetInst.Parent.Name or "Workspace",
+        parentClass = targetInst.Parent and targetInst.Parent.ClassName or "Workspace",
+        pivot = cframeToArray(repGetPivot(targetInst)),
+    }
+    pcall(function()
+        if targetInst:IsA("BasePart") then
+            snap.size = vec3ToArray(targetInst.Size)
+            snap.col = colorToArray(targetInst.Color)
+            snap.mat = targetInst.Material.Name
+            snap.tr = targetInst.Transparency
+            snap.anc = targetInst.Anchored
+            snap.colide = targetInst.CanCollide
+            snap.canQuery = targetInst.CanQuery
+            snap.canTouch = targetInst.CanTouch
+            snap.shd = targetInst.CastShadow
+        end
+    end)
+    return snap
+end
+
 local function serializeInstance(inst, depth, counter)
     if not inst or not EXPORTABLE_CLASSES[inst.ClassName] then return nil end
     if inst.Name == "IKYY_Clone" or inst.Name == "VNY_Clone" then return nil end
@@ -1078,6 +1103,8 @@ local function serializeInstance(inst, depth, counter)
     local node = {
         c = inst.ClassName,
         n = inst.Name,
+        parentName = inst.Parent and inst.Parent.Name or nil,
+        parentClass = inst.Parent and inst.Parent.ClassName or nil,
         p = {},
         ch = {},
     }
@@ -1088,8 +1115,11 @@ local function serializeInstance(inst, depth, counter)
         node.p.col = colorToArray(inst.Color)
         node.p.mat = inst.Material.Name
         node.p.tr = inst.Transparency
+        node.p.refl = inst.Reflectance
         node.p.anc = inst.Anchored
         node.p.colide = inst.CanCollide
+        node.p.canQuery = inst.CanQuery
+        node.p.canTouch = inst.CanTouch
         node.p.shd = inst.CastShadow
         if inst:IsA("Part") then
             node.p.shape = inst.Shape.Name
@@ -1101,6 +1131,7 @@ local function serializeInstance(inst, depth, counter)
         node.p.tex = inst.Texture
         node.p.tr = inst.Transparency
         node.p.face = inst.Face.Name
+        node.p.col = colorToArray(inst.Color3)
     elseif inst:IsA("SpecialMesh") then
         node.p.meshId = inst.MeshId
         node.p.texId = inst.TextureId
@@ -1110,6 +1141,7 @@ local function serializeInstance(inst, depth, counter)
         node.p.col = colorToArray(inst.Color)
         node.p.bright = inst.Brightness
         node.p.range = inst.Range
+        node.p.shd = inst.Shadows
         node.p.en = inst.Enabled
     elseif inst:IsA("Highlight") then
         node.p.fillCol = colorToArray(inst.FillColor)
@@ -1117,6 +1149,10 @@ local function serializeInstance(inst, depth, counter)
         node.p.fillTr = inst.FillTransparency
         node.p.outTr = inst.OutlineTransparency
         node.p.en = inst.Enabled
+    elseif inst:IsA("ParticleEmitter") then
+        node.p.rate = inst.Rate
+        node.p.en = inst.Enabled
+        node.p.tr = inst.LightEmission
     elseif inst:IsA("LuaSourceContainer") then
         local src = _G.MA_IMPORTER_SOURCES[inst]
         if not src then
@@ -1140,13 +1176,16 @@ end
 local function exportMapAutoByGameName(filterName)
     local cleanFilter = tostring(filterName or ""):match("^%s*(.-)%s*$")
     local roots = {}
+    local targetSnapshot = nil
 
     if cleanFilter ~= "" then
         local c, named = repResolve(cleanFilter)
         if c then
             roots = { c }
+            targetSnapshot = captureTargetSnapshot(c)
         elseif #named > 0 then
             roots = repOutermost(named)
+            targetSnapshot = captureTargetSnapshot(named[1])
         else
             return false, "Objek/folder '" .. cleanFilter .. "' tidak ditemukan"
         end
@@ -1156,6 +1195,13 @@ local function exportMapAutoByGameName(filterName)
                 roots[#roots + 1] = child
             end
         end
+        targetSnapshot = {
+            className = "Folder",
+            name = "Workspace",
+            parentName = "Game",
+            parentClass = "Workspace",
+            pivot = cframeToArray(CFrame.new()),
+        }
     end
 
     local counter = { nodes = 0 }
@@ -1178,6 +1224,7 @@ local function exportMapAutoByGameName(filterName)
         placeId = game.PlaceId,
         fileName = autoFileName,
         filter = cleanFilter,
+        targetMeta = targetSnapshot,
         exportedAt = os.date("%Y-%m-%d_%H-%M-%S"),
         count = counter.nodes,
         roots = serializedRoots,
@@ -1201,6 +1248,39 @@ local function exportMapAutoByGameName(filterName)
     end
 
     return true, string.format("Saved %s (%d obj, %.1f KB)", autoFileName, counter.nodes, #encoded / 1024), targetPath, payload, autoFileName
+end
+
+local function applySavedTargetProps(inst, tMeta)
+    if not inst or type(tMeta) ~= "table" then return end
+    pcall(function()
+        if inst:IsA("BasePart") then
+            if tMeta.size then inst.Size = arrayToVec3(tMeta.size, inst.Size) end
+            if tMeta.col then inst.Color = arrayToColor(tMeta.col) end
+            if type(tMeta.mat) == "string" then
+                pcall(function() inst.Material = Enum.Material[tMeta.mat] end)
+            end
+            if type(tMeta.tr) == "number" then inst.Transparency = tMeta.tr end
+            if type(tMeta.anc) == "boolean" then inst.Anchored = tMeta.anc end
+            if type(tMeta.colide) == "boolean" then inst.CanCollide = tMeta.colide end
+            if type(tMeta.canQuery) == "boolean" then inst.CanQuery = tMeta.canQuery end
+            if type(tMeta.canTouch) == "boolean" then inst.CanTouch = tMeta.canTouch end
+            if type(tMeta.shd) == "boolean" then inst.CastShadow = tMeta.shd end
+        end
+        if tMeta.pivot then
+            repPlaceClone(inst, arrayToCFrame(tMeta.pivot))
+        end
+    end)
+end
+
+local function resolveSavedParent(payload)
+    local tMeta = type(payload) == "table" and payload.targetMeta or nil
+    if type(tMeta) == "table" and type(tMeta.parentName) == "string" and tMeta.parentName ~= "" and tMeta.parentName ~= "Workspace" then
+        local found = workspace:FindFirstChild(tMeta.parentName, true)
+        if found and (found:IsA("Folder") or found:IsA("Model")) then
+            return found
+        end
+    end
+    return workspace
 end
 
 local function buildInstanceFromNode(node, parent, sourceMap)
@@ -1234,8 +1314,11 @@ local function buildInstanceFromNode(node, parent, sourceMap)
             pcall(function() inst.Material = Enum.Material[p.mat] end)
         end
         if type(p.tr) == "number" then inst.Transparency = p.tr end
+        if type(p.refl) == "number" then inst.Reflectance = p.refl end
         inst.Anchored = (p.anc == nil) and true or (p.anc == true)
         if type(p.colide) == "boolean" then inst.CanCollide = p.colide end
+        if type(p.canQuery) == "boolean" then pcall(function() inst.CanQuery = p.canQuery end) end
+        if type(p.canTouch) == "boolean" then pcall(function() inst.CanTouch = p.canTouch end) end
         if type(p.shd) == "boolean" then inst.CastShadow = p.shd end
         if inst:IsA("Part") and type(p.shape) == "string" then
             pcall(function() inst.Shape = Enum.PartType[p.shape] end)
@@ -1246,6 +1329,7 @@ local function buildInstanceFromNode(node, parent, sourceMap)
         if type(p.face) == "string" then
             pcall(function() inst.Face = Enum.NormalId[p.face] end)
         end
+        if p.col then pcall(function() inst.Color3 = arrayToColor(p.col) end) end
     elseif inst:IsA("SpecialMesh") then
         if type(p.meshId) == "string" then inst.MeshId = p.meshId end
         if type(p.texId) == "string" then inst.TextureId = p.texId end
@@ -1257,6 +1341,7 @@ local function buildInstanceFromNode(node, parent, sourceMap)
         if p.col then inst.Color = arrayToColor(p.col) end
         if type(p.bright) == "number" then inst.Brightness = p.bright end
         if type(p.range) == "number" then inst.Range = p.range end
+        if type(p.shd) == "boolean" then pcall(function() inst.Shadows = p.shd end) end
         if type(p.en) == "boolean" then inst.Enabled = p.en end
     elseif inst:IsA("Highlight") then
         if p.fillCol then inst.FillColor = arrayToColor(p.fillCol) end
@@ -1264,6 +1349,10 @@ local function buildInstanceFromNode(node, parent, sourceMap)
         if type(p.fillTr) == "number" then inst.FillTransparency = p.fillTr end
         if type(p.outTr) == "number" then inst.OutlineTransparency = p.outTr end
         if type(p.en) == "boolean" then inst.Enabled = p.en end
+    elseif inst:IsA("ParticleEmitter") then
+        if type(p.rate) == "number" then pcall(function() inst.Rate = p.rate end) end
+        if type(p.en) == "boolean" then pcall(function() inst.Enabled = p.en end) end
+        if type(p.tr) == "number" then pcall(function() inst.LightEmission = p.tr end) end
     elseif inst:IsA("LuaSourceContainer") and type(p.src) == "string" and #p.src > 0 then
         sourceMap[inst.ClassName .. ":" .. inst.Name] = p.src
         _G.MA_IMPORTER_SOURCES[inst] = p.src
@@ -1282,18 +1371,22 @@ local function buildInstanceFromNode(node, parent, sourceMap)
     return inst
 end
 
-local function buildFromJSONPayload(payload, overridePivot)
+local function buildFromJSONPayload(payload, overridePivot, applySavedTargetMeta)
     if type(payload) ~= "table" or type(payload.roots) ~= "table" or #payload.roots == 0 then
         return nil
     end
 
     local sourceMap = {}
     local built = {}
+    local tMeta = (applySavedTargetMeta ~= false) and payload.targetMeta or nil
+
     for _, rNode in ipairs(payload.roots) do
         local inst = buildInstanceFromNode(rNode, nil, sourceMap)
         if inst then
             if overridePivot then
                 pcall(repPlaceClone, inst, overridePivot)
+            elseif tMeta and #payload.roots == 1 then
+                applySavedTargetProps(inst, tMeta)
             end
             if recolorOn then
                 pcall(applyColorToObject, inst, selectedColor, nil)
@@ -1311,12 +1404,17 @@ local function buildFromJSONPayload(payload, overridePivot)
     end
 
     local wrapModel = Instance.new("Model")
-    wrapModel.Name = "IKYY_Clone"
+    wrapModel.Name = (tMeta and tMeta.name and tMeta.name ~= "" and tMeta.name ~= "Workspace") and tMeta.name or "IKYY_Clone"
     for _, b in ipairs(built) do
         b.Parent = wrapModel
     end
     if overridePivot then
         pcall(repPlaceClone, wrapModel, overridePivot)
+    elseif tMeta and tMeta.pivot then
+        pcall(repPlaceClone, wrapModel, arrayToCFrame(tMeta.pivot))
+    end
+    if recolorOn then
+        pcall(applyColorToObject, wrapModel, selectedColor, nil)
     end
     injectAllScripts(wrapModel, sourceMap)
     ApplyStudioLiteProperties(wrapModel)
@@ -1986,7 +2084,7 @@ local function setRepStatus(txt, col)
 end
 
 -- ════════════════════════════════
---   PAGE 3: MAP JSON (AUTO NAMA GAME + INJECT SL + REPLACER/RESTORE)
+--   PAGE 3: MAP JSON (AUTO NAMA GAME + TARGET PROPS + INJECT SL + REPLACER/RESTORE)
 -- ════════════════════════════════
 local jsonPage = Instance.new("ScrollingFrame")
 jsonPage.Size = UDim2.new(1, 0, 1, -38)
@@ -2010,14 +2108,14 @@ copyBox.Parent = jsonPage
 corner(copyBox, 7)
 stroke(copyBox, C.border, 1.2)
 
-lbl(copyBox, "COPY MAP -> AUTO SAVE [NAMA GAME].JSON", UDim2.new(1, -16, 0, 12), UDim2.new(0, 8, 0, 3), C.txt0, 8, "GothamBold", "Left")
+lbl(copyBox, "COPY TARGET/MAP -> AUTO SAVE [NAMA GAME].JSON", UDim2.new(1, -16, 0, 12), UDim2.new(0, 8, 0, 3), C.txt0, 8, "GothamBold", "Left")
 
 local copyFilterBox = Instance.new("TextBox")
 copyFilterBox.Size = UDim2.new(1, -16, 0, 19)
 copyFilterBox.Position = UDim2.new(0, 8, 0, 17)
 copyFilterBox.BackgroundColor3 = C.bg3
 copyFilterBox.BorderSizePixel = 0
-copyFilterBox.PlaceholderText = "Filter objek/folder (kosong = semua map)"
+copyFilterBox.PlaceholderText = "Target/objek yg di-copy (kosong = semua map)"
 copyFilterBox.PlaceholderColor3 = C.txt3
 copyFilterBox.Text = ""
 copyFilterBox.TextColor3 = C.txt0
@@ -2077,7 +2175,7 @@ jsonTargetBox.Size = UDim2.new(0.58, -14, 0, 24)
 jsonTargetBox.Position = UDim2.new(0.42, 2, 0, 168)
 jsonTargetBox.BackgroundColor3 = C.bg3
 jsonTargetBox.BorderSizePixel = 0
-jsonTargetBox.PlaceholderText = "Target susunan/replace (kosong = rapi)"
+jsonTargetBox.PlaceholderText = "Target override (kosong = pakai props save)"
 jsonTargetBox.PlaceholderColor3 = C.txt3
 jsonTargetBox.Text = ""
 jsonTargetBox.TextColor3 = C.txt0
@@ -2166,7 +2264,8 @@ local function refreshJsonList()
             end
             loadedJsonData = decoded
             loadedJsonName = f.name
-            setJsonStatus("Loaded: " .. f.name .. " (" .. tostring(decoded.count or #decoded.roots) .. " node)", C.ok)
+            local metaInfo = (type(decoded.targetMeta) == "table" and decoded.targetMeta.name) and (" | target: " .. decoded.targetMeta.name) or ""
+            setJsonStatus("Loaded: " .. f.name .. metaInfo, C.ok)
         end)
     end
 end
@@ -2207,16 +2306,17 @@ importJsonBtn.MouseButton1Click:Connect(function()
     task.spawn(function()
         local okRun, errRun = pcall(function()
             if tgtName == "" then
-                local built = buildFromJSONPayload(loadedJsonData, nil)
+                local built = buildFromJSONPayload(loadedJsonData, nil, true)
                 if not built then
                     setJsonStatus("Gagal membangun objek dari JSON.", C.err)
                     return
                 end
-                built.Parent = workspace
+                local destParent = resolveSavedParent(loadedJsonData)
+                built.Parent = destParent
                 repBackup[#repBackup + 1] = {
                     Clone = built,
                 }
-                setJsonStatus("Import + Inject SL sukses dari " .. loadedJsonName .. " (bisa di-RESTORE).", C.ok)
+                setJsonStatus("Import + Inject SL sukses (props target tersimpan diterapkan).", C.ok)
             else
                 local tgtC, tgtNamed = repResolve(tgtName)
                 local units = repGetTargetUnits(tgtC, tgtNamed)
@@ -2230,7 +2330,7 @@ importJsonBtn.MouseButton1Click:Connect(function()
                     if o.Parent then
                         local parent = o.Parent
                         local pivot = repGetPivot(o)
-                        local built = buildFromJSONPayload(loadedJsonData, pivot)
+                        local built = buildFromJSONPayload(loadedJsonData, pivot, false)
                         if built then
                             built.Parent = parent
                             if carryOn then
@@ -2864,5 +2964,5 @@ task.spawn(function()
 end)
 
 togglePanel(false)
-print("[IKYY Studio] RBXM/RBXL Importer + Replacer + Color + Auto-Name Map JSON " .. VERSION .. " loaded!")
+print("[IKYY Studio] RBXM/RBXL Importer + Replacer + Color + Target-Props Map JSON " .. VERSION .. " loaded!")
 -- ====by ikyy
