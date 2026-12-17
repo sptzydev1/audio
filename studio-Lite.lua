@@ -892,7 +892,13 @@ local function createLightweightMeshPart(opts)
 end
 
 local function getNearPlayerPivot(sizeVec)
-    local yLift = math.max(0, (sizeVec and sizeVec.Y or 4) * 0.5 - 1.5)
+    local yLift = math.max(0, (sizeVec and sizeVec.Y or 3) * 0.5 - 1.5)
+    local cam = workspace.CurrentCamera
+    if cam then
+        local look = cam.CFrame.LookVector
+        local pos = cam.CFrame.Position + (look * 5.5) + Vector3.new(0, -yLift * 0.35, 0)
+        return CFrame.lookAt(pos, pos + look)
+    end
     local char = LocalPlayer.Character
     if char then
         local root = char:FindFirstChild("HumanoidRootPart")
@@ -910,12 +916,7 @@ local function getNearPlayerPivot(sizeVec)
             return CFrame.lookAt(pos, pos + flatLook)
         end
     end
-    local cam = workspace.CurrentCamera
-    if cam then
-        local pos = cam.CFrame.Position + (cam.CFrame.LookVector * 6)
-        return CFrame.new(pos)
-    end
-    return CFrame.new(0, 5 + yLift, 0)
+    return CFrame.new(63.276, 58.491, -19.877) * CFrame.new(0, 0, -5.5)
 end
 
 local function applyColorToObject(obj, color, record)
@@ -1725,7 +1726,7 @@ local meshSizeBox = Instance.new("TextBox")
 meshSizeBox.Size = UDim2.new(0.42, -10, 0, 20)
 meshSizeBox.Position = UDim2.new(0.58, 2, 0, 22)
 meshSizeBox.BackgroundColor3 = C.bg3
-meshIdBox.BorderSizePixel = 0
+meshSizeBox.BorderSizePixel = 0
 meshSizeBox.Text = "3, 3, 3"
 meshSizeBox.PlaceholderText = "Size X,Y,Z"
 meshSizeBox.PlaceholderColor3 = C.txt3
@@ -1763,7 +1764,7 @@ stroke(spawnMeshBtn, C.border, 1)
 shimmerBtn(spawnMeshBtn)
 addHover(spawnMeshBtn, C.btnWhite, C.btnWhiteH)
 
-lbl(meshCard, "Spawn ~5 stud di depan karakter + ringan.", UDim2.new(1, -16, 0, 14), UDim2.new(0, 8, 0, 94), C.txt2, 7, "Gotham", "Left")
+lbl(meshCard, "Spawn ~5.5 stud di depan Kamera Studio Lite.", UDim2.new(1, -16, 0, 14), UDim2.new(0, 8, 0, 94), C.txt2, 7, "Gotham", "Left")
 
 -- Statistik Replacer
 local repStatRow = Instance.new("Frame")
@@ -1882,7 +1883,7 @@ tabImporterBtn.MouseButton1Click:Connect(function() setTab("IMPORTER") end)
 tabReplacerBtn.MouseButton1Click:Connect(function() setTab("REPLACER") end)
 setTab("IMPORTER")
 
--- Spawn MeshPart Tunggal Ringan di Depan Karakter
+-- Spawn MeshPart Tunggal Ringan di Depan Kamera / Karakter
 spawnMeshBtn.MouseButton1Click:Connect(function()
     if repBusy then return end
     repBusy = true
@@ -1907,7 +1908,7 @@ spawnMeshBtn.MouseButton1Click:Connect(function()
         }
         setRepStats(1, 0, 1)
         setRepProgress(1)
-        setRepStatus("MeshPart muncul di depan karakter (bisa di-restore).", C.ok)
+        setRepStatus("MeshPart muncul di depan pandangan (bisa di-restore).", C.ok)
     end)
 
     if not okRun then
