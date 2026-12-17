@@ -1,4 +1,4 @@
--- ==== SCRIPT IMPOORT by ikyy PAKE INI
+-- ==== SCRIPT IMPOORT by ikyy PAKE INI (+ REPLACER & RESTORE)
 
 if not game:IsLoaded() then
     game.Loaded:Wait()
@@ -50,6 +50,7 @@ local C = {
     hiWhite    = Color3.fromRGB(255, 255, 255),
     ok         = Color3.fromRGB(20,  120, 70),
     warn       = Color3.fromRGB(140, 95,  10),
+    err        = Color3.fromRGB(175, 45,  45),
 }
 
 local totalLoaded = 0
@@ -753,6 +754,175 @@ local function scanAll()
 end
 
 -- ════════════════════════════════
+--   REPLACER & RESTORE LOGIC
+-- ════════════════════════════════
+local REP_ADORN = {
+    SelectionBox = true, SelectionSphere = true, Highlight = true, Handles = true, ArcHandles = true,
+    BoxHandleAdornment = true, SphereHandleAdornment = true, ConeHandleAdornment = true,
+    CylinderHandleAdornment = true, LineHandleAdornment = true, ImageHandleAdornment = true,
+    WireframeHandleAdornment = true,
+}
+local REP_EXTRA = {
+    BillboardGui = true, SurfaceGui = true, ParticleEmitter = true, PointLight = true,
+    SpotLight = true, SurfaceLight = true, Fire = true, Smoke = true, Sparkles = true,
+    ClickDetector = true, ProximityPrompt = true,
+}
+
+local function repGetPivot(o)
+    if o:IsA("BasePart") then return o.CFrame end
+    local okp, pv = pcall(function() return o:GetPivot() end)
+    if okp and pv then return pv end
+    local part = o:FindFirstChildWhichIsA("BasePart", true)
+    return part and part.CFrame or CFrame.new()
+end
+
+local function repPlaceClone(clone, targetPivot)
+    if clone:IsA("Model") then
+        local okm = pcall(function() clone:PivotTo(targetPivot) end)
+        if not okm then
+            local cp = repGetPivot(clone)
+            local off = targetPivot.Position - cp.Position
+            for _, v in ipairs(clone:GetDescendants()) do
+                if v:IsA("BasePart") then v.CFrame = v.CFrame + off end
+            end
+        end
+    elseif clone:IsA("BasePart") then
+        clone.CFrame = targetPivot
+    end
+end
+
+local function repSafeClone(o)
+    pcall(function() o.Archivable = true end)
+    for _, d in ipairs(o:GetDescendants()) do
+        pcall(function() d.Archivable = true end)
+    end
+    local okc, c = pcall(function() return o:Clone() end)
+    if okc and c then return c end
+    return nil
+end
+
+local function repTransferEffects(oldObj, newObj)
+    for _, child in ipairs(oldObj:GetDescendants()) do
+        if REP_ADORN[child.ClassName] or REP_EXTRA[child.ClassName] then
+            pcall(function()
+                child.Archivable = true
+                local clone = child:Clone()
+                if clone:IsA("SelectionBox") or clone:IsA("Highlight") or REP_ADORN[clone.ClassName] then
+                    clone.Adornee = newObj
+                end
+                clone.Parent = newObj
+            end)
+        end
+    end
+    for _, child in ipairs(workspace:GetDescendants()) do
+        if REP_ADORN[child.ClassName] then
+            pcall(function()
+                local adornee = child.Adornee
+                if adornee == oldObj then
+                    child.Archivable = true
+                    local clone = child:Clone()
+                    clone.Adornee = newObj
+                    clone.Parent = newObj
+                end
+            end)
+        end
+    end
+end
+
+local REP_HIDE_PROPS = {"Transparency", "CanCollide", "CanQuery", "CanTouch", "Enabled", "Visible"}
+local REP_HIDE_VALS = {Transparency = 1, CanCollide = false, CanQuery = false, CanTouch = false, Enabled = false, Visible = false}
+local function repHideObj(o)
+    local rec = {}
+    local function proc(d)
+        if d:IsA("BasePart") or d:IsA("Decal") or d:IsA("Texture") or REP_ADORN[d.ClassName] or REP_EXTRA[d.ClassName] then
+            for _, p in ipairs(REP_HIDE_PROPS) do
+                local okr, old = pcall(function() return d[p] end)
+                if okr and old ~= nil then
+                    local oks = pcall(function() d[p] = REP_HIDE_VALS[p] end)
+                    if oks then rec[#rec + 1] = {d, p, old} end
+                end
+            end
+        end
+    end
+    proc(o)
+    for _, d in ipairs(o:GetDescendants()) do proc(d) end
+    return rec
+end
+
+local function repCollectUnits(container, out)
+    for _, c in ipairs(container:GetChildren()) do
+        if c:IsA("Model") or c:IsA("BasePart") then
+            if c.Name ~= "IKYY_Clone" and c.Name ~= "VNY_Clone" then out[#out + 1] = c end
+        elseif not c:IsA("Camera") and not c:IsA("Terrain") then
+            repCollectUnits(c, out)
+        end
+    end
+end
+
+local function repScan(root, name)
+    local bestC, bestScore
+    local named = {}
+    for _, o in ipairs(root:GetDescendants()) do
+        if o.Name:lower() == name then
+            if o:IsA("Folder") or o:IsA("Model") then
+                local score = #o:GetChildren() + (o:IsA("Folder") and 100000 or 0)
+                if not bestC or score > bestScore then bestC, bestScore = o, score end
+            end
+            if (o:IsA("Model") or o:IsA("BasePart")) and o.Name ~= "IKYY_Clone" and o.Name ~= "VNY_Clone" then
+                named[#named + 1] = o
+            end
+        end
+    end
+    return bestC, named
+end
+
+local function repResolve(name)
+    name = name:lower()
+    local c, named = repScan(workspace, name)
+    if not c and #named == 0 then c, named = repScan(game, name) end
+    return c, named
+end
+
+local function repOutermost(list)
+    local set = {}
+    for _, o in ipairs(list) do set[o] = true end
+    local out = {}
+    for _, o in ipairs(list) do
+        local p, skip = o.Parent, false
+        while p do
+            if set[p] then skip = true break end
+            p = p.Parent
+        end
+        if not skip then out[#out + 1] = o end
+    end
+    return out
+end
+
+local function repGetSourceItems(c, named)
+    local items = {}
+    if c then
+        repCollectUnits(c, items)
+        if c:IsA("Model") then
+            local hasModel = false
+            for _, v in ipairs(items) do if v:IsA("Model") then hasModel = true break end end
+            if not hasModel then items = {c} end
+        end
+    end
+    if #items == 0 then items = repOutermost(named) end
+    return items
+end
+
+local function repGetTargetUnits(c, named)
+    local units = {}
+    if c then repCollectUnits(c, units) end
+    if #units == 0 then units = repOutermost(named) end
+    return units
+end
+
+local repBackup = {}
+local repBusy = false
+
+-- ════════════════════════════════
 --   DESTROY OLD GUI & BUILD GUI
 -- ════════════════════════════════
 for _, name in ipairs({ "MA_Importer", "LANGZImporterUI", "VNY_Importer", "IKYY_Importer" }) do
@@ -924,22 +1094,40 @@ mainCard.ZIndex = 16
 mainCard.Parent = Panel
 corner(mainCard, 12)
 
-lbl(mainCard, "IKYY IMPORTER", UDim2.new(1, -52, 0, 18), UDim2.new(0, 12, 0, 10), C.txt0, 12, "GothamBold", "Left")
-lbl(mainCard, "RBXL / RBXM (" .. VERSION .. ")", UDim2.new(1, -52, 0, 11), UDim2.new(0, 12, 0, 27), C.txt2, 8, "Gotham", "Left")
+lbl(mainCard, "IKYY IMPORTER", UDim2.new(1, -52, 0, 16), UDim2.new(0, 12, 0, 7), C.txt0, 12, "GothamBold", "Left")
+lbl(mainCard, "RBXL / RBXM + REPLACER (" .. VERSION .. ")", UDim2.new(1, -168, 0, 11), UDim2.new(0, 12, 0, 22), C.txt2, 8, "Gotham", "Left")
+
+local tabImporterBtn = mkBtn(mainCard, "IMPORTER", UDim2.new(0, 62, 0, 18), UDim2.new(0, 178, 0, 12), C.btnWhiteH, C.txt0, 8)
+corner(tabImporterBtn, 5)
+stroke(tabImporterBtn, C.border, 1)
+
+local tabReplacerBtn = mkBtn(mainCard, "REPLACER", UDim2.new(0, 62, 0, 18), UDim2.new(0, 244, 0, 12), C.btnWhite, C.txt2, 8)
+corner(tabReplacerBtn, 5)
+stroke(tabReplacerBtn, C.border, 1)
 
 local CloseBtn = mkBtn(Panel, "X", UDim2.new(0, 26, 0, 26), UDim2.new(1, -36, 0, 9), C.bg2, C.txt0, 11)
 corner(CloseBtn, 6)
 stroke(CloseBtn, C.border, 1)
 addHover(CloseBtn, C.bg2, C.bg4)
 
+-- ════════════════════════════════
+--   PAGE 1: IMPORTER
+-- ════════════════════════════════
+local importerPage = Instance.new("Frame")
+importerPage.Size = UDim2.new(1, 0, 1, -38)
+importerPage.Position = UDim2.new(0, 0, 0, 38)
+importerPage.BackgroundTransparency = 1
+importerPage.ZIndex = 17
+importerPage.Parent = mainCard
+
 -- Kolom pencarian
 local leftSearchRow = Instance.new("Frame")
-leftSearchRow.Size = UDim2.new(1, -24, 0, 28)
-leftSearchRow.Position = UDim2.new(0, 12, 0, 44)
+leftSearchRow.Size = UDim2.new(1, -24, 0, 26)
+leftSearchRow.Position = UDim2.new(0, 12, 0, 4)
 leftSearchRow.BackgroundColor3 = C.bg2
 leftSearchRow.BorderSizePixel = 0
 leftSearchRow.ZIndex = 17
-leftSearchRow.Parent = mainCard
+leftSearchRow.Parent = importerPage
 corner(leftSearchRow, 7)
 stroke(leftSearchRow, C.border, 1.2)
 
@@ -960,15 +1148,15 @@ leftSearchInput.Parent = leftSearchRow
 
 -- Daftar file
 local leftFileScroll = Instance.new("ScrollingFrame")
-leftFileScroll.Size = UDim2.new(1, -24, 0, 134)
-leftFileScroll.Position = UDim2.new(0, 12, 0, 78)
+leftFileScroll.Size = UDim2.new(1, -24, 0, 130)
+leftFileScroll.Position = UDim2.new(0, 12, 0, 35)
 leftFileScroll.BackgroundColor3 = C.bg2
 leftFileScroll.BorderSizePixel = 0
 leftFileScroll.ScrollBarThickness = 3
 leftFileScroll.ScrollBarImageColor3 = C.borderHi
 leftFileScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
 leftFileScroll.ZIndex = 17
-leftFileScroll.Parent = mainCard
+leftFileScroll.Parent = importerPage
 corner(leftFileScroll, 7)
 stroke(leftFileScroll, C.border, 1.2)
 
@@ -1003,7 +1191,7 @@ leftEmptyLbl.ZIndex = 18
 leftEmptyLbl.Parent = leftFileScroll
 
 -- Tombol SCAN
-local scanBtn = mkBtn(mainCard, "SCAN", UDim2.new(1, -24, 0, 36), UDim2.new(0, 12, 0, 218), C.btnWhite, C.txt0, 11)
+local scanBtn = mkBtn(importerPage, "SCAN", UDim2.new(1, -24, 0, 34), UDim2.new(0, 12, 0, 171), C.btnWhite, C.txt0, 11)
 corner(scanBtn, 7)
 stroke(scanBtn, C.border, 1.2)
 shimmerBtn(scanBtn)
@@ -1011,12 +1199,12 @@ addHover(scanBtn, C.btnWhite, C.btnWhiteH)
 
 -- Progress & status box
 local progContainer = Instance.new("Frame")
-progContainer.Size = UDim2.new(1, -24, 0, 88)
-progContainer.Position = UDim2.new(0, 12, 0, 260)
+progContainer.Size = UDim2.new(1, -24, 0, 92)
+progContainer.Position = UDim2.new(0, 12, 0, 211)
 progContainer.BackgroundColor3 = C.bg2
 progContainer.BorderSizePixel = 0
 progContainer.ZIndex = 17
-progContainer.Parent = mainCard
+progContainer.Parent = importerPage
 corner(progContainer, 7)
 stroke(progContainer, C.border, 1.2)
 
@@ -1046,7 +1234,7 @@ local selectedInfo = lbl(progContainer, "File: Belum dipilih", UDim2.new(1, -14,
 
 local infoBar = Instance.new("Frame")
 infoBar.Size = UDim2.new(1, -14, 0, 14)
-infoBar.Position = UDim2.new(0, 7, 0, 68)
+infoBar.Position = UDim2.new(0, 7, 0, 70)
 infoBar.BackgroundTransparency = 1
 infoBar.BorderSizePixel = 0
 infoBar.ZIndex = 17
@@ -1055,6 +1243,382 @@ infoBar.Parent = progContainer
 local filesInfo = lbl(infoBar, "FILES 0", UDim2.new(0, 72, 1, 0), UDim2.new(0, 0, 0, 0), C.txt1, 8, "Gotham", "Left")
 local mbInfo = lbl(infoBar, "MB: 0.00", UDim2.new(0, 86, 1, 0), UDim2.new(0, 76, 0, 0), C.txt1, 8, "Gotham", "Left")
 local statusInfo = lbl(infoBar, "LOADED: 0", UDim2.new(0, 92, 1, 0), UDim2.new(1, -92, 0, 0), C.txt1, 8, "Gotham", "Right")
+
+-- ════════════════════════════════
+--   PAGE 2: REPLACER & RESTORE
+-- ════════════════════════════════
+local replacerPage = Instance.new("Frame")
+replacerPage.Size = UDim2.new(1, 0, 1, -38)
+replacerPage.Position = UDim2.new(0, 0, 0, 38)
+replacerPage.BackgroundTransparency = 1
+replacerPage.Visible = false
+replacerPage.ZIndex = 17
+replacerPage.Parent = mainCard
+
+local function makeRepInputRow(yPos, caption, placeholder)
+    local box = Instance.new("Frame")
+    box.Size = UDim2.new(1, -24, 0, 46)
+    box.Position = UDim2.new(0, 12, 0, yPos)
+    box.BackgroundColor3 = C.bg2
+    box.BorderSizePixel = 0
+    box.ZIndex = 17
+    box.Parent = replacerPage
+    corner(box, 7)
+    stroke(box, C.border, 1.2)
+
+    lbl(box, caption, UDim2.new(1, -14, 0, 12), UDim2.new(0, 8, 0, 4), C.txt2, 8, "GothamBold", "Left")
+
+    local tb = Instance.new("TextBox")
+    tb.Size = UDim2.new(1, -16, 0, 22)
+    tb.Position = UDim2.new(0, 8, 0, 19)
+    tb.BackgroundColor3 = C.bg3
+    tb.BorderSizePixel = 0
+    tb.PlaceholderText = placeholder
+    tb.PlaceholderColor3 = C.txt3
+    tb.Text = ""
+    tb.TextColor3 = C.txt0
+    tb.Font = Enum.Font.Gotham
+    tb.TextSize = 10
+    tb.TextXAlignment = Enum.TextXAlignment.Left
+    tb.ClearTextOnFocus = false
+    tb.ZIndex = 18
+    tb.Parent = box
+    corner(tb, 5)
+    stroke(tb, C.border, 1)
+
+    local pad = Instance.new("UIPadding")
+    pad.PaddingLeft = UDim.new(0, 7)
+    pad.PaddingRight = UDim.new(0, 7)
+    pad.Parent = tb
+    return tb
+end
+
+local srcInputBox = makeRepInputRow(4, "SOURCE (folder / model / part)", "Nama source...")
+local tgtInputBox = makeRepInputRow(55, "TARGET (folder / model / part)", "Nama target...")
+
+-- Toggle Bawa Efek
+local carryOn = true
+local carryRow = Instance.new("Frame")
+carryRow.Size = UDim2.new(1, -24, 0, 36)
+carryRow.Position = UDim2.new(0, 12, 0, 106)
+carryRow.BackgroundColor3 = C.bg2
+carryRow.BorderSizePixel = 0
+carryRow.ZIndex = 17
+carryRow.Parent = replacerPage
+corner(carryRow, 7)
+stroke(carryRow, C.border, 1.2)
+
+lbl(carryRow, "Bawa efek", UDim2.new(1, -68, 0, 14), UDim2.new(0, 9, 0, 4), C.txt0, 9, "GothamBold", "Left")
+lbl(carryRow, "SelectionBox, Highlight, Light, dll ikut pindah", UDim2.new(1, -68, 0, 12), UDim2.new(0, 9, 0, 19), C.txt2, 7, "Gotham", "Left")
+
+local carryTrack = Instance.new("TextButton")
+carryTrack.Size = UDim2.new(0, 40, 0, 20)
+carryTrack.Position = UDim2.new(1, -48, 0.5, -10)
+carryTrack.BackgroundColor3 = C.ok
+carryTrack.BorderSizePixel = 0
+carryTrack.Text = ""
+carryTrack.AutoButtonColor = false
+carryTrack.ZIndex = 18
+carryTrack.Parent = carryRow
+corner(carryTrack, 10)
+
+local carryKnob = Instance.new("Frame")
+carryKnob.Size = UDim2.new(0, 14, 0, 14)
+carryKnob.Position = UDim2.new(1, -17, 0.5, -7)
+carryKnob.BackgroundColor3 = C.bg0
+carryKnob.BorderSizePixel = 0
+carryKnob.ZIndex = 19
+carryKnob.Parent = carryTrack
+corner(carryKnob, 7)
+
+local function renderCarry(anim)
+    local ti = TweenInfo.new(anim and 0.18 or 0, Enum.EasingStyle.Quad)
+    TweenService:Create(carryTrack, ti, {
+        BackgroundColor3 = carryOn and C.ok or C.bg4
+    }):Play()
+    TweenService:Create(carryKnob, ti, {
+        Position = carryOn and UDim2.new(1, -17, 0.5, -7) or UDim2.new(0, 3, 0.5, -7)
+    }):Play()
+end
+
+carryTrack.MouseButton1Click:Connect(function()
+    carryOn = not carryOn
+    renderCarry(true)
+end)
+renderCarry(false)
+
+-- Statistik Replacer
+local repStatRow = Instance.new("Frame")
+repStatRow.Size = UDim2.new(1, -24, 0, 34)
+repStatRow.Position = UDim2.new(0, 12, 0, 147)
+repStatRow.BackgroundTransparency = 1
+repStatRow.ZIndex = 17
+repStatRow.Parent = replacerPage
+
+local function makeRepStat(caption, xScale, xOffset)
+    local c = Instance.new("Frame")
+    c.Size = UDim2.new(1 / 3, -5, 1, 0)
+    c.Position = UDim2.new(xScale, xOffset, 0, 0)
+    c.BackgroundColor3 = C.bg2
+    c.BorderSizePixel = 0
+    c.ZIndex = 17
+    c.Parent = repStatRow
+    corner(c, 6)
+    stroke(c, C.border, 1)
+
+    lbl(c, caption, UDim2.new(1, 0, 0, 12), UDim2.new(0, 0, 0, 3), C.txt2, 7, "GothamBold", "Center")
+    local v = lbl(c, "0", UDim2.new(1, 0, 0, 16), UDim2.new(0, 0, 0, 15), C.txt0, 11, "GothamBold", "Center")
+    return v
+end
+
+local repVSrc  = makeRepStat("SOURCE", 0, 0)
+local repVTgt  = makeRepStat("TARGET", 1 / 3, 2)
+local repVDone = makeRepStat("DONE", 2 / 3, 4)
+
+local function setRepStats(s, t, d)
+    repVSrc.Text = tostring(s)
+    repVTgt.Text = tostring(t)
+    repVDone.Text = tostring(d)
+end
+
+-- Progress Bar Replacer
+local repProgBg = Instance.new("Frame")
+repProgBg.Size = UDim2.new(1, -24, 0, 10)
+repProgBg.Position = UDim2.new(0, 12, 0, 186)
+repProgBg.BackgroundColor3 = C.bg3
+repProgBg.BorderSizePixel = 0
+repProgBg.ZIndex = 17
+repProgBg.Parent = replacerPage
+corner(repProgBg, 5)
+stroke(repProgBg, C.border, 1)
+
+local repProgFill = Instance.new("Frame")
+repProgFill.Size = UDim2.new(0, 0, 1, 0)
+repProgFill.BackgroundColor3 = C.bg0
+repProgFill.BorderSizePixel = 0
+repProgFill.ZIndex = 18
+repProgFill.Parent = repProgBg
+corner(repProgFill, 4)
+shimmerBtn(repProgFill)
+
+local function setRepProgress(pct)
+    pct = math.clamp(pct or 0, 0, 1)
+    TweenService:Create(
+        repProgFill,
+        TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+        { Size = UDim2.new(pct, 0, 1, 0) }
+    ):Play()
+end
+
+-- Tombol REPLACE ALL & RESTORE ORIGINAL
+local replaceAllBtn = mkBtn(replacerPage, "REPLACE ALL", UDim2.new(0.58, -15, 0, 32), UDim2.new(0, 12, 0, 202), C.btnWhite, C.txt0, 10)
+corner(replaceAllBtn, 7)
+stroke(replaceAllBtn, C.border, 1.2)
+shimmerBtn(replaceAllBtn)
+addHover(replaceAllBtn, C.btnWhite, C.btnWhiteH)
+
+local restoreOrigBtn = mkBtn(replacerPage, "RESTORE ORIGINAL", UDim2.new(0.42, -15, 0, 32), UDim2.new(0.58, 3, 0, 202), C.bg2, C.txt0, 9)
+corner(restoreOrigBtn, 7)
+stroke(restoreOrigBtn, C.border, 1.2)
+addHover(restoreOrigBtn, C.bg2, C.bg4)
+
+-- Status Box Replacer
+local repStatusBox = Instance.new("Frame")
+repStatusBox.Size = UDim2.new(1, -24, 0, 56)
+repStatusBox.Position = UDim2.new(0, 12, 0, 240)
+repStatusBox.BackgroundColor3 = C.bg2
+repStatusBox.BorderSizePixel = 0
+repStatusBox.ZIndex = 17
+repStatusBox.Parent = replacerPage
+corner(repStatusBox, 7)
+stroke(repStatusBox, C.border, 1.2)
+
+lbl(repStatusBox, "REPLACER STATUS", UDim2.new(1, -14, 0, 12), UDim2.new(0, 8, 0, 5), C.txt2, 8, "GothamBold", "Left")
+local repStatusLbl = lbl(repStatusBox, "Siap mengganti atau me-restore objek.", UDim2.new(1, -14, 0, 28), UDim2.new(0, 8, 0, 20), C.txt1, 9, "Gotham", "Left")
+repStatusLbl.TextWrapped = true
+
+local function setRepStatus(txt, col)
+    repStatusLbl.Text = tostring(txt)
+    repStatusLbl.TextColor3 = col or C.txt1
+end
+
+-- Tab Switching Logic
+local function setTab(mode)
+    local isRep = (mode == "REPLACER")
+    importerPage.Visible = not isRep
+    replacerPage.Visible = isRep
+
+    tabImporterBtn.BackgroundColor3 = (not isRep) and C.btnWhiteH or C.btnWhite
+    tabImporterBtn.TextColor3 = (not isRep) and C.txt0 or C.txt2
+
+    tabReplacerBtn.BackgroundColor3 = isRep and C.btnWhiteH or C.btnWhite
+    tabReplacerBtn.TextColor3 = isRep and C.txt0 or C.txt2
+end
+
+tabImporterBtn.MouseButton1Click:Connect(function() setTab("IMPORTER") end)
+tabReplacerBtn.MouseButton1Click:Connect(function() setTab("REPLACER") end)
+setTab("IMPORTER")
+
+-- Replacer & Restore Button Events
+replaceAllBtn.MouseButton1Click:Connect(function()
+    if repBusy then return end
+    local srcName = srcInputBox.Text:match("^%s*(.-)%s*$")
+    local tgtName = tgtInputBox.Text:match("^%s*(.-)%s*$")
+
+    if srcName == "" or tgtName == "" then
+        setRepStatus("Isi nama source dan target dulu!", C.err)
+        return
+    end
+    if srcName:lower() == tgtName:lower() then
+        setRepStatus("Nama source dan target tidak boleh sama!", C.err)
+        return
+    end
+
+    repBusy = true
+    replaceAllBtn.Text = "REPLACING..."
+    setRepProgress(0)
+    setRepStats(0, 0, 0)
+    setRepStatus("Mencari source dan target...", C.warn)
+
+    task.spawn(function()
+        local okRun, errRun = pcall(function()
+            task.wait()
+            local srcC, srcNamed = repResolve(srcName)
+            local tgtC, tgtNamed = repResolve(tgtName)
+
+            if not srcC and #srcNamed == 0 then
+                setRepStatus("Source tidak ditemukan!", C.err)
+                return
+            end
+            if not tgtC and #tgtNamed == 0 then
+                setRepStatus("Target tidak ditemukan!", C.err)
+                return
+            end
+
+            local items = repGetSourceItems(srcC, srcNamed)
+            if #items == 0 then
+                setRepStatus("Source kosong!", C.err)
+                return
+            end
+
+            local itemSet = {}
+            for _, v in ipairs(items) do itemSet[v] = true end
+
+            local units = {}
+            for _, o in ipairs(repGetTargetUnits(tgtC, tgtNamed)) do
+                local skip, p = false, o
+                while p do
+                    if itemSet[p] then skip = true break end
+                    p = p.Parent
+                end
+                if not skip then units[#units + 1] = o end
+            end
+
+            if #units == 0 then
+                setRepStatus("Target kosong!", C.err)
+                return
+            end
+
+            setRepStats(#items, #units, 0)
+            setRepStatus("Memproses " .. #units .. " target...", C.warn)
+            task.wait()
+
+            local n, fail, hiddenCount = 0, 0, 0
+            local srcItem = items[1]
+
+            for _, o in ipairs(units) do
+                if o.Parent then
+                    local parent = o.Parent
+                    local pivot = repGetPivot(o)
+                    local clone = repSafeClone(srcItem)
+
+                    if clone then
+                        clone.Name = "IKYY_Clone"
+                        pcall(repPlaceClone, clone, pivot)
+                        local okp = pcall(function() clone.Parent = parent end)
+
+                        if okp and clone.Parent == parent then
+                            if carryOn then
+                                pcall(repTransferEffects, o, clone)
+                            end
+
+                            local detached = pcall(function() o.Parent = nil end) and o.Parent == nil
+                            local hidden
+                            if not detached then
+                                hidden = repHideObj(o)
+                                hiddenCount += 1
+                            end
+
+                            repBackup[#repBackup + 1] = {
+                                Obj = o,
+                                Parent = parent,
+                                Clone = clone,
+                                Hidden = hidden,
+                            }
+                            n += 1
+                        else
+                            pcall(function() clone:Destroy() end)
+                            fail += 1
+                        end
+                    else
+                        fail += 1
+                    end
+
+                    if (n + fail) % 20 == 0 then
+                        setRepProgress((n + fail) / #units)
+                        setRepStats(#items, #units, n)
+                        task.wait()
+                    end
+                end
+            end
+
+            setRepProgress(1)
+            setRepStats(#items, #units, n)
+            local msg = "Berhasil: " .. n .. " diganti"
+            if hiddenCount > 0 then msg = msg .. " (" .. hiddenCount .. " disembunyikan)" end
+            if fail > 0 then msg = msg .. " | Gagal: " .. fail end
+            setRepStatus(msg, n > 0 and C.ok or C.err)
+        end)
+
+        if not okRun then
+            setRepStatus("Error: " .. tostring(errRun):sub(1, 80), C.err)
+        end
+        replaceAllBtn.Text = "REPLACE ALL"
+        repBusy = false
+    end)
+end)
+
+restoreOrigBtn.MouseButton1Click:Connect(function()
+    if repBusy then return end
+    if #repBackup == 0 then
+        setRepStatus("Belum ada objek yang di-replace untuk di-restore.", C.err)
+        return
+    end
+
+    repBusy = true
+    restoreOrigBtn.Text = "RESTORING..."
+
+    for i = #repBackup, 1, -1 do
+        local d = repBackup[i]
+        pcall(function() if d.Clone then d.Clone:Destroy() end end)
+
+        if d.Hidden then
+            for _, r in ipairs(d.Hidden) do
+                pcall(function() r[1][r[2]] = r[3] end)
+            end
+        else
+            pcall(function() if d.Obj and d.Parent then d.Obj.Parent = d.Parent end end)
+        end
+    end
+
+    local n = #repBackup
+    repBackup = {}
+    setRepProgress(0)
+    setRepStats(0, 0, 0)
+    setRepStatus("Dikembalikan: " .. n .. " objek asli.", C.ok)
+    restoreOrigBtn.Text = "RESTORE ORIGINAL"
+    repBusy = false
+end)
 
 local allFileCards = {}
 
@@ -1369,5 +1933,5 @@ task.spawn(function()
 end)
 
 togglePanel(false)
-print("[IKYY Studio] RBXM/RBXL Importer " .. VERSION .. " loaded!")
+print("[IKYY Studio] RBXM/RBXL Importer + Replacer " .. VERSION .. " loaded!")
 -- ====by ikyy
