@@ -1,4 +1,4 @@
--- ==== SCRIPT IMPOORT by ikyy PAKE INI (+ REPLACER & RESTORE)
+-- ==== SCRIPT IMPOORT by ikyy PAKE INI (+ REPLACER, RESTORE & COLOR)
 
 if not game:IsLoaded() then
     game.Loaded:Wait()
@@ -754,7 +754,7 @@ local function scanAll()
 end
 
 -- ════════════════════════════════
---   REPLACER & RESTORE LOGIC
+--   REPLACER, RESTORE & COLOR LOGIC
 -- ════════════════════════════════
 local REP_ADORN = {
     SelectionBox = true, SelectionSphere = true, Highlight = true, Handles = true, ArcHandles = true,
@@ -767,6 +767,54 @@ local REP_EXTRA = {
     SpotLight = true, SurfaceLight = true, Fire = true, Smoke = true, Sparkles = true,
     ClickDetector = true, ProximityPrompt = true,
 }
+
+local COLOR_PRESETS = {
+    { name = "Putih",    hex = "#FFFFFF", col = Color3.fromRGB(255, 255, 255) },
+    { name = "Abu",      hex = "#9AA0A6", col = Color3.fromRGB(154, 160, 166) },
+    { name = "Hitam",    hex = "#141414", col = Color3.fromRGB(20,  20,  20)  },
+    { name = "Merah",    hex = "#EF4444", col = Color3.fromRGB(239, 68,  68)  },
+    { name = "Oranye",   hex = "#F97316", col = Color3.fromRGB(249, 115, 22)  },
+    { name = "Kuning",   hex = "#EAB308", col = Color3.fromRGB(234, 179, 8)   },
+    { name = "Emas",     hex = "#D4AF37", col = Color3.fromRGB(212, 175, 55)  },
+    { name = "Hijau",    hex = "#22C55E", col = Color3.fromRGB(34,  197, 94)  },
+    { name = "Mint",     hex = "#2DD4BF", col = Color3.fromRGB(45,  212, 191) },
+    { name = "Cyan",     hex = "#06B6D4", col = Color3.fromRGB(6,   182, 212) },
+    { name = "Biru",     hex = "#3B82F6", col = Color3.fromRGB(59,  130, 246) },
+    { name = "Navy",     hex = "#1E3A8A", col = Color3.fromRGB(30,  58,  138) },
+    { name = "Ungu",     hex = "#8B5CF6", col = Color3.fromRGB(139, 92,  246) },
+    { name = "Pink",     hex = "#EC4899", col = Color3.fromRGB(236, 72,  153) },
+    { name = "Magenta",  hex = "#D946EF", col = Color3.fromRGB(217, 70,  239) },
+    { name = "Cokelat",  hex = "#92400E", col = Color3.fromRGB(146, 64,  14)  },
+}
+
+local function parseHexColor(str)
+    str = tostring(str or ""):gsub("%s+", ""):gsub("^#", "")
+    if #str == 3 then
+        str = str:sub(1,1):rep(2) .. str:sub(2,2):rep(2) .. str:sub(3,3):rep(2)
+    end
+    if #str ~= 6 or not str:match("^[0-9a-fA-F]+$") then
+        return nil
+    end
+    local r = tonumber(str:sub(1, 2), 16)
+    local g = tonumber(str:sub(3, 4), 16)
+    local b = tonumber(str:sub(5, 6), 16)
+    return Color3.fromRGB(r, g, b)
+end
+
+local function applyColorToObject(obj, color, record)
+    local function paint(inst)
+        if inst:IsA("BasePart") then
+            if record then
+                record[#record + 1] = { inst, "Color", inst.Color }
+            end
+            pcall(function() inst.Color = color end)
+        end
+    end
+    paint(obj)
+    for _, d in ipairs(obj:GetDescendants()) do
+        paint(d)
+    end
+end
 
 local function repGetPivot(o)
     if o:IsA("BasePart") then return o.CFrame end
@@ -921,6 +969,8 @@ end
 
 local repBackup = {}
 local repBusy = false
+local selectedColor = Color3.fromRGB(255, 255, 255)
+local recolorOn = false
 
 -- ════════════════════════════════
 --   DESTROY OLD GUI & BUILD GUI
@@ -1245,19 +1295,23 @@ local mbInfo = lbl(infoBar, "MB: 0.00", UDim2.new(0, 86, 1, 0), UDim2.new(0, 76,
 local statusInfo = lbl(infoBar, "LOADED: 0", UDim2.new(0, 92, 1, 0), UDim2.new(1, -92, 0, 0), C.txt1, 8, "Gotham", "Right")
 
 -- ════════════════════════════════
---   PAGE 2: REPLACER & RESTORE
+--   PAGE 2: REPLACER, RESTORE & COLOR (Scrollable)
 -- ════════════════════════════════
-local replacerPage = Instance.new("Frame")
+local replacerPage = Instance.new("ScrollingFrame")
 replacerPage.Size = UDim2.new(1, 0, 1, -38)
 replacerPage.Position = UDim2.new(0, 0, 0, 38)
 replacerPage.BackgroundTransparency = 1
+replacerPage.BorderSizePixel = 0
+replacerPage.ScrollBarThickness = 3
+replacerPage.ScrollBarImageColor3 = C.borderHi
+replacerPage.CanvasSize = UDim2.new(0, 0, 0, 396)
 replacerPage.Visible = false
 replacerPage.ZIndex = 17
 replacerPage.Parent = mainCard
 
 local function makeRepInputRow(yPos, caption, placeholder)
     local box = Instance.new("Frame")
-    box.Size = UDim2.new(1, -24, 0, 46)
+    box.Size = UDim2.new(1, -24, 0, 44)
     box.Position = UDim2.new(0, 12, 0, yPos)
     box.BackgroundColor3 = C.bg2
     box.BorderSizePixel = 0
@@ -1266,11 +1320,11 @@ local function makeRepInputRow(yPos, caption, placeholder)
     corner(box, 7)
     stroke(box, C.border, 1.2)
 
-    lbl(box, caption, UDim2.new(1, -14, 0, 12), UDim2.new(0, 8, 0, 4), C.txt2, 8, "GothamBold", "Left")
+    lbl(box, caption, UDim2.new(1, -14, 0, 12), UDim2.new(0, 8, 0, 3), C.txt2, 8, "GothamBold", "Left")
 
     local tb = Instance.new("TextBox")
-    tb.Size = UDim2.new(1, -16, 0, 22)
-    tb.Position = UDim2.new(0, 8, 0, 19)
+    tb.Size = UDim2.new(1, -16, 0, 21)
+    tb.Position = UDim2.new(0, 8, 0, 18)
     tb.BackgroundColor3 = C.bg3
     tb.BorderSizePixel = 0
     tb.PlaceholderText = placeholder
@@ -1294,13 +1348,13 @@ local function makeRepInputRow(yPos, caption, placeholder)
 end
 
 local srcInputBox = makeRepInputRow(4, "SOURCE (folder / model / part)", "Nama source...")
-local tgtInputBox = makeRepInputRow(55, "TARGET (folder / model / part)", "Nama target...")
+local tgtInputBox = makeRepInputRow(53, "TARGET (folder / model / part)", "Nama target...")
 
 -- Toggle Bawa Efek
 local carryOn = true
 local carryRow = Instance.new("Frame")
-carryRow.Size = UDim2.new(1, -24, 0, 36)
-carryRow.Position = UDim2.new(0, 12, 0, 106)
+carryRow.Size = UDim2.new(1, -24, 0, 32)
+carryRow.Position = UDim2.new(0, 12, 0, 102)
 carryRow.BackgroundColor3 = C.bg2
 carryRow.BorderSizePixel = 0
 carryRow.ZIndex = 17
@@ -1308,37 +1362,33 @@ carryRow.Parent = replacerPage
 corner(carryRow, 7)
 stroke(carryRow, C.border, 1.2)
 
-lbl(carryRow, "Bawa efek", UDim2.new(1, -68, 0, 14), UDim2.new(0, 9, 0, 4), C.txt0, 9, "GothamBold", "Left")
-lbl(carryRow, "SelectionBox, Highlight, Light, dll ikut pindah", UDim2.new(1, -68, 0, 12), UDim2.new(0, 9, 0, 19), C.txt2, 7, "Gotham", "Left")
+lbl(carryRow, "Bawa efek", UDim2.new(1, -68, 0, 12), UDim2.new(0, 9, 0, 3), C.txt0, 9, "GothamBold", "Left")
+lbl(carryRow, "SelectionBox, Highlight, Light, dll ikut pindah", UDim2.new(1, -68, 0, 11), UDim2.new(0, 9, 0, 16), C.txt2, 7, "Gotham", "Left")
 
 local carryTrack = Instance.new("TextButton")
-carryTrack.Size = UDim2.new(0, 40, 0, 20)
-carryTrack.Position = UDim2.new(1, -48, 0.5, -10)
+carryTrack.Size = UDim2.new(0, 38, 0, 18)
+carryTrack.Position = UDim2.new(1, -46, 0.5, -9)
 carryTrack.BackgroundColor3 = C.ok
 carryTrack.BorderSizePixel = 0
 carryTrack.Text = ""
 carryTrack.AutoButtonColor = false
 carryTrack.ZIndex = 18
 carryTrack.Parent = carryRow
-corner(carryTrack, 10)
+corner(carryTrack, 9)
 
 local carryKnob = Instance.new("Frame")
-carryKnob.Size = UDim2.new(0, 14, 0, 14)
-carryKnob.Position = UDim2.new(1, -17, 0.5, -7)
+carryKnob.Size = UDim2.new(0, 12, 0, 12)
+carryKnob.Position = UDim2.new(1, -15, 0.5, -6)
 carryKnob.BackgroundColor3 = C.bg0
 carryKnob.BorderSizePixel = 0
 carryKnob.ZIndex = 19
 carryKnob.Parent = carryTrack
-corner(carryKnob, 7)
+corner(carryKnob, 6)
 
 local function renderCarry(anim)
     local ti = TweenInfo.new(anim and 0.18 or 0, Enum.EasingStyle.Quad)
-    TweenService:Create(carryTrack, ti, {
-        BackgroundColor3 = carryOn and C.ok or C.bg4
-    }):Play()
-    TweenService:Create(carryKnob, ti, {
-        Position = carryOn and UDim2.new(1, -17, 0.5, -7) or UDim2.new(0, 3, 0.5, -7)
-    }):Play()
+    TweenService:Create(carryTrack, ti, { BackgroundColor3 = carryOn and C.ok or C.bg4 }):Play()
+    TweenService:Create(carryKnob, ti, { Position = carryOn and UDim2.new(1, -15, 0.5, -6) or UDim2.new(0, 3, 0.5, -6) }):Play()
 end
 
 carryTrack.MouseButton1Click:Connect(function()
@@ -1347,10 +1397,152 @@ carryTrack.MouseButton1Click:Connect(function()
 end)
 renderCarry(false)
 
+-- Card Pilihan Warna Lengkap
+local colorCard = Instance.new("Frame")
+colorCard.Size = UDim2.new(1, -24, 0, 102)
+colorCard.Position = UDim2.new(0, 12, 0, 139)
+colorCard.BackgroundColor3 = C.bg2
+colorCard.BorderSizePixel = 0
+colorCard.ZIndex = 17
+colorCard.Parent = replacerPage
+corner(colorCard, 7)
+stroke(colorCard, C.border, 1.2)
+
+lbl(colorCard, "Ganti warna", UDim2.new(0, 90, 0, 13), UDim2.new(0, 9, 0, 5), C.txt0, 9, "GothamBold", "Left")
+
+local colorPreview = Instance.new("Frame")
+colorPreview.Size = UDim2.new(0, 16, 0, 16)
+colorPreview.Position = UDim2.new(0, 78, 0, 4)
+colorPreview.BackgroundColor3 = selectedColor
+colorPreview.BorderSizePixel = 0
+colorPreview.ZIndex = 18
+colorPreview.Parent = colorCard
+corner(colorPreview, 4)
+stroke(colorPreview, C.borderHi, 1)
+
+local hexInput = Instance.new("TextBox")
+hexInput.Size = UDim2.new(0, 68, 0, 18)
+hexInput.Position = UDim2.new(0, 100, 0, 3)
+hexInput.BackgroundColor3 = C.bg3
+hexInput.BorderSizePixel = 0
+hexInput.Text = "#FFFFFF"
+hexInput.PlaceholderText = "#RRGGBB"
+hexInput.PlaceholderColor3 = C.txt3
+hexInput.TextColor3 = C.txt0
+hexInput.Font = Enum.Font.GothamBold
+hexInput.TextSize = 8
+hexInput.ClearTextOnFocus = false
+hexInput.ZIndex = 18
+hexInput.Parent = colorCard
+corner(hexInput, 4)
+stroke(hexInput, C.border, 1)
+
+local recolorTrack = Instance.new("TextButton")
+recolorTrack.Size = UDim2.new(0, 38, 0, 18)
+recolorTrack.Position = UDim2.new(1, -46, 0, 3)
+recolorTrack.BackgroundColor3 = C.bg4
+recolorTrack.BorderSizePixel = 0
+recolorTrack.Text = ""
+recolorTrack.AutoButtonColor = false
+recolorTrack.ZIndex = 18
+recolorTrack.Parent = colorCard
+corner(recolorTrack, 9)
+
+local recolorKnob = Instance.new("Frame")
+recolorKnob.Size = UDim2.new(0, 12, 0, 12)
+recolorKnob.Position = UDim2.new(0, 3, 0.5, -6)
+recolorKnob.BackgroundColor3 = C.bg0
+recolorKnob.BorderSizePixel = 0
+recolorKnob.ZIndex = 19
+recolorKnob.Parent = recolorTrack
+corner(recolorKnob, 6)
+
+local function renderRecolor(anim)
+    local ti = TweenInfo.new(anim and 0.18 or 0, Enum.EasingStyle.Quad)
+    TweenService:Create(recolorTrack, ti, { BackgroundColor3 = recolorOn and C.ok or C.bg4 }):Play()
+    TweenService:Create(recolorKnob, ti, { Position = recolorOn and UDim2.new(1, -15, 0.5, -6) or UDim2.new(0, 3, 0.5, -6) }):Play()
+end
+
+recolorTrack.MouseButton1Click:Connect(function()
+    recolorOn = not recolorOn
+    renderRecolor(true)
+end)
+renderRecolor(false)
+
+-- Grid Preset Warna (8 x 2 = 16 warna)
+local swatchGrid = Instance.new("Frame")
+swatchGrid.Size = UDim2.new(1, -16, 0, 44)
+swatchGrid.Position = UDim2.new(0, 8, 0, 26)
+swatchGrid.BackgroundTransparency = 1
+swatchGrid.ZIndex = 17
+swatchGrid.Parent = colorCard
+
+local gridLayout = Instance.new("UIGridLayout")
+gridLayout.CellSize = UDim2.new(0, 34, 0, 19)
+gridLayout.CellPadding = UDim2.new(0, 5, 0, 5)
+gridLayout.SortOrder = Enum.SortOrder.LayoutOrder
+gridLayout.Parent = swatchGrid
+
+local function setSelectedColor(col, hexStr)
+    selectedColor = col
+    colorPreview.BackgroundColor3 = col
+    if hexStr then
+        hexInput.Text = hexStr:upper()
+    end
+end
+
+for idx, preset in ipairs(COLOR_PRESETS) do
+    local sw = Instance.new("TextButton")
+    sw.Name = "Swatch_" .. preset.name
+    sw.LayoutOrder = idx
+    sw.BackgroundColor3 = preset.col
+    sw.BorderSizePixel = 0
+    sw.Text = ""
+    sw.AutoButtonColor = false
+    sw.ZIndex = 18
+    sw.Parent = swatchGrid
+    corner(sw, 4)
+    local st = Instance.new("UIStroke")
+    st.Color = C.borderHi
+    st.Thickness = 1
+    st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    st.Parent = sw
+
+    sw.MouseButton1Click:Connect(function()
+        setSelectedColor(preset.col, preset.hex)
+        if not recolorOn then
+            recolorOn = true
+            renderRecolor(true)
+        end
+    end)
+end
+
+hexInput.FocusLost:Connect(function()
+    local parsed = parseHexColor(hexInput.Text)
+    if parsed then
+        local clean = hexInput.Text:gsub("%s+", ""):gsub("^#", "")
+        if #clean == 3 then
+            clean = clean:sub(1,1):rep(2) .. clean:sub(2,2):rep(2) .. clean:sub(3,3):rep(2)
+        end
+        setSelectedColor(parsed, "#" .. clean:upper())
+        if not recolorOn then
+            recolorOn = true
+            renderRecolor(true)
+        end
+    else
+        hexInput.Text = string.format("#%02X%02X%02X",
+            math.floor(selectedColor.R * 255 + 0.5),
+            math.floor(selectedColor.G * 255 + 0.5),
+            math.floor(selectedColor.B * 255 + 0.5))
+    end
+end)
+
+lbl(colorCard, "Pilih kotak warna atau ketik Hex (#FF00AA) untuk warna bebas.", UDim2.new(1, -16, 0, 14), UDim2.new(0, 8, 0, 78), C.txt2, 7, "Gotham", "Left")
+
 -- Statistik Replacer
 local repStatRow = Instance.new("Frame")
-repStatRow.Size = UDim2.new(1, -24, 0, 34)
-repStatRow.Position = UDim2.new(0, 12, 0, 147)
+repStatRow.Size = UDim2.new(1, -24, 0, 32)
+repStatRow.Position = UDim2.new(0, 12, 0, 246)
 repStatRow.BackgroundTransparency = 1
 repStatRow.ZIndex = 17
 repStatRow.Parent = replacerPage
@@ -1366,8 +1558,8 @@ local function makeRepStat(caption, xScale, xOffset)
     corner(c, 6)
     stroke(c, C.border, 1)
 
-    lbl(c, caption, UDim2.new(1, 0, 0, 12), UDim2.new(0, 0, 0, 3), C.txt2, 7, "GothamBold", "Center")
-    local v = lbl(c, "0", UDim2.new(1, 0, 0, 16), UDim2.new(0, 0, 0, 15), C.txt0, 11, "GothamBold", "Center")
+    lbl(c, caption, UDim2.new(1, 0, 0, 11), UDim2.new(0, 0, 0, 3), C.txt2, 7, "GothamBold", "Center")
+    local v = lbl(c, "0", UDim2.new(1, 0, 0, 15), UDim2.new(0, 0, 0, 14), C.txt0, 11, "GothamBold", "Center")
     return v
 end
 
@@ -1383,8 +1575,8 @@ end
 
 -- Progress Bar Replacer
 local repProgBg = Instance.new("Frame")
-repProgBg.Size = UDim2.new(1, -24, 0, 10)
-repProgBg.Position = UDim2.new(0, 12, 0, 186)
+repProgBg.Size = UDim2.new(1, -24, 0, 9)
+repProgBg.Position = UDim2.new(0, 12, 0, 283)
 repProgBg.BackgroundColor3 = C.bg3
 repProgBg.BorderSizePixel = 0
 repProgBg.ZIndex = 17
@@ -1410,22 +1602,27 @@ local function setRepProgress(pct)
     ):Play()
 end
 
--- Tombol REPLACE ALL & RESTORE ORIGINAL
-local replaceAllBtn = mkBtn(replacerPage, "REPLACE ALL", UDim2.new(0.58, -15, 0, 32), UDim2.new(0, 12, 0, 202), C.btnWhite, C.txt0, 10)
+-- Tombol REPLACE ALL, COLOR ONLY & RESTORE ORIGINAL
+local replaceAllBtn = mkBtn(replacerPage, "REPLACE ALL", UDim2.new(0.36, -12, 0, 30), UDim2.new(0, 12, 0, 297), C.btnWhite, C.txt0, 9)
 corner(replaceAllBtn, 7)
 stroke(replaceAllBtn, C.border, 1.2)
 shimmerBtn(replaceAllBtn)
 addHover(replaceAllBtn, C.btnWhite, C.btnWhiteH)
 
-local restoreOrigBtn = mkBtn(replacerPage, "RESTORE ORIGINAL", UDim2.new(0.42, -15, 0, 32), UDim2.new(0.58, 3, 0, 202), C.bg2, C.txt0, 9)
+local colorOnlyBtn = mkBtn(replacerPage, "COLOR ONLY", UDim2.new(0.31, -8, 0, 30), UDim2.new(0.36, 4, 0, 297), C.btnWhite, C.txt0, 9)
+corner(colorOnlyBtn, 7)
+stroke(colorOnlyBtn, C.border, 1.2)
+addHover(colorOnlyBtn, C.btnWhite, C.btnWhiteH)
+
+local restoreOrigBtn = mkBtn(replacerPage, "RESTORE", UDim2.new(0.33, -12, 0, 30), UDim2.new(0.67, 0, 0, 297), C.bg2, C.txt0, 9)
 corner(restoreOrigBtn, 7)
 stroke(restoreOrigBtn, C.border, 1.2)
 addHover(restoreOrigBtn, C.bg2, C.bg4)
 
 -- Status Box Replacer
 local repStatusBox = Instance.new("Frame")
-repStatusBox.Size = UDim2.new(1, -24, 0, 56)
-repStatusBox.Position = UDim2.new(0, 12, 0, 240)
+repStatusBox.Size = UDim2.new(1, -24, 0, 50)
+repStatusBox.Position = UDim2.new(0, 12, 0, 333)
 repStatusBox.BackgroundColor3 = C.bg2
 repStatusBox.BorderSizePixel = 0
 repStatusBox.ZIndex = 17
@@ -1433,8 +1630,8 @@ repStatusBox.Parent = replacerPage
 corner(repStatusBox, 7)
 stroke(repStatusBox, C.border, 1.2)
 
-lbl(repStatusBox, "REPLACER STATUS", UDim2.new(1, -14, 0, 12), UDim2.new(0, 8, 0, 5), C.txt2, 8, "GothamBold", "Left")
-local repStatusLbl = lbl(repStatusBox, "Siap mengganti atau me-restore objek.", UDim2.new(1, -14, 0, 28), UDim2.new(0, 8, 0, 20), C.txt1, 9, "Gotham", "Left")
+lbl(repStatusBox, "REPLACER STATUS", UDim2.new(1, -14, 0, 11), UDim2.new(0, 8, 0, 4), C.txt2, 8, "GothamBold", "Left")
+local repStatusLbl = lbl(repStatusBox, "Siap mengganti objek atau warna.", UDim2.new(1, -14, 0, 28), UDim2.new(0, 8, 0, 17), C.txt1, 9, "Gotham", "Left")
 repStatusLbl.TextWrapped = true
 
 local function setRepStatus(txt, col)
@@ -1459,7 +1656,7 @@ tabImporterBtn.MouseButton1Click:Connect(function() setTab("IMPORTER") end)
 tabReplacerBtn.MouseButton1Click:Connect(function() setTab("REPLACER") end)
 setTab("IMPORTER")
 
--- Replacer & Restore Button Events
+-- Replacer, Color Only & Restore Button Events
 replaceAllBtn.MouseButton1Click:Connect(function()
     if repBusy then return end
     local srcName = srcInputBox.Text:match("^%s*(.-)%s*$")
@@ -1535,6 +1732,9 @@ replaceAllBtn.MouseButton1Click:Connect(function()
                     if clone then
                         clone.Name = "IKYY_Clone"
                         pcall(repPlaceClone, clone, pivot)
+                        if recolorOn then
+                            pcall(applyColorToObject, clone, selectedColor, nil)
+                        end
                         local okp = pcall(function() clone.Parent = parent end)
 
                         if okp and clone.Parent == parent then
@@ -1575,6 +1775,7 @@ replaceAllBtn.MouseButton1Click:Connect(function()
             setRepProgress(1)
             setRepStats(#items, #units, n)
             local msg = "Berhasil: " .. n .. " diganti"
+            if recolorOn then msg = msg .. " + warna" end
             if hiddenCount > 0 then msg = msg .. " (" .. hiddenCount .. " disembunyikan)" end
             if fail > 0 then msg = msg .. " | Gagal: " .. fail end
             setRepStatus(msg, n > 0 and C.ok or C.err)
@@ -1588,10 +1789,69 @@ replaceAllBtn.MouseButton1Click:Connect(function()
     end)
 end)
 
+colorOnlyBtn.MouseButton1Click:Connect(function()
+    if repBusy then return end
+    local tgtName = tgtInputBox.Text:match("^%s*(.-)%s*$")
+    if tgtName == "" then
+        setRepStatus("Isi nama TARGET dulu untuk ganti warna!", C.err)
+        return
+    end
+
+    repBusy = true
+    colorOnlyBtn.Text = "COLORING..."
+    setRepProgress(0)
+    setRepStatus("Mencari target untuk ganti warna...", C.warn)
+
+    task.spawn(function()
+        local okRun, errRun = pcall(function()
+            local tgtC, tgtNamed = repResolve(tgtName)
+            if not tgtC and #tgtNamed == 0 then
+                setRepStatus("Target tidak ditemukan!", C.err)
+                return
+            end
+
+            local units = repGetTargetUnits(tgtC, tgtNamed)
+            if #units == 0 then
+                setRepStatus("Target kosong!", C.err)
+                return
+            end
+
+            setRepStats(0, #units, 0)
+            local n = 0
+            for _, o in ipairs(units) do
+                local colorRec = {}
+                pcall(applyColorToObject, o, selectedColor, colorRec)
+                if #colorRec > 0 then
+                    repBackup[#repBackup + 1] = {
+                        Obj = o,
+                        ColorRec = colorRec,
+                    }
+                    n += 1
+                end
+                if n % 20 == 0 then
+                    setRepProgress(n / #units)
+                    setRepStats(0, #units, n)
+                    task.wait()
+                end
+            end
+
+            setRepProgress(1)
+            setRepStats(0, #units, n)
+            setRepStatus("Berhasil ganti warna: " .. n .. " objek target.", n > 0 and C.ok or C.err)
+        end)
+
+        if not okRun then
+            setRepStatus("Error: " .. tostring(errRun):sub(1, 80), C.err)
+        end
+        colorOnlyBtn.Text = "COLOR ONLY"
+        repBusy = false
+    end)
+end)
+
 restoreOrigBtn.MouseButton1Click:Connect(function()
     if repBusy then return end
     if #repBackup == 0 then
-        setRepStatus("Belum ada objek yang di-replace untuk di-restore.", C.err)
+        setRepStatus("Belum ada objek yang di-replace/diwarna untuk di-restore.", C.err)
         return
     end
 
@@ -1602,7 +1862,11 @@ restoreOrigBtn.MouseButton1Click:Connect(function()
         local d = repBackup[i]
         pcall(function() if d.Clone then d.Clone:Destroy() end end)
 
-        if d.Hidden then
+        if d.ColorRec then
+            for _, r in ipairs(d.ColorRec) do
+                pcall(function() r[1][r[2]] = r[3] end)
+            end
+        elseif d.Hidden then
             for _, r in ipairs(d.Hidden) do
                 pcall(function() r[1][r[2]] = r[3] end)
             end
@@ -1616,7 +1880,7 @@ restoreOrigBtn.MouseButton1Click:Connect(function()
     setRepProgress(0)
     setRepStats(0, 0, 0)
     setRepStatus("Dikembalikan: " .. n .. " objek asli.", C.ok)
-    restoreOrigBtn.Text = "RESTORE ORIGINAL"
+    restoreOrigBtn.Text = "RESTORE"
     repBusy = false
 end)
 
@@ -1827,7 +2091,7 @@ Panel.InputBegan:Connect(function(i)
 end)
 
 Panel.InputChanged:Connect(function(i)
-    if drag and (i.UserInputType == Enum.UserInputType.Touch or i.UserInputType.MouseMovement) then
+    if drag and (i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseMovement) then
         local d = i.Position - dragStart
         Panel.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
     end
@@ -1933,5 +2197,5 @@ task.spawn(function()
 end)
 
 togglePanel(false)
-print("[IKYY Studio] RBXM/RBXL Importer + Replacer " .. VERSION .. " loaded!")
+print("[IKYY Studio] RBXM/RBXL Importer + Replacer + Color " .. VERSION .. " loaded!")
 -- ====by ikyy
