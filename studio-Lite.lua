@@ -891,6 +891,33 @@ local function createLightweightMeshPart(opts)
     return part
 end
 
+local function getNearPlayerPivot(sizeVec)
+    local yLift = math.max(0, (sizeVec and sizeVec.Y or 4) * 0.5 - 1.5)
+    local char = LocalPlayer.Character
+    if char then
+        local root = char:FindFirstChild("HumanoidRootPart")
+            or char:FindFirstChild("Torso")
+            or char:FindFirstChild("UpperTorso")
+            or char:FindFirstChildWhichIsA("BasePart")
+        if root then
+            local flatLook = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
+            if flatLook.Magnitude < 0.01 then
+                flatLook = Vector3.new(0, 0, -1)
+            else
+                flatLook = flatLook.Unit
+            end
+            local pos = root.Position + (flatLook * 5) + Vector3.new(0, yLift, 0)
+            return CFrame.lookAt(pos, pos + flatLook)
+        end
+    end
+    local cam = workspace.CurrentCamera
+    if cam then
+        local pos = cam.CFrame.Position + (cam.CFrame.LookVector * 6)
+        return CFrame.new(pos)
+    end
+    return CFrame.new(0, 5 + yLift, 0)
+end
+
 local function applyColorToObject(obj, color, record)
     local function paint(inst)
         if inst:IsA("BasePart") then
@@ -1698,12 +1725,11 @@ local meshSizeBox = Instance.new("TextBox")
 meshSizeBox.Size = UDim2.new(0.42, -10, 0, 20)
 meshSizeBox.Position = UDim2.new(0.58, 2, 0, 22)
 meshSizeBox.BackgroundColor3 = C.bg3
-meshSizeBox.BorderSizePixel = 0
-meshSizeBox.Text = "4, 4, 4"
+meshIdBox.BorderSizePixel = 0
+meshSizeBox.Text = "3, 3, 3"
 meshSizeBox.PlaceholderText = "Size X,Y,Z"
 meshSizeBox.PlaceholderColor3 = C.txt3
 meshSizeBox.TextColor3 = C.txt0
-meshIdBox.ZIndex = 18
 meshSizeBox.Font = Enum.Font.Gotham
 meshSizeBox.TextSize = 8
 meshSizeBox.ClearTextOnFocus = false
@@ -1737,7 +1763,7 @@ stroke(spawnMeshBtn, C.border, 1)
 shimmerBtn(spawnMeshBtn)
 addHover(spawnMeshBtn, C.btnWhite, C.btnWhiteH)
 
-lbl(meshCard, "Mode ringan: Anchored + SmoothPlastic + cache template.", UDim2.new(1, -16, 0, 14), UDim2.new(0, 8, 0, 94), C.txt2, 7, "Gotham", "Left")
+lbl(meshCard, "Spawn ~5 stud di depan karakter + ringan.", UDim2.new(1, -16, 0, 14), UDim2.new(0, 8, 0, 94), C.txt2, 7, "Gotham", "Left")
 
 -- Statistik Replacer
 local repStatRow = Instance.new("Frame")
@@ -1856,21 +1882,16 @@ tabImporterBtn.MouseButton1Click:Connect(function() setTab("IMPORTER") end)
 tabReplacerBtn.MouseButton1Click:Connect(function() setTab("REPLACER") end)
 setTab("IMPORTER")
 
--- Spawn MeshPart Tunggal Ringan di Depan Karakter / Pivot Target
+-- Spawn MeshPart Tunggal Ringan di Depan Karakter
 spawnMeshBtn.MouseButton1Click:Connect(function()
     if repBusy then return end
     repBusy = true
     spawnMeshBtn.Text = "SPAWNING..."
 
     local okRun, errRun = pcall(function()
-        local sz = parseVec3(meshSizeBox.Text, Vector3.new(4, 4, 4))
+        local sz = parseVec3(meshSizeBox.Text, Vector3.new(3, 3, 3))
         local col = recolorOn and selectedColor or Color3.fromRGB(220, 224, 232)
-        local spawnPivot = CFrame.new(0, 5, 0)
-        local char = LocalPlayer.Character
-        local root = char and (char:FindFirstChild("HumanoidRootPart") or char:FindFirstChildWhichIsA("BasePart"))
-        if root then
-            spawnPivot = root.CFrame * CFrame.new(0, 0, -8)
-        end
+        local spawnPivot = getNearPlayerPivot(sz)
 
         local mp = createLightweightMeshPart({
             meshId = meshIdBox.Text,
@@ -1886,7 +1907,7 @@ spawnMeshBtn.MouseButton1Click:Connect(function()
         }
         setRepStats(1, 0, 1)
         setRepProgress(1)
-        setRepStatus("MeshPart ringan dibuat (bisa di-restore).", C.ok)
+        setRepStatus("MeshPart muncul di depan karakter (bisa di-restore).", C.ok)
     end)
 
     if not okRun then
@@ -1964,7 +1985,7 @@ replaceAllBtn.MouseButton1Click:Connect(function()
 
             local n, fail, hiddenCount = 0, 0, 0
             local srcItem = items[1]
-            local meshSize = parseVec3(meshSizeBox.Text, Vector3.new(4, 4, 4))
+            local meshSize = parseVec3(meshSizeBox.Text, Vector3.new(3, 3, 3))
 
             for _, o in ipairs(units) do
                 if o.Parent then
