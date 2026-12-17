@@ -15,6 +15,7 @@ local ReplicatedStorage   = game:GetService("ReplicatedStorage")
 local HttpService         = game:GetService("HttpService")
 local InsertService       = game:GetService("InsertService")
 local MarketplaceService  = game:GetService("MarketplaceService")
+local CollectionService   = game:GetService("CollectionService")
 local CoreGui             = game:GetService("CoreGui")
 local TweenService        = game:GetService("TweenService")
 
@@ -26,7 +27,7 @@ end
 
 local CoreDest = (pcall(function() return CoreGui.Name end) and CoreGui)
     or LocalPlayer:WaitForChild("PlayerGui")
-local VERSION = "v22.1"
+local VERSION = "v22.2"
 
 _G.MA_IMPORTER_SOURCES = _G.MA_IMPORTER_SOURCES or {}
 
@@ -525,7 +526,7 @@ local function injectAllScripts(root, sourceMap)
     for _, s in ipairs(list) do
         pcall(injectStudioLiteUI, s, sourceMap)
         count += 1
-        task.wait(0.02)
+        if count % 8 == 0 then task.wait() end
     end
     return count
 end
@@ -586,37 +587,6 @@ local SVC_MAP = {
     Chat = ReplicatedStorage,
 }
 
-local function insertObjects(objects, isRbxl, sourceMap)
-    local count = 0
-    for _, obj in ipairs(objects) do
-        pcall(function()
-            local target = (isRbxl and (SVC_MAP[obj.ClassName] or SVC_MAP[obj.Name])) or workspace
-            if target == workspace and obj:IsA("Service") then
-                target = ReplicatedStorage
-            end
-            if isRbxl and target ~= workspace then
-                for _, ch in ipairs(obj:GetChildren()) do
-                    pcall(function()
-                        ch.Parent = target
-                        injectAllScripts(ch, sourceMap)
-                        ApplyStudioLiteProperties(ch)
-                        LoadAssetsToSLServer(ch)
-                        count += 1
-                    end)
-                    task.wait(0.01)
-                end
-            else
-                obj.Parent = target
-                injectAllScripts(obj, sourceMap)
-                ApplyStudioLiteProperties(obj)
-                LoadAssetsToSLServer(obj)
-                count += 1
-            end
-        end)
-    end
-    return count
-end
-
 local function safeReadFile(p)
     if type(readfile) ~= "function" then return nil end
     local ok, d = pcall(readfile, p)
@@ -634,17 +604,81 @@ local function safeWriteFile(p, content)
     return true, p
 end
 
+-- Forward declarations for UI progress updaters
+local setProgress
+local setJsonStatus
+
+local function insertObjectsWithProgress(objects, isRbxl, sourceMap, onPct)
+    local count = 0
+    local total = math.max(1, #objects)
+    for idx, obj in ipairs(objects) do
+        pcall(function()
+            local target = (isRbxl and (SVC_MAP[obj.ClassName] or SVC_MAP[obj.Name])) or workspace
+            if target == workspace and obj:IsA("Service") then
+                target = ReplicatedStorage
+            end
+            if isRbxl and target ~= workspace then
+                local chList = obj:GetChildren()
+                for cIdx, ch in ipairs(chList) do
+                    pcall(function()
+                        ch.Parent = target
+                        injectAllScripts(ch, sourceMap)
+                        ApplyStudioLiteProperties(ch)
+                        LoadAssetsToSLServer(ch)
+                        count += 1
+                    end)
+                    if onPct then
+                        local subPct = ((idx - 1) + (cIdx / math.max(1, #chList))) / total
+                        onPct(0.35 + subPct * 0.65, count)
+                    end
+                    if cIdx % 4 == 0 then task.wait() end
+                end
+            else
+                obj.Parent = target
+                injectAllScripts(obj, sourceMap)
+                ApplyStudioLiteProperties(obj)
+                LoadAssetsToSLServer(obj)
+                count += 1
+            end
+        end)
+        if onPct then
+            onPct(0.35 + (idx / total) * 0.65, count)
+        end
+        task.wait()
+    end
+    return count
+end
+
 local function loadFile(fileInfo)
     local isRbxl = fileInfo.ftype == "RBXL"
+    local function reportPct(pct, label)
+        local p = math.clamp(pct or 0, 0, 1)
+        local pctInt = math.floor(p * 100)
+        if setProgress then
+            setProgress(p, (label or "IMPORTING") .. " " .. pctInt .. "%")
+        end
+    end
+
+    reportPct(0.08, "READING " .. fileInfo.name)
+    task.wait()
     local data = safeReadFile(fileInfo.path)
     if not data or #data == 0 then
         return false, "readfile gagal"
     end
 
+    reportPct(0.22, "PARSING SCRIPTS")
+    task.wait()
     local sourceMap = {}
     if not isRbxl then
         local ok, sources = pcall(parseRBXMForSources, data)
         if ok and type(sources) == "table" then sourceMap = sources end
+    end
+
+    reportPct(0.35, "BUILDING OBJECTS")
+    task.wait()
+
+    local function onInsertPct(p, loadedCount)
+        reportPct(p, "INSERTING (" .. tostring(loadedCount) .. " obj)")
     end
 
     if isRbxl then
@@ -653,14 +687,18 @@ local function loadFile(fileInfo)
             if ok1 and aid then
                 local ok2, objs = pcall(function() return game:GetObjects(aid) end)
                 if ok2 and objs and #objs > 0 then
-                    return true, insertObjects(objs, isRbxl, sourceMap) .. " object(s) loaded from RBXL"
+                    local n = insertObjectsWithProgress(objs, isRbxl, sourceMap, onInsertPct)
+                    reportPct(1, "IMPORT DONE")
+                    return true, n .. " object(s) loaded from RBXL (100%)"
                 end
             end
         end
 
         local ok3, o3 = pcall(function() return game:GetObjects("rbxasset://" .. fileInfo.path) end)
         if ok3 and o3 and #o3 > 0 then
-            return true, insertObjects(o3, isRbxl, sourceMap) .. " object(s) loaded from RBXL"
+            local n = insertObjectsWithProgress(o3, isRbxl, sourceMap, onInsertPct)
+            reportPct(1, "IMPORT DONE")
+            return true, n .. " object(s) loaded from RBXL (100%)"
         end
 
         if InsertService then
@@ -668,7 +706,9 @@ local function loadFile(fileInfo)
             if assetId then
                 local ok4, obj = pcall(function() return InsertService:LoadAsset(tonumber(assetId)) end)
                 if ok4 and obj then
-                    return true, insertObjects({ obj }, isRbxl, sourceMap) .. " object(s) loaded from RBXL"
+                    local n = insertObjectsWithProgress({ obj }, isRbxl, sourceMap, onInsertPct)
+                    reportPct(1, "IMPORT DONE")
+                    return true, n .. " object(s) loaded from RBXL (100%)"
                 end
             end
         end
@@ -681,14 +721,18 @@ local function loadFile(fileInfo)
         if ok1 and aid then
             local ok2, objs = pcall(function() return game:GetObjects(aid) end)
             if ok2 and objs and #objs > 0 then
-                return true, insertObjects(objs, isRbxl, sourceMap) .. " object(s) loaded"
+                local n = insertObjectsWithProgress(objs, isRbxl, sourceMap, onInsertPct)
+                reportPct(1, "IMPORT DONE")
+                return true, n .. " object(s) loaded (100%)"
             end
         end
     end
 
     local ok3, o3 = pcall(function() return game:GetObjects("rbxasset://" .. fileInfo.path) end)
     if ok3 and o3 and #o3 > 0 then
-        return true, insertObjects(o3, isRbxl, sourceMap) .. " object(s) loaded"
+        local n = insertObjectsWithProgress(o3, isRbxl, sourceMap, onInsertPct)
+        reportPct(1, "IMPORT DONE")
+        return true, n .. " object(s) loaded (100%)"
     end
 
     return false, "Semua metode load gagal"
@@ -986,14 +1030,17 @@ local selectedColor = Color3.fromRGB(255, 255, 255)
 local recolorOn = false
 
 -- ════════════════════════════════
---   MAP JSON (AUTO GAME FILENAME + TARGET PROPS + INJECT SL + REPLACER/RESTORE)
+--   MAP JSON (FULL ROBLOX STUDIO PROPS + ATTRS/TAGS + LOOP PROGRESS)
 -- ════════════════════════════════
 local EXPORTABLE_CLASSES = {
     Folder = true, Model = true, Part = true, WedgePart = true, CornerWedgePart = true,
     TrussPart = true, SpawnLocation = true, Seat = true, VehicleSeat = true,
     MeshPart = true, UnionOperation = true, Decal = true, Texture = true,
     SpecialMesh = true, PointLight = true, SpotLight = true, SurfaceLight = true,
-    ParticleEmitter = true, Highlight = true, SelectionBox = true,
+    ParticleEmitter = true, Fire = true, Smoke = true, Sparkles = true,
+    Highlight = true, SelectionBox = true, Sound = true,
+    ProximityPrompt = true, ClickDetector = true,
+    BillboardGui = true, SurfaceGui = true,
     Script = true, LocalScript = true, ModuleScript = true,
 }
 
@@ -1067,6 +1114,39 @@ local function arrayToColor(arr)
     )
 end
 
+local function encodeAttributeValue(val)
+    local t = typeof(val)
+    if t == "string" or t == "number" or t == "boolean" then
+        return { t = t, v = val }
+    elseif t == "Color3" then
+        return { t = "Color3", v = colorToArray(val) }
+    elseif t == "Vector3" then
+        return { t = "Vector3", v = vec3ToArray(val) }
+    elseif t == "CFrame" then
+        return { t = "CFrame", v = cframeToArray(val) }
+    elseif t == "Vector2" then
+        return { t = "Vector2", v = { val.X, val.Y } }
+    end
+    return nil
+end
+
+local function decodeAttributeValue(entry)
+    if type(entry) ~= "table" then return nil end
+    local t, v = entry.t, entry.v
+    if t == "string" or t == "number" or t == "boolean" then
+        return v
+    elseif t == "Color3" then
+        return arrayToColor(v)
+    elseif t == "Vector3" then
+        return arrayToVec3(v)
+    elseif t == "CFrame" then
+        return arrayToCFrame(v)
+    elseif t == "Vector2" and type(v) == "table" then
+        return Vector2.new(tonumber(v[1]) or 0, tonumber(v[2]) or 0)
+    end
+    return nil
+end
+
 local function captureTargetSnapshot(targetInst)
     if not targetInst or typeof(targetInst) ~= "Instance" then return nil end
     local snap = {
@@ -1081,18 +1161,21 @@ local function captureTargetSnapshot(targetInst)
             snap.size = vec3ToArray(targetInst.Size)
             snap.col = colorToArray(targetInst.Color)
             snap.mat = targetInst.Material.Name
+            pcall(function() snap.matVar = targetInst.MaterialVariant end)
             snap.tr = targetInst.Transparency
+            snap.refl = targetInst.Reflectance
             snap.anc = targetInst.Anchored
             snap.colide = targetInst.CanCollide
-            snap.canQuery = targetInst.CanQuery
-            snap.canTouch = targetInst.CanTouch
-            snap.shd = targetInst.CastShadow
+            pcall(function() snap.canQuery = targetInst.CanQuery end)
+            pcall(function() snap.canTouch = targetInst.CanTouch end)
+            pcall(function() snap.shd = targetInst.CastShadow end)
+            pcall(function() snap.massless = targetInst.Massless end)
         end
     end)
     return snap
 end
 
-local function serializeInstance(inst, depth, counter)
+local function serializeInstance(inst, depth, counter, onStep)
     if not inst or not EXPORTABLE_CLASSES[inst.ClassName] then return nil end
     if inst.Name == "IKYY_Clone" or inst.Name == "VNY_Clone" then return nil end
     if (depth or 0) > 25 then return nil end
@@ -1100,71 +1183,163 @@ local function serializeInstance(inst, depth, counter)
     counter.nodes = (counter.nodes or 0) + 1
     if counter.nodes > 3000 then return nil end
 
+    if onStep then
+        onStep(counter.nodes)
+    end
+
     local node = {
         c = inst.ClassName,
         n = inst.Name,
         parentName = inst.Parent and inst.Parent.Name or nil,
         parentClass = inst.Parent and inst.Parent.ClassName or nil,
         p = {},
+        attrs = {},
+        tags = {},
         ch = {},
     }
 
-    if inst:IsA("BasePart") then
-        node.p.size = vec3ToArray(inst.Size)
-        node.p.cf = cframeToArray(inst.CFrame)
-        node.p.col = colorToArray(inst.Color)
-        node.p.mat = inst.Material.Name
-        node.p.tr = inst.Transparency
-        node.p.refl = inst.Reflectance
-        node.p.anc = inst.Anchored
-        node.p.colide = inst.CanCollide
-        node.p.canQuery = inst.CanQuery
-        node.p.canTouch = inst.CanTouch
-        node.p.shd = inst.CastShadow
-        if inst:IsA("Part") then
-            node.p.shape = inst.Shape.Name
-        elseif inst:IsA("MeshPart") then
-            node.p.meshId = inst.MeshId
-            node.p.texId = inst.TextureID
+    pcall(function()
+        for k, v in pairs(inst:GetAttributes()) do
+            local enc = encodeAttributeValue(v)
+            if enc then node.attrs[k] = enc end
         end
+    end)
+    pcall(function()
+        local tags = CollectionService:GetTags(inst)
+        if #tags > 0 then node.tags = tags end
+    end)
+
+    local p = node.p
+
+    if inst:IsA("BasePart") then
+        p.size = vec3ToArray(inst.Size)
+        p.cf = cframeToArray(inst.CFrame)
+        p.col = colorToArray(inst.Color)
+        p.mat = inst.Material.Name
+        pcall(function() p.matVar = inst.MaterialVariant end)
+        p.tr = inst.Transparency
+        p.refl = inst.Reflectance
+        p.anc = inst.Anchored
+        p.colide = inst.CanCollide
+        pcall(function() p.canQuery = inst.CanQuery end)
+        pcall(function() p.canTouch = inst.CanTouch end)
+        pcall(function() p.shd = inst.CastShadow end)
+        pcall(function() p.massless = inst.Massless end)
+        pcall(function() p.cGroup = inst.CollisionGroup end)
+        pcall(function() p.topS = inst.TopSurface.Name end)
+        pcall(function() p.botS = inst.BottomSurface.Name end)
+        pcall(function() p.frontS = inst.FrontSurface.Name end)
+        pcall(function() p.backS = inst.BackSurface.Name end)
+        pcall(function() p.leftS = inst.LeftSurface.Name end)
+        pcall(function() p.rightS = inst.RightSurface.Name end)
+        pcall(function()
+            local cpp = inst.CustomPhysicalProperties
+            if cpp then
+                p.cpp = { cpp.Density, cpp.Friction, cpp.Elasticity, cpp.FrictionWeight, cpp.ElasticityWeight }
+            end
+        end)
+
+        if inst:IsA("Part") then
+            p.shape = inst.Shape.Name
+        elseif inst:IsA("MeshPart") then
+            p.meshId = inst.MeshId
+            p.texId = inst.TextureID
+            pcall(function() p.dblSide = inst.DoubleSided end)
+            pcall(function() p.rFid = inst.RenderFidelity.Name end)
+        elseif inst:IsA("SpawnLocation") then
+            p.neutral = inst.Neutral
+            p.enabled = inst.Enabled
+            p.duration = inst.Duration
+        elseif inst:IsA("Seat") or inst:IsA("VehicleSeat") then
+            p.disabled = inst.Disabled
+        end
+    elseif inst:IsA("Model") then
+        pcall(function() p.pivot = cframeToArray(inst:GetPivot()) end)
+        if inst.PrimaryPart then
+            p.primaryPart = inst.PrimaryPart.Name
+        end
+        pcall(function() p.lod = inst.LevelOfDetail.Name end)
     elseif inst:IsA("Decal") or inst:IsA("Texture") then
-        node.p.tex = inst.Texture
-        node.p.tr = inst.Transparency
-        node.p.face = inst.Face.Name
-        node.p.col = colorToArray(inst.Color3)
+        p.tex = inst.Texture
+        p.tr = inst.Transparency
+        p.face = inst.Face.Name
+        pcall(function() p.col = colorToArray(inst.Color3) end)
+        pcall(function() p.zIdx = inst.ZIndex end)
+        if inst:IsA("Texture") then
+            p.stu = inst.StudsPerTileU
+            p.stv = inst.StudsPerTileV
+            p.osu = inst.OffsetStudsU
+            p.osv = inst.OffsetStudsV
+        end
     elseif inst:IsA("SpecialMesh") then
-        node.p.meshId = inst.MeshId
-        node.p.texId = inst.TextureId
-        node.p.scale = vec3ToArray(inst.Scale)
-        node.p.mtype = inst.MeshType.Name
+        p.meshId = inst.MeshId
+        p.texId = inst.TextureId
+        p.scale = vec3ToArray(inst.Scale)
+        p.offset = vec3ToArray(inst.Offset)
+        p.mtype = inst.MeshType.Name
+        p.vcol = vec3ToArray(inst.VertexColor)
     elseif inst:IsA("PointLight") or inst:IsA("SpotLight") or inst:IsA("SurfaceLight") then
-        node.p.col = colorToArray(inst.Color)
-        node.p.bright = inst.Brightness
-        node.p.range = inst.Range
-        node.p.shd = inst.Shadows
-        node.p.en = inst.Enabled
+        p.col = colorToArray(inst.Color)
+        p.bright = inst.Brightness
+        p.range = inst.Range
+        pcall(function() p.shd = inst.Shadows end)
+        p.en = inst.Enabled
+        if inst:IsA("SpotLight") or inst:IsA("SurfaceLight") then
+            p.angle = inst.Angle
+            p.face = inst.Face.Name
+        end
     elseif inst:IsA("Highlight") then
-        node.p.fillCol = colorToArray(inst.FillColor)
-        node.p.outCol = colorToArray(inst.OutlineColor)
-        node.p.fillTr = inst.FillTransparency
-        node.p.outTr = inst.OutlineTransparency
-        node.p.en = inst.Enabled
+        p.fillCol = colorToArray(inst.FillColor)
+        p.outCol = colorToArray(inst.OutlineColor)
+        p.fillTr = inst.FillTransparency
+        p.outTr = inst.OutlineTransparency
+        p.en = inst.Enabled
+        pcall(function() p.depthMode = inst.DepthMode.Name end)
+    elseif inst:IsA("SelectionBox") then
+        p.col = colorToArray(inst.Color3)
+        p.lineTh = inst.LineThickness
+        p.tr = inst.Transparency
+        p.surfTr = inst.SurfaceTransparency
+        p.surfCol = colorToArray(inst.SurfaceColor3)
+        p.vis = inst.Visible
     elseif inst:IsA("ParticleEmitter") then
-        node.p.rate = inst.Rate
-        node.p.en = inst.Enabled
-        node.p.tr = inst.LightEmission
+        p.tex = inst.Texture
+        p.rate = inst.Rate
+        p.en = inst.Enabled
+        p.le = inst.LightEmission
+        p.lifeMin = inst.Lifetime.Min
+        p.lifeMax = inst.Lifetime.Max
+        p.spdMin = inst.Speed.Min
+        p.spdMax = inst.Speed.Max
+    elseif inst:IsA("Sound") then
+        p.soundId = inst.SoundId
+        p.vol = inst.Volume
+        p.spd = inst.PlaybackSpeed
+        p.looped = inst.Looped
+        p.playing = inst.Playing
+        p.rollMax = inst.RollOffMaxDistance
+        p.rollMin = inst.RollOffMinDistance
+    elseif inst:IsA("ProximityPrompt") then
+        p.actionText = inst.ActionText
+        p.objectText = inst.ObjectText
+        p.hold = inst.HoldDuration
+        p.dist = inst.MaxActivationDistance
+        p.en = inst.Enabled
+    elseif inst:IsA("ClickDetector") then
+        p.dist = inst.MaxActivationDistance
+        p.cursor = inst.CursorIcon
     elseif inst:IsA("LuaSourceContainer") then
         local src = _G.MA_IMPORTER_SOURCES[inst]
         if not src then
             pcall(function() src = inst.Source end)
         end
         if type(src) == "string" and #src > 0 then
-            node.p.src = src
+            p.src = src
         end
     end
 
     for _, child in ipairs(inst:GetChildren()) do
-        local sChild = serializeInstance(child, (depth or 0) + 1, counter)
+        local sChild = serializeInstance(child, (depth or 0) + 1, counter, onStep)
         if sChild then
             node.ch[#node.ch + 1] = sChild
         end
@@ -1173,10 +1348,38 @@ local function serializeInstance(inst, depth, counter)
     return node
 end
 
-local function exportMapAutoByGameName(filterName)
+local function estimateDescendantNodes(roots, maxCap)
+    local est = 0
+    for _, r in ipairs(roots) do
+        est += 1
+        for _, d in ipairs(r:GetDescendants()) do
+            if EXPORTABLE_CLASSES[d.ClassName] and d.Name ~= "IKYY_Clone" and d.Name ~= "VNY_Clone" then
+                est += 1
+                if est >= maxCap then return maxCap end
+            end
+        end
+    end
+    return math.max(1, est)
+end
+
+local function countPayloadNodes(node)
+    if type(node) ~= "table" then return 0 end
+    local n = 1
+    if type(node.ch) == "table" then
+        for _, ch in ipairs(node.ch) do
+            n += countPayloadNodes(ch)
+        end
+    end
+    return n
+end
+
+local function exportMapAutoByGameName(filterName, onProgress)
     local cleanFilter = tostring(filterName or ""):match("^%s*(.-)%s*$")
     local roots = {}
     local targetSnapshot = nil
+
+    if onProgress then onProgress(0.05, "Mencari target/map... 5%") end
+    task.wait()
 
     if cleanFilter ~= "" then
         local c, named = repResolve(cleanFilter)
@@ -1204,18 +1407,35 @@ local function exportMapAutoByGameName(filterName)
         }
     end
 
+    local estTotal = estimateDescendantNodes(roots, 3000)
     local counter = { nodes = 0 }
     local serializedRoots = {}
-    for _, r in ipairs(roots) do
-        local s = serializeInstance(r, 0, counter)
+
+    for rIdx, r in ipairs(roots) do
+        local s = serializeInstance(r, 0, counter, function(curNodes)
+            if counter.nodes % 25 == 0 and onProgress then
+                local ratio = math.clamp(counter.nodes / estTotal, 0, 1)
+                local pct = 0.10 + ratio * 0.65
+                onProgress(pct, string.format("Copying %d/%d obj... %d%%", counter.nodes, estTotal, math.floor(pct * 100)))
+                task.wait()
+            end
+        end)
         if s then
             serializedRoots[#serializedRoots + 1] = s
+        end
+        if onProgress then
+            local ratio = math.clamp(rIdx / math.max(1, #roots), 0, 1)
+            local pct = 0.10 + ratio * 0.65
+            onProgress(pct, string.format("Copying root %d/%d... %d%%", rIdx, #roots, math.floor(pct * 100)))
         end
     end
 
     if #serializedRoots == 0 then
         return false, "Tidak ada objek yang bisa di-copy"
     end
+
+    if onProgress then onProgress(0.80, "Encoding JSON... 80%") end
+    task.wait()
 
     local autoFileName = getGameFileName()
     local payload = {
@@ -1237,6 +1457,9 @@ local function exportMapAutoByGameName(filterName)
         return false, "JSONEncode gagal"
     end
 
+    if onProgress then onProgress(0.92, "Menulis file JSON... 92%") end
+    task.wait()
+
     local targetPath = autoFileName
     if type(listfiles) == "function" and pcall(listfiles, "workspace") then
         targetPath = "workspace/" .. autoFileName
@@ -1247,7 +1470,11 @@ local function exportMapAutoByGameName(filterName)
         return false, writeErr
     end
 
-    return true, string.format("Saved %s (%d obj, %.1f KB)", autoFileName, counter.nodes, #encoded / 1024), targetPath, payload, autoFileName
+    if onProgress then
+        onProgress(1.0, string.format("Saved %s (%d obj) — 100%%", autoFileName, counter.nodes))
+    end
+
+    return true, string.format("Saved %s (%d obj, %.1f KB) — 100%%", autoFileName, counter.nodes, #encoded / 1024), targetPath, payload, autoFileName
 end
 
 local function applySavedTargetProps(inst, tMeta)
@@ -1259,12 +1486,17 @@ local function applySavedTargetProps(inst, tMeta)
             if type(tMeta.mat) == "string" then
                 pcall(function() inst.Material = Enum.Material[tMeta.mat] end)
             end
+            if type(tMeta.matVar) == "string" and tMeta.matVar ~= "" then
+                pcall(function() inst.MaterialVariant = tMeta.matVar end)
+            end
             if type(tMeta.tr) == "number" then inst.Transparency = tMeta.tr end
+            if type(tMeta.refl) == "number" then inst.Reflectance = tMeta.refl end
             if type(tMeta.anc) == "boolean" then inst.Anchored = tMeta.anc end
             if type(tMeta.colide) == "boolean" then inst.CanCollide = tMeta.colide end
-            if type(tMeta.canQuery) == "boolean" then inst.CanQuery = tMeta.canQuery end
-            if type(tMeta.canTouch) == "boolean" then inst.CanTouch = tMeta.canTouch end
-            if type(tMeta.shd) == "boolean" then inst.CastShadow = tMeta.shd end
+            if type(tMeta.canQuery) == "boolean" then pcall(function() inst.CanQuery = tMeta.canQuery end) end
+            if type(tMeta.canTouch) == "boolean" then pcall(function() inst.CanTouch = tMeta.canTouch end) end
+            if type(tMeta.shd) == "boolean" then pcall(function() inst.CastShadow = tMeta.shd end) end
+            if type(tMeta.massless) == "boolean" then pcall(function() inst.Massless = tMeta.massless end) end
         end
         if tMeta.pivot then
             repPlaceClone(inst, arrayToCFrame(tMeta.pivot))
@@ -1283,19 +1515,29 @@ local function resolveSavedParent(payload)
     return workspace
 end
 
-local function buildInstanceFromNode(node, parent, sourceMap)
+local function buildInstanceFromNode(node, parent, sourceMap, buildCounter)
     if type(node) ~= "table" or type(node.c) ~= "string" then return nil end
 
+    if buildCounter then
+        buildCounter.cur = (buildCounter.cur or 0) + 1
+        if buildCounter.cur % 25 == 0 and buildCounter.onTick then
+            buildCounter.onTick(buildCounter.cur, buildCounter.total)
+            task.wait()
+        end
+    end
+
+    local p = type(node.p) == "table" and node.p or {}
     local inst
+
     if node.c == "MeshPart" then
         inst = Instance.new("MeshPart")
-        if type(node.p) == "table" and type(node.p.meshId) == "string" and node.p.meshId ~= "" then
-            pcall(function() inst.MeshId = node.p.meshId end)
-            pcall(function() triggerServerLoad(node.p.meshId) end)
+        if type(p.meshId) == "string" and p.meshId ~= "" then
+            pcall(function() inst.MeshId = p.meshId end)
+            pcall(function() triggerServerLoad(p.meshId) end)
         end
-        if type(node.p) == "table" and type(node.p.texId) == "string" and node.p.texId ~= "" then
-            pcall(function() inst.TextureID = node.p.texId end)
-            pcall(function() triggerServerLoad(node.p.texId) end)
+        if type(p.texId) == "string" and p.texId ~= "" then
+            pcall(function() inst.TextureID = p.texId end)
+            pcall(function() triggerServerLoad(p.texId) end)
         end
     else
         local okNew, created = pcall(Instance.new, node.c)
@@ -1304,7 +1546,6 @@ local function buildInstanceFromNode(node, parent, sourceMap)
     end
 
     inst.Name = tostring(node.n or node.c)
-    local p = type(node.p) == "table" and node.p or {}
 
     if inst:IsA("BasePart") then
         if p.size then inst.Size = arrayToVec3(p.size, inst.Size) end
@@ -1313,6 +1554,9 @@ local function buildInstanceFromNode(node, parent, sourceMap)
         if type(p.mat) == "string" then
             pcall(function() inst.Material = Enum.Material[p.mat] end)
         end
+        if type(p.matVar) == "string" and p.matVar ~= "" then
+            pcall(function() inst.MaterialVariant = p.matVar end)
+        end
         if type(p.tr) == "number" then inst.Transparency = p.tr end
         if type(p.refl) == "number" then inst.Reflectance = p.refl end
         inst.Anchored = (p.anc == nil) and true or (p.anc == true)
@@ -1320,47 +1564,143 @@ local function buildInstanceFromNode(node, parent, sourceMap)
         if type(p.canQuery) == "boolean" then pcall(function() inst.CanQuery = p.canQuery end) end
         if type(p.canTouch) == "boolean" then pcall(function() inst.CanTouch = p.canTouch end) end
         if type(p.shd) == "boolean" then inst.CastShadow = p.shd end
+        if type(p.massless) == "boolean" then pcall(function() inst.Massless = p.massless end) end
+        if type(p.cGroup) == "string" and p.cGroup ~= "" then pcall(function() inst.CollisionGroup = p.cGroup end) end
+
+        if type(p.topS) == "string" then pcall(function() inst.TopSurface = Enum.SurfaceType[p.topS] end) end
+        if type(p.botS) == "string" then pcall(function() inst.BottomSurface = Enum.SurfaceType[p.botS] end) end
+        if type(p.frontS) == "string" then pcall(function() inst.FrontSurface = Enum.SurfaceType[p.frontS] end) end
+        if type(p.backS) == "string" then pcall(function() inst.BackSurface = Enum.SurfaceType[p.backS] end) end
+        if type(p.leftS) == "string" then pcall(function() inst.LeftSurface = Enum.SurfaceType[p.leftS] end) end
+        if type(p.rightS) == "string" then pcall(function() inst.RightSurface = Enum.SurfaceType[p.rightS] end) end
+
+        if type(p.cpp) == "table" and #p.cpp >= 5 then
+            pcall(function()
+                inst.CustomPhysicalProperties = PhysicalProperties.new(
+                    p.cpp[1], p.cpp[2], p.cpp[3], p.cpp[4], p.cpp[5]
+                )
+            end)
+        end
+
         if inst:IsA("Part") and type(p.shape) == "string" then
             pcall(function() inst.Shape = Enum.PartType[p.shape] end)
+        elseif inst:IsA("MeshPart") then
+            if type(p.dblSide) == "boolean" then pcall(function() inst.DoubleSided = p.dblSide end) end
+            if type(p.rFid) == "string" then pcall(function() inst.RenderFidelity = Enum.RenderFidelity[p.rFid] end) end
+        elseif inst:IsA("SpawnLocation") then
+            if type(p.neutral) == "boolean" then inst.Neutral = p.neutral end
+            if type(p.enabled) == "boolean" then inst.Enabled = p.enabled end
+            if type(p.duration) == "number" then inst.Duration = p.duration end
+        elseif inst:IsA("Seat") or inst:IsA("VehicleSeat") then
+            if type(p.disabled) == "boolean" then inst.Disabled = p.disabled end
         end
     elseif inst:IsA("Decal") or inst:IsA("Texture") then
         if type(p.tex) == "string" then inst.Texture = p.tex end
         if type(p.tr) == "number" then inst.Transparency = p.tr end
-        if type(p.face) == "string" then
-            pcall(function() inst.Face = Enum.NormalId[p.face] end)
-        end
+        if type(p.face) == "string" then pcall(function() inst.Face = Enum.NormalId[p.face] end) end
         if p.col then pcall(function() inst.Color3 = arrayToColor(p.col) end) end
+        if type(p.zIdx) == "number" then pcall(function() inst.ZIndex = p.zIdx end) end
+        if inst:IsA("Texture") then
+            if type(p.stu) == "number" then inst.StudsPerTileU = p.stu end
+            if type(p.stv) == "number" then inst.StudsPerTileV = p.stv end
+            if type(p.osu) == "number" then inst.OffsetStudsU = p.osu end
+            if type(p.osv) == "number" then inst.OffsetStudsV = p.osv end
+        end
     elseif inst:IsA("SpecialMesh") then
         if type(p.meshId) == "string" then inst.MeshId = p.meshId end
         if type(p.texId) == "string" then inst.TextureId = p.texId end
         if p.scale then inst.Scale = arrayToVec3(p.scale, Vector3.one) end
-        if type(p.mtype) == "string" then
-            pcall(function() inst.MeshType = Enum.MeshType[p.mtype] end)
-        end
+        if p.offset then inst.Offset = arrayToVec3(p.offset, Vector3.zero) end
+        if type(p.mtype) == "string" then pcall(function() inst.MeshType = Enum.MeshType[p.mtype] end) end
+        if p.vcol then inst.VertexColor = arrayToVec3(p.vcol, Vector3.one) end
     elseif inst:IsA("PointLight") or inst:IsA("SpotLight") or inst:IsA("SurfaceLight") then
         if p.col then inst.Color = arrayToColor(p.col) end
         if type(p.bright) == "number" then inst.Brightness = p.bright end
         if type(p.range) == "number" then inst.Range = p.range end
         if type(p.shd) == "boolean" then pcall(function() inst.Shadows = p.shd end) end
         if type(p.en) == "boolean" then inst.Enabled = p.en end
+        if inst:IsA("SpotLight") or inst:IsA("SurfaceLight") then
+            if type(p.angle) == "number" then inst.Angle = p.angle end
+            if type(p.face) == "string" then pcall(function() inst.Face = Enum.NormalId[p.face] end) end
+        end
     elseif inst:IsA("Highlight") then
         if p.fillCol then inst.FillColor = arrayToColor(p.fillCol) end
         if p.outCol then inst.OutlineColor = arrayToColor(p.outCol) end
         if type(p.fillTr) == "number" then inst.FillTransparency = p.fillTr end
         if type(p.outTr) == "number" then inst.OutlineTransparency = p.outTr end
         if type(p.en) == "boolean" then inst.Enabled = p.en end
+        if type(p.depthMode) == "string" then pcall(function() inst.DepthMode = Enum.HighlightDepthMode[p.depthMode] end) end
+    elseif inst:IsA("SelectionBox") then
+        if p.col then inst.Color3 = arrayToColor(p.col) end
+        if type(p.lineTh) == "number" then inst.LineThickness = p.lineTh end
+        if type(p.tr) == "number" then inst.Transparency = p.tr end
+        if type(p.surfTr) == "number" then inst.SurfaceTransparency = p.surfTr end
+        if p.surfCol then inst.SurfaceColor3 = arrayToColor(p.surfCol) end
+        if type(p.vis) == "boolean" then inst.Visible = p.vis end
     elseif inst:IsA("ParticleEmitter") then
+        if type(p.tex) == "string" then inst.Texture = p.tex end
         if type(p.rate) == "number" then pcall(function() inst.Rate = p.rate end) end
         if type(p.en) == "boolean" then pcall(function() inst.Enabled = p.en end) end
-        if type(p.tr) == "number" then pcall(function() inst.LightEmission = p.tr end) end
+        if type(p.le) == "number" then pcall(function() inst.LightEmission = p.le end) end
+        if type(p.lifeMin) == "number" and type(p.lifeMax) == "number" then
+            pcall(function() inst.Lifetime = NumberRange.new(p.lifeMin, p.lifeMax) end)
+        end
+        if type(p.spdMin) == "number" and type(p.spdMax) == "number" then
+            pcall(function() inst.Speed = NumberRange.new(p.spdMin, p.spdMax) end)
+        end
+    elseif inst:IsA("Sound") then
+        if type(p.soundId) == "string" then inst.SoundId = p.soundId end
+        if type(p.vol) == "number" then inst.Volume = p.vol end
+        if type(p.spd) == "number" then inst.PlaybackSpeed = p.spd end
+        if type(p.looped) == "boolean" then inst.Looped = p.looped end
+        if type(p.rollMax) == "number" then inst.RollOffMaxDistance = p.rollMax end
+        if type(p.rollMin) == "number" then inst.RollOffMinDistance = p.rollMin end
+        if p.playing == true then
+            pcall(function() inst:Play() end)
+        end
+    elseif inst:IsA("ProximityPrompt") then
+        if type(p.actionText) == "string" then inst.ActionText = p.actionText end
+        if type(p.objectText) == "string" then inst.ObjectText = p.objectText end
+        if type(p.hold) == "number" then inst.HoldDuration = p.hold end
+        if type(p.dist) == "number" then inst.MaxActivationDistance = p.dist end
+        if type(p.en) == "boolean" then inst.Enabled = p.en end
+    elseif inst:IsA("ClickDetector") then
+        if type(p.dist) == "number" then inst.MaxActivationDistance = p.dist end
+        if type(p.cursor) == "string" then inst.CursorIcon = p.cursor end
     elseif inst:IsA("LuaSourceContainer") and type(p.src) == "string" and #p.src > 0 then
         sourceMap[inst.ClassName .. ":" .. inst.Name] = p.src
         _G.MA_IMPORTER_SOURCES[inst] = p.src
     end
 
+    if type(node.attrs) == "table" then
+        for k, entry in pairs(node.attrs) do
+            local val = decodeAttributeValue(entry)
+            if val ~= nil then
+                pcall(function() inst:SetAttribute(k, val) end)
+            end
+        end
+    end
+    if type(node.tags) == "table" then
+        for _, tag in ipairs(node.tags) do
+            pcall(function() CollectionService:AddTag(inst, tostring(tag)) end)
+        end
+    end
+
     if type(node.ch) == "table" then
         for _, childNode in ipairs(node.ch) do
-            buildInstanceFromNode(childNode, inst, sourceMap)
+            buildInstanceFromNode(childNode, inst, sourceMap, buildCounter)
+        end
+    end
+
+    if inst:IsA("Model") then
+        if type(p.primaryPart) == "string" and p.primaryPart ~= "" then
+            local pp = inst:FindFirstChild(p.primaryPart, true)
+            if pp and pp:IsA("BasePart") then
+                pcall(function() inst.PrimaryPart = pp end)
+            end
+        end
+        if type(p.lod) == "string" then
+            pcall(function() inst.LevelOfDetail = Enum.ModelLevelOfDetail[p.lod] end)
         end
     end
 
@@ -1371,17 +1711,35 @@ local function buildInstanceFromNode(node, parent, sourceMap)
     return inst
 end
 
-local function buildFromJSONPayload(payload, overridePivot, applySavedTargetMeta)
+local function buildFromJSONPayload(payload, overridePivot, applySavedTargetMeta, onProgress)
     if type(payload) ~= "table" or type(payload.roots) ~= "table" or #payload.roots == 0 then
         return nil
     end
+
+    local totalNodes = 0
+    for _, r in ipairs(payload.roots) do
+        totalNodes += countPayloadNodes(r)
+    end
+    totalNodes = math.max(1, totalNodes)
+
+    local counter = {
+        cur = 0,
+        total = totalNodes,
+        onTick = function(cur, tot)
+            if onProgress then
+                local ratio = math.clamp(cur / tot, 0, 1)
+                local pct = 0.05 + ratio * 0.65
+                onProgress(pct, string.format("Building %d/%d obj... %d%%", cur, tot, math.floor(pct * 100)))
+            end
+        end,
+    }
 
     local sourceMap = {}
     local built = {}
     local tMeta = (applySavedTargetMeta ~= false) and payload.targetMeta or nil
 
-    for _, rNode in ipairs(payload.roots) do
-        local inst = buildInstanceFromNode(rNode, nil, sourceMap)
+    for rIdx, rNode in ipairs(payload.roots) do
+        local inst = buildInstanceFromNode(rNode, nil, sourceMap, counter)
         if inst then
             if overridePivot then
                 pcall(repPlaceClone, inst, overridePivot)
@@ -1391,15 +1749,21 @@ local function buildFromJSONPayload(payload, overridePivot, applySavedTargetMeta
             if recolorOn then
                 pcall(applyColorToObject, inst, selectedColor, nil)
             end
+            if onProgress then
+                local injPct = 0.70 + (rIdx / math.max(1, #payload.roots)) * 0.25
+                onProgress(injPct, string.format("Injecting SL & assets... %d%%", math.floor(injPct * 100)))
+            end
             injectAllScripts(inst, sourceMap)
             ApplyStudioLiteProperties(inst)
             LoadAssetsToSLServer(inst)
             built[#built + 1] = inst
         end
+        task.wait()
     end
 
     if #built == 0 then return nil end
     if #built == 1 then
+        if onProgress then onProgress(1.0, "Import selesai — 100%") end
         return built[1]
     end
 
@@ -1419,6 +1783,7 @@ local function buildFromJSONPayload(payload, overridePivot, applySavedTargetMeta
     injectAllScripts(wrapModel, sourceMap)
     ApplyStudioLiteProperties(wrapModel)
     LoadAssetsToSLServer(wrapModel)
+    if onProgress then onProgress(1.0, "Import selesai — 100%") end
     return wrapModel
 end
 
@@ -2084,7 +2449,7 @@ local function setRepStatus(txt, col)
 end
 
 -- ════════════════════════════════
---   PAGE 3: MAP JSON (AUTO NAMA GAME + TARGET PROPS + INJECT SL + REPLACER/RESTORE)
+--   PAGE 3: MAP JSON (AUTO NAMA GAME + FULL PROPS + LOOP PROGRESS)
 -- ════════════════════════════════
 local jsonPage = Instance.new("ScrollingFrame")
 jsonPage.Size = UDim2.new(1, 0, 1, -38)
@@ -2212,7 +2577,7 @@ lbl(jsonStatusBox, "MAP JSON STATUS", UDim2.new(1, -14, 0, 11), UDim2.new(0, 8, 
 local jsonStatusLbl = lbl(jsonStatusBox, "Auto file: " .. getGameFileName(), UDim2.new(1, -14, 0, 34), UDim2.new(0, 8, 0, 16), C.txt1, 8, "Gotham", "Left")
 jsonStatusLbl.TextWrapped = true
 
-local function setJsonStatus(txt, col)
+setJsonStatus = function(txt, col)
     jsonStatusLbl.Text = tostring(txt)
     jsonStatusLbl.TextColor3 = col or C.txt1
 end
@@ -2265,7 +2630,7 @@ local function refreshJsonList()
             loadedJsonData = decoded
             loadedJsonName = f.name
             local metaInfo = (type(decoded.targetMeta) == "table" and decoded.targetMeta.name) and (" | target: " .. decoded.targetMeta.name) or ""
-            setJsonStatus("Loaded: " .. f.name .. metaInfo, C.ok)
+            setJsonStatus("Loaded: " .. f.name .. metaInfo .. " (100%)", C.ok)
         end)
     end
 end
@@ -2273,23 +2638,32 @@ end
 saveJsonBtn.MouseButton1Click:Connect(function()
     if repBusy then return end
     repBusy = true
-    saveJsonBtn.Text = "SAVING..."
-    local ok, msg, _, payload, autoName = exportMapAutoByGameName(copyFilterBox.Text)
-    if ok then
-        loadedJsonData = payload
-        loadedJsonName = autoName
-        setJsonStatus(msg, C.ok)
-        refreshJsonList()
-    else
-        setJsonStatus(msg, C.err)
-    end
-    saveJsonBtn.Text = "COPY MAP (AUTO SAVE NAMA GAME)"
-    repBusy = false
+    saveJsonBtn.Text = "COPYING 0%..."
+    setJsonStatus("Memulai copy map... 0%", C.warn)
+
+    task.spawn(function()
+        local ok, msg, _, payload, autoName = exportMapAutoByGameName(copyFilterBox.Text, function(pct, statusStr)
+            local pctInt = math.floor(math.clamp(pct or 0, 0, 1) * 100)
+            saveJsonBtn.Text = "COPYING " .. pctInt .. "%..."
+            setJsonStatus(statusStr, C.warn)
+        end)
+
+        if ok then
+            loadedJsonData = payload
+            loadedJsonName = autoName
+            setJsonStatus(msg, C.ok)
+            refreshJsonList()
+        else
+            setJsonStatus(msg, C.err)
+        end
+        saveJsonBtn.Text = "COPY MAP (AUTO SAVE NAMA GAME)"
+        repBusy = false
+    end)
 end)
 
 scanJsonBtn.MouseButton1Click:Connect(function()
     refreshJsonList()
-    setJsonStatus("Scan file .json selesai.", C.txt1)
+    setJsonStatus("Scan file .json selesai (100%).", C.txt1)
 end)
 
 importJsonBtn.MouseButton1Click:Connect(function()
@@ -2300,13 +2674,21 @@ importJsonBtn.MouseButton1Click:Connect(function()
     end
 
     repBusy = true
-    importJsonBtn.Text = "IMPORTING..."
+    importJsonBtn.Text = "IMPORTING 0%..."
+    setJsonStatus("Memulai import JSON... 0%", C.warn)
     local tgtName = jsonTargetBox.Text:match("^%s*(.-)%s*$")
+
+    local function onJsonPct(pct, textStr)
+        local pctInt = math.floor(math.clamp(pct or 0, 0, 1) * 100)
+        importJsonBtn.Text = "IMPORTING " .. pctInt .. "%..."
+        setJsonStatus(textStr, C.warn)
+    end
 
     task.spawn(function()
         local okRun, errRun = pcall(function()
             if tgtName == "" then
-                local built = buildFromJSONPayload(loadedJsonData, nil, true)
+                onJsonPct(0.05, "Membangun objek JSON... 5%")
+                local built = buildFromJSONPayload(loadedJsonData, nil, true, onJsonPct)
                 if not built then
                     setJsonStatus("Gagal membangun objek dari JSON.", C.err)
                     return
@@ -2316,7 +2698,7 @@ importJsonBtn.MouseButton1Click:Connect(function()
                 repBackup[#repBackup + 1] = {
                     Clone = built,
                 }
-                setJsonStatus("Import + Inject SL sukses (props target tersimpan diterapkan).", C.ok)
+                setJsonStatus("Import + Inject SL sukses (100% — props target tersimpan diterapkan).", C.ok)
             else
                 local tgtC, tgtNamed = repResolve(tgtName)
                 local units = repGetTargetUnits(tgtC, tgtNamed)
@@ -2326,11 +2708,12 @@ importJsonBtn.MouseButton1Click:Connect(function()
                 end
 
                 local doneCount, hiddenCount = 0, 0
-                for _, o in ipairs(units) do
+                local totalUnits = #units
+                for idx, o in ipairs(units) do
                     if o.Parent then
                         local parent = o.Parent
                         local pivot = repGetPivot(o)
-                        local built = buildFromJSONPayload(loadedJsonData, pivot, false)
+                        local built = buildFromJSONPayload(loadedJsonData, pivot, false, nil)
                         if built then
                             built.Parent = parent
                             if carryOn then
@@ -2351,8 +2734,11 @@ importJsonBtn.MouseButton1Click:Connect(function()
                             doneCount += 1
                         end
                     end
+                    local pct = idx / math.max(1, totalUnits)
+                    onJsonPct(pct, string.format("Replacing %d/%d target... %d%%", idx, totalUnits, math.floor(pct * 100)))
+                    if idx % 5 == 0 then task.wait() end
                 end
-                setJsonStatus(string.format("Inject SL + Replace %d target (%d hidden).", doneCount, hiddenCount), C.ok)
+                setJsonStatus(string.format("Inject SL + Replace %d target (%d hidden) — 100%%", doneCount, hiddenCount), C.ok)
             end
         end)
 
@@ -2371,25 +2757,36 @@ restoreJsonBtn.MouseButton1Click:Connect(function()
         return
     end
     repBusy = true
-    for i = #repBackup, 1, -1 do
-        local d = repBackup[i]
-        pcall(function() if d.Clone then d.Clone:Destroy() end end)
-        if d.ColorRec then
-            for _, r in ipairs(d.ColorRec) do
-                pcall(function() r[1][r[2]] = r[3] end)
+    restoreJsonBtn.Text = "RESTORING 0%..."
+    task.spawn(function()
+        local total = #repBackup
+        for i = total, 1, -1 do
+            local d = repBackup[i]
+            pcall(function() if d.Clone then d.Clone:Destroy() end end)
+            if d.ColorRec then
+                for _, r in ipairs(d.ColorRec) do
+                    pcall(function() r[1][r[2]] = r[3] end)
+                end
+            elseif d.Hidden then
+                for _, r in ipairs(d.Hidden) do
+                    pcall(function() r[1][r[2]] = r[3] end)
+                end
+            else
+                pcall(function() if d.Obj and d.Parent then d.Obj.Parent = d.Parent end end)
             end
-        elseif d.Hidden then
-            for _, r in ipairs(d.Hidden) do
-                pcall(function() r[1][r[2]] = r[3] end)
+            local stepDone = (total - i + 1)
+            if stepDone % 15 == 0 or i == 1 then
+                local pctInt = math.floor((stepDone / total) * 100)
+                restoreJsonBtn.Text = "RESTORING " .. pctInt .. "%..."
+                setJsonStatus(string.format("Restoring %d/%d... %d%%", stepDone, total, pctInt), C.warn)
+                task.wait()
             end
-        else
-            pcall(function() if d.Obj and d.Parent then d.Obj.Parent = d.Parent end end)
         end
-    end
-    local n = #repBackup
-    repBackup = {}
-    setJsonStatus("Restore selesai: " .. n .. " item dikembalikan.", C.ok)
-    repBusy = false
+        repBackup = {}
+        setJsonStatus("Restore selesai: " .. total .. " item dikembalikan (100%).", C.ok)
+        restoreJsonBtn.Text = "RESTORE"
+        repBusy = false
+    end)
 end)
 
 -- Tab Switching Logic (3 Tabs)
@@ -2437,10 +2834,10 @@ replaceAllBtn.MouseButton1Click:Connect(function()
     end
 
     repBusy = true
-    replaceAllBtn.Text = "REPLACING..."
+    replaceAllBtn.Text = "REPLACING 0%"
     setRepProgress(0)
     setRepStats(0, 0, 0)
-    setRepStatus("Mencari source & target...", C.warn)
+    setRepStatus("Mencari source & target... 0%", C.warn)
 
     task.spawn(function()
         local okRun, errRun = pcall(function()
@@ -2481,13 +2878,14 @@ replaceAllBtn.MouseButton1Click:Connect(function()
             end
 
             setRepStats(#items, #units, 0)
-            setRepStatus("Memproses " .. #units .. " target...", C.warn)
+            setRepStatus("Memproses " .. #units .. " target... 0%", C.warn)
             task.wait()
 
             local n, fail, hiddenCount = 0, 0, 0
             local srcItem = items[1]
+            local totalUnits = #units
 
-            for _, o in ipairs(units) do
+            for idx, o in ipairs(units) do
                 if o.Parent then
                     local parent = o.Parent
                     local pivot = repGetPivot(o)
@@ -2531,17 +2929,21 @@ replaceAllBtn.MouseButton1Click:Connect(function()
                         fail += 1
                     end
 
-                    if (n + fail) % 20 == 0 then
-                        setRepProgress((n + fail) / #units)
-                        setRepStats(#items, #units, n)
+                    if idx % 10 == 0 or idx == totalUnits then
+                        local pct = idx / totalUnits
+                        local pctInt = math.floor(pct * 100)
+                        setRepProgress(pct)
+                        setRepStats(#items, totalUnits, n)
+                        replaceAllBtn.Text = "REPLACING " .. pctInt .. "%"
+                        setRepStatus(string.format("Replacing %d/%d... %d%%", idx, totalUnits, pctInt), C.warn)
                         task.wait()
                     end
                 end
             end
 
             setRepProgress(1)
-            setRepStats(#items, #units, n)
-            local msg = "Berhasil: " .. n .. " diganti"
+            setRepStats(#items, totalUnits, n)
+            local msg = "Berhasil: " .. n .. " diganti (100%)"
             if recolorOn then msg = msg .. " + warna" end
             if hiddenCount > 0 then msg = msg .. " (" .. hiddenCount .. " disembunyikan)" end
             if fail > 0 then msg = msg .. " | Gagal: " .. fail end
@@ -2565,9 +2967,9 @@ colorOnlyBtn.MouseButton1Click:Connect(function()
     end
 
     repBusy = true
-    colorOnlyBtn.Text = "COLORING..."
+    colorOnlyBtn.Text = "COLORING 0%"
     setRepProgress(0)
-    setRepStatus("Mencari target untuk ganti warna...", C.warn)
+    setRepStatus("Mencari target untuk ganti warna... 0%", C.warn)
 
     task.spawn(function()
         local okRun, errRun = pcall(function()
@@ -2585,7 +2987,8 @@ colorOnlyBtn.MouseButton1Click:Connect(function()
 
             setRepStats(0, #units, 0)
             local n = 0
-            for _, o in ipairs(units) do
+            local totalUnits = #units
+            for idx, o in ipairs(units) do
                 local colorRec = {}
                 pcall(applyColorToObject, o, selectedColor, colorRec)
                 if #colorRec > 0 then
@@ -2595,16 +2998,20 @@ colorOnlyBtn.MouseButton1Click:Connect(function()
                     }
                     n += 1
                 end
-                if n % 20 == 0 then
-                    setRepProgress(n / #units)
-                    setRepStats(0, #units, n)
+                if idx % 15 == 0 or idx == totalUnits then
+                    local pct = idx / totalUnits
+                    local pctInt = math.floor(pct * 100)
+                    setRepProgress(pct)
+                    setRepStats(0, totalUnits, n)
+                    colorOnlyBtn.Text = "COLORING " .. pctInt .. "%"
+                    setRepStatus(string.format("Coloring %d/%d... %d%%", idx, totalUnits, pctInt), C.warn)
                     task.wait()
                 end
             end
 
             setRepProgress(1)
-            setRepStats(0, #units, n)
-            setRepStatus("Berhasil ganti warna: " .. n .. " objek target.", n > 0 and C.ok or C.err)
+            setRepStats(0, totalUnits, n)
+            setRepStatus("Berhasil ganti warna: " .. n .. " objek target (100%).", n > 0 and C.ok or C.err)
         end)
 
         if not okRun then
@@ -2623,32 +3030,44 @@ restoreOrigBtn.MouseButton1Click:Connect(function()
     end
 
     repBusy = true
-    restoreOrigBtn.Text = "RESTORING..."
+    restoreOrigBtn.Text = "RESTORING 0%"
 
-    for i = #repBackup, 1, -1 do
-        local d = repBackup[i]
-        pcall(function() if d.Clone then d.Clone:Destroy() end end)
+    task.spawn(function()
+        local total = #repBackup
+        for i = total, 1, -1 do
+            local d = repBackup[i]
+            pcall(function() if d.Clone then d.Clone:Destroy() end end)
 
-        if d.ColorRec then
-            for _, r in ipairs(d.ColorRec) do
-                pcall(function() r[1][r[2]] = r[3] end)
+            if d.ColorRec then
+                for _, r in ipairs(d.ColorRec) do
+                    pcall(function() r[1][r[2]] = r[3] end)
+                end
+            elseif d.Hidden then
+                for _, r in ipairs(d.Hidden) do
+                    pcall(function() r[1][r[2]] = r[3] end)
+                end
+            else
+                pcall(function() if d.Obj and d.Parent then d.Obj.Parent = d.Parent end end)
             end
-        elseif d.Hidden then
-            for _, r in ipairs(d.Hidden) do
-                pcall(function() r[1][r[2]] = r[3] end)
+
+            local stepDone = (total - i + 1)
+            if stepDone % 15 == 0 or i == 1 then
+                local pct = stepDone / total
+                local pctInt = math.floor(pct * 100)
+                setRepProgress(1 - pct)
+                restoreOrigBtn.Text = "RESTORING " .. pctInt .. "%"
+                setRepStatus(string.format("Restoring %d/%d... %d%%", stepDone, total, pctInt), C.warn)
+                task.wait()
             end
-        else
-            pcall(function() if d.Obj and d.Parent then d.Obj.Parent = d.Parent end end)
         end
-    end
 
-    local n = #repBackup
-    repBackup = {}
-    setRepProgress(0)
-    setRepStats(0, 0, 0)
-    setRepStatus("Dikembalikan: " .. n .. " objek asli.", C.ok)
-    restoreOrigBtn.Text = "RESTORE"
-    repBusy = false
+        repBackup = {}
+        setRepProgress(0)
+        setRepStats(0, 0, 0)
+        setRepStatus("Dikembalikan: " .. total .. " objek asli (100%).", C.ok)
+        restoreOrigBtn.Text = "RESTORE"
+        repBusy = false
+    end)
 end)
 
 local allFileCards = {}
@@ -2724,6 +3143,8 @@ local function buildFileCard(fileInfo)
         selBtn.Text = "LOADING..."
         selBtn.TextColor3 = C.txt1
         selectedInfo.Text = "File: " .. fileInfo.name
+        progText.TextColor3 = C.warn
+        if setProgress then setProgress(0.05, "LOADING 5%") end
 
         task.spawn(function()
             local ok, msg = loadFile(fileInfo)
@@ -2768,11 +3189,11 @@ leftSearchInput:GetPropertyChangedSignal("Text"):Connect(function()
     filterCards(leftSearchInput.Text)
 end)
 
-local function setProgress(pct, text, filesCount, totalBytes)
+setProgress = function(pct, text, filesCount, totalBytes)
     pct = math.clamp(pct or 0, 0, 1)
     TweenService:Create(
         progBarFill,
-        TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+        TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
         { Size = UDim2.new(pct, 0, 1, 0) }
     ):Play()
     progPercent.Text = math.floor(pct * 100) .. "%"
@@ -2790,7 +3211,7 @@ scanBtn.MouseButton1Click:Connect(function()
     scanBtn.Active = false
     progText.TextColor3 = C.warn
 
-    setProgress(0.1, "SCANNING...", 0, 0)
+    setProgress(0.1, "SCANNING 10%...", 0, 0)
 
     for _, c in ipairs(leftFileScroll:GetChildren()) do
         if c:IsA("Frame") then c:Destroy() end
@@ -2813,18 +3234,23 @@ scanBtn.MouseButton1Click:Connect(function()
             totalBytes += (f.sizeBytes or 0)
         end
 
-        setProgress(0.85, "LOADING FILES...", #found, totalBytes)
-        for _, f in ipairs(found) do
+        setProgress(0.85, "LOADING FILES 85%...", #found, totalBytes)
+        for idx, f in ipairs(found) do
             buildFileCard(f)
+            if idx % 15 == 0 then
+                local p = 0.85 + (idx / math.max(1, #found)) * 0.13
+                setProgress(p, "LOADING FILES " .. math.floor(p * 100) .. "%...", #found, totalBytes)
+                task.wait()
+            end
         end
 
         if #found == 0 then
             leftEmptyLbl.Visible = true
             leftEmptyLbl.Text = "Tidak ditemukan file .rbxl atau .rbxm"
-            setProgress(1, "NO FILES FOUND", 0, 0)
+            setProgress(1, "NO FILES FOUND — 100%", 0, 0)
             progText.TextColor3 = C.warn
         else
-            setProgress(1, "DONE — " .. #found .. " FILE(S)", #found, totalBytes)
+            setProgress(1, "DONE — " .. #found .. " FILE(S) (100%)", #found, totalBytes)
             progText.TextColor3 = C.ok
         end
 
@@ -2964,5 +3390,5 @@ task.spawn(function()
 end)
 
 togglePanel(false)
-print("[IKYY Studio] RBXM/RBXL Importer + Replacer + Color + Target-Props Map JSON " .. VERSION .. " loaded!")
+print("[IKYY Studio] RBXM/RBXL Importer + Replacer + Color + Full-Props Map JSON " .. VERSION .. " loaded!")
 -- ====by ikyy
