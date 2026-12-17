@@ -1,4 +1,4 @@
--- ==== SCRIPT IMPOORT by ikyy PAKE INI (+ REPLACER, RESTORE, COLOR & LIGHTWEIGHT MESHPART)
+-- ==== SCRIPT IMPOORT by ikyy PAKE INI (+ REPLACER, RESTORE, COLOR & MAP JSON COPY/IMPORT)
 
 if not game:IsLoaded() then
     game.Loaded:Wait()
@@ -25,7 +25,7 @@ end
 
 local CoreDest = (pcall(function() return CoreGui.Name end) and CoreGui)
     or LocalPlayer:WaitForChild("PlayerGui")
-local VERSION = "v20.0"
+local VERSION = "v21.0"
 
 _G.MA_IMPORTER_SOURCES = _G.MA_IMPORTER_SOURCES or {}
 
@@ -622,6 +622,17 @@ local function safeReadFile(p)
     return (ok and type(d) == "string") and d or nil
 end
 
+local function safeWriteFile(p, content)
+    if type(writefile) ~= "function" then
+        return false, "writefile tidak tersedia di executor"
+    end
+    local ok, err = pcall(writefile, p, content)
+    if not ok then
+        return false, tostring(err)
+    end
+    return true, p
+end
+
 local function loadFile(fileInfo)
     local isRbxl = fileInfo.ftype == "RBXL"
     local data = safeReadFile(fileInfo.path)
@@ -683,7 +694,7 @@ local function loadFile(fileInfo)
 end
 
 -- ════════════════════════════════
---   FILE SCANNER
+--   FILE SCANNER (.RBXL / .RBXM / .JSON)
 -- ════════════════════════════════
 local function safeListFiles(p)
     if type(listfiles) ~= "function" then return nil end
@@ -698,7 +709,8 @@ end
 local function getFileType(n)
     n = tostring(n):lower()
     if n:match("%.rbxlx?$") then return "RBXL"
-    elseif n:match("%.rbxmx?$") then return "RBXM" end
+    elseif n:match("%.rbxmx?$") then return "RBXM"
+    elseif n:match("%.json$") then return "JSON" end
     return nil
 end
 
@@ -718,7 +730,7 @@ local SCAN_PATHS = {
     "",
 }
 
-local function scanDeep(folder, depth, results, seen)
+local function scanDeep(folder, depth, results, seen, filterExt)
     if depth > 4 or seen[folder] then return end
     seen[folder] = true
     local list = safeListFiles(folder)
@@ -727,7 +739,7 @@ local function scanDeep(folder, depth, results, seen)
     for _, path in ipairs(list) do
         local name = getFileName(path)
         local ftype = getFileType(name)
-        if ftype and not seen[path] then
+        if ftype and not seen[path] and (not filterExt or ftype == filterExt) then
             seen[path] = true
             local raw = safeReadFile(path)
             table.insert(results, {
@@ -738,23 +750,23 @@ local function scanDeep(folder, depth, results, seen)
                 sizeBytes = raw and #raw or 0,
             })
         elseif looksFolder(path) then
-            scanDeep(path, depth + 1, results, seen)
+            scanDeep(path, depth + 1, results, seen, filterExt)
         end
     end
 end
 
-local function scanAll()
+local function scanAll(filterExt)
     local results, seen = {}, {}
     for _, p in ipairs(SCAN_PATHS) do
         if safeListFiles(p) then
-            scanDeep(p, 0, results, seen)
+            scanDeep(p, 0, results, seen, filterExt)
         end
     end
     return results
 end
 
 -- ════════════════════════════════
---   REPLACER, RESTORE, COLOR & MESHPART LOGIC
+--   REPLACER, RESTORE & COLOR LOGIC
 -- ════════════════════════════════
 local REP_ADORN = {
     SelectionBox = true, SelectionSphere = true, Highlight = true, Handles = true, ArcHandles = true,
@@ -787,13 +799,6 @@ local COLOR_PRESETS = {
     { name = "Cokelat",  hex = "#92400E", col = Color3.fromRGB(146, 64,  14)  },
 }
 
-local MESH_SHAPES = {
-    { label = "Block",  meshId = "", shape = Enum.PartType.Block },
-    { label = "Ball",   meshId = "", shape = Enum.PartType.Ball },
-    { label = "Cyl",    meshId = "", shape = Enum.PartType.Cylinder },
-    { label = "Wedge",  meshId = "", shape = Enum.PartType.Wedge },
-}
-
 local function parseHexColor(str)
     str = tostring(str or ""):gsub("%s+", ""):gsub("^#", "")
     if #str == 3 then
@@ -806,117 +811,6 @@ local function parseHexColor(str)
     local g = tonumber(str:sub(3, 4), 16)
     local b = tonumber(str:sub(5, 6), 16)
     return Color3.fromRGB(r, g, b)
-end
-
-local function parseVec3(str, fallback)
-    local nums = {}
-    for num in tostring(str or ""):gmatch("%-?%d+%.?%d*") do
-        nums[#nums + 1] = tonumber(num)
-    end
-    if #nums == 1 then
-        return Vector3.new(nums[1], nums[1], nums[1])
-    elseif #nums >= 3 then
-        return Vector3.new(nums[1], nums[2], nums[3])
-    end
-    return fallback
-end
-
-local function normalizeMeshId(raw)
-    raw = tostring(raw or ""):match("^%s*(.-)%s*$")
-    if raw == "" then return "" end
-    if raw:match("^rbxassetid://%d+$") or raw:match("^rbxasset://") then
-        return raw
-    end
-    local digits = raw:match("%d+")
-    if digits then
-        return "rbxassetid://" .. digits
-    end
-    return raw
-end
-
-local meshTemplateCache = {}
-local function getLightweightMeshTemplate(meshIdText, sizeVec, colorVal, noShadow)
-    local normId = normalizeMeshId(meshIdText)
-    local key = table.concat({
-        normId,
-        string.format("%.2f,%.2f,%.2f", sizeVec.X, sizeVec.Y, sizeVec.Z),
-        string.format("%.2f,%.2f,%.2f", colorVal.R, colorVal.G, colorVal.B),
-        tostring(noShadow),
-    }, "|")
-
-    if meshTemplateCache[key] and meshTemplateCache[key].Parent == nil then
-        return meshTemplateCache[key]
-    end
-
-    local mp = Instance.new("MeshPart")
-    mp.Name = "IKYY_MeshPart"
-    mp.Anchored = true
-    mp.CanCollide = true
-    mp.CanQuery = false
-    mp.CanTouch = false
-    mp.CastShadow = not noShadow
-    mp.Material = Enum.Material.SmoothPlastic
-    mp.Size = sizeVec
-    mp.Color = colorVal
-
-    if normId ~= "" then
-        pcall(function() mp.MeshId = normId end)
-        pcall(function() triggerServerLoad(normId) end)
-    end
-
-    meshTemplateCache[key] = mp
-    return mp
-end
-
-local function createLightweightMeshPart(opts)
-    local tmpl = getLightweightMeshTemplate(opts.meshId, opts.size, opts.color, opts.noShadow)
-    pcall(function() tmpl.Archivable = true end)
-    local ok, clone = pcall(function() return tmpl:Clone() end)
-    local part = (ok and clone) or Instance.new("MeshPart")
-    part.Name = "IKYY_MeshPart"
-    part.Anchored = true
-    part.CastShadow = not opts.noShadow
-    part.Material = Enum.Material.SmoothPlastic
-    part.Size = opts.size
-    if opts.color then
-        part.Color = opts.color
-    end
-    if opts.pivot then
-        part.CFrame = opts.pivot
-    end
-    if opts.parent then
-        part.Parent = opts.parent
-    end
-    ApplyStudioLiteProperties(part)
-    return part
-end
-
-local function getNearPlayerPivot(sizeVec)
-    local yLift = math.max(0, (sizeVec and sizeVec.Y or 3) * 0.5 - 1.5)
-    local cam = workspace.CurrentCamera
-    if cam then
-        local look = cam.CFrame.LookVector
-        local pos = cam.CFrame.Position + (look * 5.5) + Vector3.new(0, -yLift * 0.35, 0)
-        return CFrame.lookAt(pos, pos + look)
-    end
-    local char = LocalPlayer.Character
-    if char then
-        local root = char:FindFirstChild("HumanoidRootPart")
-            or char:FindFirstChild("Torso")
-            or char:FindFirstChild("UpperTorso")
-            or char:FindFirstChildWhichIsA("BasePart")
-        if root then
-            local flatLook = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
-            if flatLook.Magnitude < 0.01 then
-                flatLook = Vector3.new(0, 0, -1)
-            else
-                flatLook = flatLook.Unit
-            end
-            local pos = root.Position + (flatLook * 5) + Vector3.new(0, yLift, 0)
-            return CFrame.lookAt(pos, pos + flatLook)
-        end
-    end
-    return CFrame.new(63.276, 58.491, -19.877) * CFrame.new(0, 0, -5.5)
 end
 
 local function applyColorToObject(obj, color, record)
@@ -1089,8 +983,311 @@ local repBackup = {}
 local repBusy = false
 local selectedColor = Color3.fromRGB(255, 255, 255)
 local recolorOn = false
-local useMeshSource = false
-local lightNoShadow = true
+
+-- ════════════════════════════════
+--   MAP JSON SERIALIZER & BUILDER (COPY + REPLACER)
+-- ════════════════════════════════
+local EXPORTABLE_CLASSES = {
+    Folder = true, Model = true, Part = true, WedgePart = true, CornerWedgePart = true,
+    TrussPart = true, SpawnLocation = true, Seat = true, VehicleSeat = true,
+    MeshPart = true, UnionOperation = true, Decal = true, Texture = true,
+    SpecialMesh = true, PointLight = true, SpotLight = true, SurfaceLight = true,
+    ParticleEmitter = true, Highlight = true, SelectionBox = true,
+}
+
+local function cframeToArray(cf)
+    local x, y, z, r00, r01, r02, r10, r11, r12, r20, r21, r22 = cf:GetComponents()
+    return { x, y, z, r00, r01, r02, r10, r11, r12, r20, r21, r22 }
+end
+
+local function arrayToCFrame(arr)
+    if type(arr) ~= "table" or #arr < 12 then
+        return CFrame.new()
+    end
+    return CFrame.new(
+        tonumber(arr[1]) or 0, tonumber(arr[2]) or 0, tonumber(arr[3]) or 0,
+        tonumber(arr[4]) or 1, tonumber(arr[5]) or 0, tonumber(arr[6]) or 0,
+        tonumber(arr[7]) or 0, tonumber(arr[8]) or 1, tonumber(arr[9]) or 0,
+        tonumber(arr[10]) or 0, tonumber(arr[11]) or 0, tonumber(arr[12]) or 1
+    )
+end
+
+local function vec3ToArray(v)
+    return { v.X, v.Y, v.Z }
+end
+
+local function arrayToVec3(arr, fallback)
+    if type(arr) ~= "table" or #arr < 3 then
+        return fallback or Vector3.new(1, 1, 1)
+    end
+    return Vector3.new(tonumber(arr[1]) or 0, tonumber(arr[2]) or 0, tonumber(arr[3]) or 0)
+end
+
+local function colorToArray(col)
+    return { col.R, col.G, col.B }
+end
+
+local function arrayToColor(arr)
+    if type(arr) ~= "table" or #arr < 3 then
+        return Color3.new(1, 1, 1)
+    end
+    return Color3.new(
+        math.clamp(tonumber(arr[1]) or 1, 0, 1),
+        math.clamp(tonumber(arr[2]) or 1, 0, 1),
+        math.clamp(tonumber(arr[3]) or 1, 0, 1)
+    )
+end
+
+local function serializeInstance(inst, depth, counter)
+    if not inst or not EXPORTABLE_CLASSES[inst.ClassName] then return nil end
+    if inst.Name == "IKYY_Clone" or inst.Name == "VNY_Clone" then return nil end
+    if (depth or 0) > 25 then return nil end
+
+    counter.nodes = (counter.nodes or 0) + 1
+    if counter.nodes > 2500 then return nil end
+
+    local node = {
+        c = inst.ClassName,
+        n = inst.Name,
+        p = {},
+        ch = {},
+    }
+
+    if inst:IsA("BasePart") then
+        node.p.size = vec3ToArray(inst.Size)
+        node.p.cf = cframeToArray(inst.CFrame)
+        node.p.col = colorToArray(inst.Color)
+        node.p.mat = inst.Material.Name
+        node.p.tr = inst.Transparency
+        node.p.anc = inst.Anchored
+        node.p.colide = inst.CanCollide
+        node.p.shd = inst.CastShadow
+        if inst:IsA("Part") then
+            node.p.shape = inst.Shape.Name
+        elseif inst:IsA("MeshPart") then
+            node.p.meshId = inst.MeshId
+            node.p.texId = inst.TextureID
+        end
+    elseif inst:IsA("Decal") or inst:IsA("Texture") then
+        node.p.tex = inst.Texture
+        node.p.tr = inst.Transparency
+        node.p.face = inst.Face.Name
+    elseif inst:IsA("SpecialMesh") then
+        node.p.meshId = inst.MeshId
+        node.p.texId = inst.TextureId
+        node.p.scale = vec3ToArray(inst.Scale)
+        node.p.mtype = inst.MeshType.Name
+    elseif inst:IsA("PointLight") or inst:IsA("SpotLight") or inst:IsA("SurfaceLight") then
+        node.p.col = colorToArray(inst.Color)
+        node.p.bright = inst.Brightness
+        node.p.range = inst.Range
+        node.p.en = inst.Enabled
+    elseif inst:IsA("Highlight") then
+        node.p.fillCol = colorToArray(inst.FillColor)
+        node.p.outCol = colorToArray(inst.OutlineColor)
+        node.p.fillTr = inst.FillTransparency
+        node.p.outTr = inst.OutlineTransparency
+        node.p.en = inst.Enabled
+    end
+
+    for _, child in ipairs(inst:GetChildren()) do
+        local sChild = serializeInstance(child, (depth or 0) + 1, counter)
+        if sChild then
+            node.ch[#node.ch + 1] = sChild
+        end
+    end
+
+    return node
+end
+
+local function exportMapToJSON(filterName, customFileName)
+    local cleanFilter = tostring(filterName or ""):match("^%s*(.-)%s*$")
+    local roots = {}
+
+    if cleanFilter ~= "" then
+        local c, named = repResolve(cleanFilter)
+        if c then
+            roots = { c }
+        elseif #named > 0 then
+            roots = repOutermost(named)
+        else
+            return false, "Objek/folder '" .. cleanFilter .. "' tidak ditemukan"
+        end
+    else
+        for _, child in ipairs(workspace:GetChildren()) do
+            if not child:IsA("Camera") and not child:IsA("Terrain") and child.Name ~= "IKYY_Clone" then
+                roots[#roots + 1] = child
+            end
+        end
+    end
+
+    local counter = { nodes = 0 }
+    local serializedRoots = {}
+    for _, r in ipairs(roots) do
+        local s = serializeInstance(r, 0, counter)
+        if s then
+            serializedRoots[#serializedRoots + 1] = s
+        end
+    end
+
+    if #serializedRoots == 0 then
+        return false, "Tidak ada objek yang bisa di-copy"
+    end
+
+    local payload = {
+        tool = "IKYY_IMPORTER",
+        version = VERSION,
+        placeId = game.PlaceId,
+        filter = cleanFilter,
+        exportedAt = os.date("%Y-%m-%d_%H-%M-%S"),
+        count = counter.nodes,
+        roots = serializedRoots,
+    }
+
+    local okEnc, encoded = pcall(function()
+        return HttpService:JSONEncode(payload)
+    end)
+    if not okEnc or type(encoded) ~= "string" then
+        return false, "JSONEncode gagal"
+    end
+
+    local baseName = tostring(customFileName or ""):match("^%s*(.-)%s*$")
+    if baseName == "" then
+        baseName = (cleanFilter ~= "" and cleanFilter:gsub("[^%w_%-]", "_") or "MapCopy") .. "_" .. os.date("%H%M%S")
+    end
+    if not baseName:lower():match("%.json$") then
+        baseName = baseName .. ".json"
+    end
+
+    local targetPath = baseName
+    if type(listfiles) == "function" and pcall(listfiles, "workspace") then
+        targetPath = "workspace/" .. baseName
+    end
+
+    local okWrite, writeErr = safeWriteFile(targetPath, encoded)
+    if not okWrite then
+        return false, writeErr
+    end
+
+    return true, string.format("Saved %s (%d obj, %.1f KB)", baseName, counter.nodes, #encoded / 1024), targetPath, payload
+end
+
+local function buildInstanceFromNode(node, parent)
+    if type(node) ~= "table" or type(node.c) ~= "string" then return nil end
+
+    local inst
+    if node.c == "MeshPart" then
+        inst = Instance.new("MeshPart")
+        if type(node.p) == "table" and type(node.p.meshId) == "string" and node.p.meshId ~= "" then
+            pcall(function() inst.MeshId = node.p.meshId end)
+            pcall(function() triggerServerLoad(node.p.meshId) end)
+        end
+        if type(node.p) == "table" and type(node.p.texId) == "string" and node.p.texId ~= "" then
+            pcall(function() inst.TextureID = node.p.texId end)
+            pcall(function() triggerServerLoad(node.p.texId) end)
+        end
+    else
+        local okNew, created = pcall(Instance.new, node.c)
+        if not okNew or not created then return nil end
+        inst = created
+    end
+
+    inst.Name = tostring(node.n or node.c)
+    local p = type(node.p) == "table" and node.p or {}
+
+    if inst:IsA("BasePart") then
+        if p.size then inst.Size = arrayToVec3(p.size, inst.Size) end
+        if p.cf then inst.CFrame = arrayToCFrame(p.cf) end
+        if p.col then inst.Color = arrayToColor(p.col) end
+        if type(p.mat) == "string" then
+            pcall(function() inst.Material = Enum.Material[p.mat] end)
+        end
+        if type(p.tr) == "number" then inst.Transparency = p.tr end
+        inst.Anchored = (p.anc == nil) and true or (p.anc == true)
+        if type(p.colide) == "boolean" then inst.CanCollide = p.colide end
+        if type(p.shd) == "boolean" then inst.CastShadow = p.shd end
+        if inst:IsA("Part") and type(p.shape) == "string" then
+            pcall(function() inst.Shape = Enum.PartType[p.shape] end)
+        end
+    elseif inst:IsA("Decal") or inst:IsA("Texture") then
+        if type(p.tex) == "string" then inst.Texture = p.tex end
+        if type(p.tr) == "number" then inst.Transparency = p.tr end
+        if type(p.face) == "string" then
+            pcall(function() inst.Face = Enum.NormalId[p.face] end)
+        end
+    elseif inst:IsA("SpecialMesh") then
+        if type(p.meshId) == "string" then inst.MeshId = p.meshId end
+        if type(p.texId) == "string" then inst.TextureId = p.texId end
+        if p.scale then inst.Scale = arrayToVec3(p.scale, Vector3.one) end
+        if type(p.mtype) == "string" then
+            pcall(function() inst.MeshType = Enum.MeshType[p.mtype] end)
+        end
+    elseif inst:IsA("PointLight") or inst:IsA("SpotLight") or inst:IsA("SurfaceLight") then
+        if p.col then inst.Color = arrayToColor(p.col) end
+        if type(p.bright) == "number" then inst.Brightness = p.bright end
+        if type(p.range) == "number" then inst.Range = p.range end
+        if type(p.en) == "boolean" then inst.Enabled = p.en end
+    elseif inst:IsA("Highlight") then
+        if p.fillCol then inst.FillColor = arrayToColor(p.fillCol) end
+        if p.outCol then inst.OutlineColor = arrayToColor(p.outCol) end
+        if type(p.fillTr) == "number" then inst.FillTransparency = p.fillTr end
+        if type(p.outTr) == "number" then inst.OutlineTransparency = p.outTr end
+        if type(p.en) == "boolean" then inst.Enabled = p.en end
+    end
+
+    if type(node.ch) == "table" then
+        for _, childNode in ipairs(node.ch) do
+            buildInstanceFromNode(childNode, inst)
+        end
+    end
+
+    if parent then
+        inst.Parent = parent
+    end
+
+    return inst
+end
+
+local function buildFromJSONPayload(payload, overridePivot)
+    if type(payload) ~= "table" or type(payload.roots) ~= "table" or #payload.roots == 0 then
+        return nil
+    end
+
+    local built = {}
+    for _, rNode in ipairs(payload.roots) do
+        local inst = buildInstanceFromNode(rNode, nil)
+        if inst then
+            if overridePivot then
+                pcall(repPlaceClone, inst, overridePivot)
+            end
+            if recolorOn then
+                pcall(applyColorToObject, inst, selectedColor, nil)
+            end
+            ApplyStudioLiteProperties(inst)
+            LoadAssetsToSLServer(inst)
+            built[#built + 1] = inst
+        end
+    end
+
+    if #built == 0 then return nil end
+    if #built == 1 then
+        built[1].Name = "IKYY_Clone"
+        return built[1]
+    end
+
+    local wrapModel = Instance.new("Model")
+    wrapModel.Name = "IKYY_Clone"
+    for _, b in ipairs(built) do
+        b.Parent = wrapModel
+    end
+    if overridePivot then
+        pcall(repPlaceClone, wrapModel, overridePivot)
+    end
+    return wrapModel
+end
+
+local loadedJsonData = nil
+local loadedJsonName = ""
 
 -- ════════════════════════════════
 --   DESTROY OLD GUI & BUILD GUI
@@ -1224,7 +1421,6 @@ local function addHover(btn, n, h)
     end)
 end
 
--- Letak icon tetap seperti sebelumnya
 local ToolbarBtn = mkBtn(ScreenGui, "IKYY", UDim2.new(0, 52, 0, 30), UDim2.new(0, 710, 0, 38), C.bg0, C.txt0, 10)
 corner(ToolbarBtn, 7)
 glow(ToolbarBtn, C.borderGlow, 0.5)
@@ -1240,7 +1436,6 @@ ActiveDot.ZIndex = 21
 ActiveDot.Parent = ToolbarBtn
 corner(ActiveDot, 10)
 
--- Panel utama persegi empat lebih kecil & rapi di tengah layar (360 x 360)
 local Panel = Instance.new("Frame")
 Panel.Name = "MainPanel"
 Panel.Size = UDim2.new(0, 360, 0, 360)
@@ -1265,15 +1460,19 @@ mainCard.Parent = Panel
 corner(mainCard, 12)
 
 lbl(mainCard, "IKYY IMPORTER", UDim2.new(1, -52, 0, 16), UDim2.new(0, 12, 0, 7), C.txt0, 12, "GothamBold", "Left")
-lbl(mainCard, "RBXL / RBXM + REPLACER (" .. VERSION .. ")", UDim2.new(1, -168, 0, 11), UDim2.new(0, 12, 0, 22), C.txt2, 8, "Gotham", "Left")
+lbl(mainCard, "RBXL / RBXM + REPLACER + JSON (" .. VERSION .. ")", UDim2.new(1, -168, 0, 11), UDim2.new(0, 12, 0, 22), C.txt2, 8, "Gotham", "Left")
 
-local tabImporterBtn = mkBtn(mainCard, "IMPORTER", UDim2.new(0, 62, 0, 18), UDim2.new(0, 178, 0, 12), C.btnWhiteH, C.txt0, 8)
+local tabImporterBtn = mkBtn(mainCard, "IMPORTER", UDim2.new(0, 48, 0, 18), UDim2.new(0, 152, 0, 12), C.btnWhiteH, C.txt0, 7)
 corner(tabImporterBtn, 5)
 stroke(tabImporterBtn, C.border, 1)
 
-local tabReplacerBtn = mkBtn(mainCard, "REPLACER", UDim2.new(0, 62, 0, 18), UDim2.new(0, 244, 0, 12), C.btnWhite, C.txt2, 8)
+local tabReplacerBtn = mkBtn(mainCard, "REPLACER", UDim2.new(0, 50, 0, 18), UDim2.new(0, 203, 0, 12), C.btnWhite, C.txt2, 7)
 corner(tabReplacerBtn, 5)
 stroke(tabReplacerBtn, C.border, 1)
+
+local tabJsonBtn = mkBtn(mainCard, "MAP JSON", UDim2.new(0, 52, 0, 18), UDim2.new(0, 256, 0, 12), C.btnWhite, C.txt2, 7)
+corner(tabJsonBtn, 5)
+stroke(tabJsonBtn, C.border, 1)
 
 local CloseBtn = mkBtn(Panel, "X", UDim2.new(0, 26, 0, 26), UDim2.new(1, -36, 0, 9), C.bg2, C.txt0, 11)
 corner(CloseBtn, 6)
@@ -1290,7 +1489,6 @@ importerPage.BackgroundTransparency = 1
 importerPage.ZIndex = 17
 importerPage.Parent = mainCard
 
--- Kolom pencarian
 local leftSearchRow = Instance.new("Frame")
 leftSearchRow.Size = UDim2.new(1, -24, 0, 26)
 leftSearchRow.Position = UDim2.new(0, 12, 0, 4)
@@ -1316,7 +1514,6 @@ leftSearchInput.ClearTextOnFocus = false
 leftSearchInput.ZIndex = 18
 leftSearchInput.Parent = leftSearchRow
 
--- Daftar file
 local leftFileScroll = Instance.new("ScrollingFrame")
 leftFileScroll.Size = UDim2.new(1, -24, 0, 130)
 leftFileScroll.Position = UDim2.new(0, 12, 0, 35)
@@ -1360,14 +1557,12 @@ leftEmptyLbl.TextYAlignment = Enum.TextYAlignment.Center
 leftEmptyLbl.ZIndex = 18
 leftEmptyLbl.Parent = leftFileScroll
 
--- Tombol SCAN
 local scanBtn = mkBtn(importerPage, "SCAN", UDim2.new(1, -24, 0, 34), UDim2.new(0, 12, 0, 171), C.btnWhite, C.txt0, 11)
 corner(scanBtn, 7)
 stroke(scanBtn, C.border, 1.2)
 shimmerBtn(scanBtn)
 addHover(scanBtn, C.btnWhite, C.btnWhiteH)
 
--- Progress & status box
 local progContainer = Instance.new("Frame")
 progContainer.Size = UDim2.new(1, -24, 0, 92)
 progContainer.Position = UDim2.new(0, 12, 0, 211)
@@ -1415,7 +1610,7 @@ local mbInfo = lbl(infoBar, "MB: 0.00", UDim2.new(0, 86, 1, 0), UDim2.new(0, 76,
 local statusInfo = lbl(infoBar, "LOADED: 0", UDim2.new(0, 92, 1, 0), UDim2.new(1, -92, 0, 0), C.txt1, 8, "Gotham", "Right")
 
 -- ════════════════════════════════
---   PAGE 2: REPLACER, RESTORE, COLOR & MESHPART (Scrollable)
+--   PAGE 2: REPLACER, RESTORE & COLOR (Scrollable)
 -- ════════════════════════════════
 local replacerPage = Instance.new("ScrollingFrame")
 replacerPage.Size = UDim2.new(1, 0, 1, -38)
@@ -1424,7 +1619,7 @@ replacerPage.BackgroundTransparency = 1
 replacerPage.BorderSizePixel = 0
 replacerPage.ScrollBarThickness = 3
 replacerPage.ScrollBarImageColor3 = C.borderHi
-replacerPage.CanvasSize = UDim2.new(0, 0, 0, 540)
+replacerPage.CanvasSize = UDim2.new(0, 0, 0, 415)
 replacerPage.Visible = false
 replacerPage.ZIndex = 17
 replacerPage.Parent = mainCard
@@ -1470,7 +1665,6 @@ end
 local srcInputBox = makeRepInputRow(4, "SOURCE (folder / model / part)", "Nama source...")
 local tgtInputBox = makeRepInputRow(53, "TARGET (folder / model / part)", "Nama target...")
 
--- Toggle Bawa Efek
 local carryOn = true
 local carryRow = Instance.new("Frame")
 carryRow.Size = UDim2.new(1, -24, 0, 32)
@@ -1517,7 +1711,6 @@ carryTrack.MouseButton1Click:Connect(function()
 end)
 renderCarry(false)
 
--- Card Pilihan Warna Lengkap
 local colorCard = Instance.new("Frame")
 colorCard.Size = UDim2.new(1, -24, 0, 102)
 colorCard.Position = UDim2.new(0, 12, 0, 139)
@@ -1658,118 +1851,9 @@ end)
 
 lbl(colorCard, "Pilih kotak warna atau ketik Hex (#FF00AA) untuk warna bebas.", UDim2.new(1, -16, 0, 14), UDim2.new(0, 8, 0, 78), C.txt2, 7, "Gotham", "Left")
 
--- Card Create MeshPart Ringan
-local meshCard = Instance.new("Frame")
-meshCard.Size = UDim2.new(1, -24, 0, 118)
-meshCard.Position = UDim2.new(0, 12, 0, 246)
-meshCard.BackgroundColor3 = C.bg2
-meshCard.BorderSizePixel = 0
-meshCard.ZIndex = 17
-meshCard.Parent = replacerPage
-corner(meshCard, 7)
-stroke(meshCard, C.border, 1.2)
-
-lbl(meshCard, "Create MeshPart (Ringan)", UDim2.new(0, 165, 0, 13), UDim2.new(0, 8, 0, 4), C.txt0, 9, "GothamBold", "Left")
-
-local useMeshTrack = Instance.new("TextButton")
-useMeshTrack.Size = UDim2.new(0, 38, 0, 17)
-useMeshTrack.Position = UDim2.new(1, -46, 0, 3)
-useMeshTrack.BackgroundColor3 = C.bg4
-useMeshTrack.BorderSizePixel = 0
-useMeshTrack.Text = ""
-useMeshTrack.AutoButtonColor = false
-useMeshTrack.ZIndex = 18
-useMeshTrack.Parent = meshCard
-corner(useMeshTrack, 9)
-
-local useMeshKnob = Instance.new("Frame")
-useMeshKnob.Size = UDim2.new(0, 11, 0, 11)
-useMeshKnob.Position = UDim2.new(0, 3, 0.5, -5.5)
-useMeshKnob.BackgroundColor3 = C.bg0
-useMeshKnob.BorderSizePixel = 0
-useMeshKnob.ZIndex = 19
-useMeshKnob.Parent = useMeshTrack
-corner(useMeshKnob, 6)
-
-lbl(meshCard, "Pakai di Replace", UDim2.new(0, 74, 0, 13), UDim2.new(1, -124, 0, 5), C.txt2, 7, "GothamBold", "Right")
-
-local function renderUseMesh(anim)
-    local ti = TweenInfo.new(anim and 0.18 or 0, Enum.EasingStyle.Quad)
-    TweenService:Create(useMeshTrack, ti, { BackgroundColor3 = useMeshSource and C.ok or C.bg4 }):Play()
-    TweenService:Create(useMeshKnob, ti, { Position = useMeshSource and UDim2.new(1, -14, 0.5, -5.5) or UDim2.new(0, 3, 0.5, -5.5) }):Play()
-end
-
-useMeshTrack.MouseButton1Click:Connect(function()
-    useMeshSource = not useMeshSource
-    renderUseMesh(true)
-end)
-renderUseMesh(false)
-
-local meshIdBox = Instance.new("TextBox")
-meshIdBox.Size = UDim2.new(0.58, -10, 0, 20)
-meshIdBox.Position = UDim2.new(0, 8, 0, 22)
-meshIdBox.BackgroundColor3 = C.bg3
-meshIdBox.BorderSizePixel = 0
-meshIdBox.Text = ""
-meshIdBox.PlaceholderText = "MeshId / AssetId (kosong = default)"
-meshIdBox.PlaceholderColor3 = C.txt3
-meshIdBox.TextColor3 = C.txt0
-meshIdBox.Font = Enum.Font.Gotham
-meshIdBox.TextSize = 8
-meshIdBox.ClearTextOnFocus = false
-meshIdBox.ZIndex = 18
-meshIdBox.Parent = meshCard
-corner(meshIdBox, 5)
-stroke(meshIdBox, C.border, 1)
-
-local meshSizeBox = Instance.new("TextBox")
-meshSizeBox.Size = UDim2.new(0.42, -10, 0, 20)
-meshSizeBox.Position = UDim2.new(0.58, 2, 0, 22)
-meshSizeBox.BackgroundColor3 = C.bg3
-meshSizeBox.BorderSizePixel = 0
-meshSizeBox.Text = "3, 3, 3"
-meshSizeBox.PlaceholderText = "Size X,Y,Z"
-meshSizeBox.PlaceholderColor3 = C.txt3
-meshSizeBox.TextColor3 = C.txt0
-meshSizeBox.Font = Enum.Font.Gotham
-meshSizeBox.TextSize = 8
-meshSizeBox.ClearTextOnFocus = false
-meshSizeBox.ZIndex = 18
-meshSizeBox.Parent = meshCard
-corner(meshSizeBox, 5)
-stroke(meshSizeBox, C.border, 1)
-
-for idx, mPreset in ipairs(MESH_SHAPES) do
-    local b = mkBtn(meshCard, mPreset.label, UDim2.new(0.25, -7, 0, 18), UDim2.new((idx - 1) * 0.25, 8 + (idx - 1) * 1.5, 0, 46), C.bg3, C.txt0, 8)
-    corner(b, 4)
-    stroke(b, C.border, 1)
-    addHover(b, C.bg3, C.bg4)
-    b.MouseButton1Click:Connect(function()
-        meshIdBox.Text = mPreset.meshId
-    end)
-end
-
-local shadowBtn = mkBtn(meshCard, "No Shadow: ON", UDim2.new(0.52, -10, 0, 20), UDim2.new(0, 8, 0, 68), C.bg3, C.ok, 8)
-corner(shadowBtn, 5)
-stroke(shadowBtn, C.border, 1)
-shadowBtn.MouseButton1Click:Connect(function()
-    lightNoShadow = not lightNoShadow
-    shadowBtn.Text = lightNoShadow and "No Shadow: ON" or "No Shadow: OFF"
-    shadowBtn.TextColor3 = lightNoShadow and C.ok or C.txt2
-end)
-
-local spawnMeshBtn = mkBtn(meshCard, "SPAWN MESH", UDim2.new(0.48, -10, 0, 20), UDim2.new(0.52, 2, 0, 68), C.btnWhite, C.txt0, 8)
-corner(spawnMeshBtn, 5)
-stroke(spawnMeshBtn, C.border, 1)
-shimmerBtn(spawnMeshBtn)
-addHover(spawnMeshBtn, C.btnWhite, C.btnWhiteH)
-
-lbl(meshCard, "Spawn ~5.5 stud di depan Kamera Studio Lite.", UDim2.new(1, -16, 0, 14), UDim2.new(0, 8, 0, 94), C.txt2, 7, "Gotham", "Left")
-
--- Statistik Replacer
 local repStatRow = Instance.new("Frame")
 repStatRow.Size = UDim2.new(1, -24, 0, 32)
-repStatRow.Position = UDim2.new(0, 12, 0, 369)
+repStatRow.Position = UDim2.new(0, 12, 0, 246)
 repStatRow.BackgroundTransparency = 1
 repStatRow.ZIndex = 17
 repStatRow.Parent = replacerPage
@@ -1800,10 +1884,9 @@ local function setRepStats(s, t, d)
     repVDone.Text = tostring(d)
 end
 
--- Progress Bar Replacer
 local repProgBg = Instance.new("Frame")
 repProgBg.Size = UDim2.new(1, -24, 0, 9)
-repProgBg.Position = UDim2.new(0, 12, 0, 406)
+repProgBg.Position = UDim2.new(0, 12, 0, 283)
 repProgBg.BackgroundColor3 = C.bg3
 repProgBg.BorderSizePixel = 0
 repProgBg.ZIndex = 17
@@ -1829,27 +1912,25 @@ local function setRepProgress(pct)
     ):Play()
 end
 
--- Tombol REPLACE ALL, COLOR ONLY & RESTORE ORIGINAL
-local replaceAllBtn = mkBtn(replacerPage, "REPLACE ALL", UDim2.new(0.36, -12, 0, 30), UDim2.new(0, 12, 0, 420), C.btnWhite, C.txt0, 9)
+local replaceAllBtn = mkBtn(replacerPage, "REPLACE ALL", UDim2.new(0.36, -12, 0, 30), UDim2.new(0, 12, 0, 297), C.btnWhite, C.txt0, 9)
 corner(replaceAllBtn, 7)
 stroke(replaceAllBtn, C.border, 1.2)
 shimmerBtn(replaceAllBtn)
 addHover(replaceAllBtn, C.btnWhite, C.btnWhiteH)
 
-local colorOnlyBtn = mkBtn(replacerPage, "COLOR ONLY", UDim2.new(0.31, -8, 0, 30), UDim2.new(0.36, 4, 0, 420), C.btnWhite, C.txt0, 9)
+local colorOnlyBtn = mkBtn(replacerPage, "COLOR ONLY", UDim2.new(0.31, -8, 0, 30), UDim2.new(0.36, 4, 0, 297), C.btnWhite, C.txt0, 9)
 corner(colorOnlyBtn, 7)
 stroke(colorOnlyBtn, C.border, 1.2)
 addHover(colorOnlyBtn, C.btnWhite, C.btnWhiteH)
 
-local restoreOrigBtn = mkBtn(replacerPage, "RESTORE", UDim2.new(0.33, -12, 0, 30), UDim2.new(0.67, 0, 0, 420), C.bg2, C.txt0, 9)
+local restoreOrigBtn = mkBtn(replacerPage, "RESTORE", UDim2.new(0.33, -12, 0, 30), UDim2.new(0.67, 0, 0, 297), C.bg2, C.txt0, 9)
 corner(restoreOrigBtn, 7)
 stroke(restoreOrigBtn, C.border, 1.2)
 addHover(restoreOrigBtn, C.bg2, C.bg4)
 
--- Status Box Replacer
 local repStatusBox = Instance.new("Frame")
 repStatusBox.Size = UDim2.new(1, -24, 0, 50)
-repStatusBox.Position = UDim2.new(0, 12, 0, 456)
+repStatusBox.Position = UDim2.new(0, 12, 0, 333)
 repStatusBox.BackgroundColor3 = C.bg2
 repStatusBox.BorderSizePixel = 0
 repStatusBox.ZIndex = 17
@@ -1858,7 +1939,7 @@ corner(repStatusBox, 7)
 stroke(repStatusBox, C.border, 1.2)
 
 lbl(repStatusBox, "REPLACER STATUS", UDim2.new(1, -14, 0, 11), UDim2.new(0, 8, 0, 4), C.txt2, 8, "GothamBold", "Left")
-local repStatusLbl = lbl(repStatusBox, "Siap mengganti objek, warna, atau MeshPart.", UDim2.new(1, -14, 0, 28), UDim2.new(0, 8, 0, 17), C.txt1, 9, "Gotham", "Left")
+local repStatusLbl = lbl(repStatusBox, "Siap mengganti objek atau warna.", UDim2.new(1, -14, 0, 28), UDim2.new(0, 8, 0, 17), C.txt1, 9, "Gotham", "Left")
 repStatusLbl.TextWrapped = true
 
 local function setRepStatus(txt, col)
@@ -1866,57 +1947,358 @@ local function setRepStatus(txt, col)
     repStatusLbl.TextColor3 = col or C.txt1
 end
 
--- Tab Switching Logic
+-- ════════════════════════════════
+--   PAGE 3: MAP JSON (COPY -> .JSON & IMPORT + REPLACER)
+-- ════════════════════════════════
+local jsonPage = Instance.new("ScrollingFrame")
+jsonPage.Size = UDim2.new(1, 0, 1, -38)
+jsonPage.Position = UDim2.new(0, 0, 0, 38)
+jsonPage.BackgroundTransparency = 1
+jsonPage.BorderSizePixel = 0
+jsonPage.ScrollBarThickness = 3
+jsonPage.ScrollBarImageColor3 = C.borderHi
+jsonPage.CanvasSize = UDim2.new(0, 0, 0, 375)
+jsonPage.Visible = false
+jsonPage.ZIndex = 17
+jsonPage.Parent = mainCard
+
+local copyBox = Instance.new("Frame")
+copyBox.Size = UDim2.new(1, -24, 0, 74)
+copyBox.Position = UDim2.new(0, 12, 0, 4)
+copyBox.BackgroundColor3 = C.bg2
+copyBox.BorderSizePixel = 0
+copyBox.ZIndex = 17
+copyBox.Parent = jsonPage
+corner(copyBox, 7)
+stroke(copyBox, C.border, 1.2)
+
+lbl(copyBox, "COPY MAP -> SAVE .JSON", UDim2.new(1, -16, 0, 12), UDim2.new(0, 8, 0, 3), C.txt0, 8, "GothamBold", "Left")
+
+local copyFilterBox = Instance.new("TextBox")
+copyFilterBox.Size = UDim2.new(0.54, -10, 0, 20)
+copyFilterBox.Position = UDim2.new(0, 8, 0, 18)
+copyFilterBox.BackgroundColor3 = C.bg3
+copyFilterBox.BorderSizePixel = 0
+copyFilterBox.PlaceholderText = "Filter (kosong = semua)"
+copyFilterBox.PlaceholderColor3 = C.txt3
+copyFilterBox.Text = ""
+copyFilterBox.TextColor3 = C.txt0
+copyFilterBox.Font = Enum.Font.Gotham
+copyFilterBox.TextSize = 8
+copyFilterBox.ClearTextOnFocus = false
+copyFilterBox.ZIndex = 18
+copyFilterBox.Parent = copyBox
+corner(copyFilterBox, 5)
+stroke(copyFilterBox, C.border, 1)
+
+local copyFileNameBox = Instance.new("TextBox")
+copyFileNameBox.Size = UDim2.new(0.46, -10, 0, 20)
+copyFileNameBox.Position = UDim2.new(0.54, 2, 0, 18)
+copyFileNameBox.BackgroundColor3 = C.bg3
+copyFileNameBox.BorderSizePixel = 0
+copyFileNameBox.PlaceholderText = "Nama file .json"
+copyFileNameBox.PlaceholderColor3 = C.txt3
+copyFileNameBox.Text = ""
+copyFileNameBox.TextColor3 = C.txt0
+copyFileNameBox.Font = Enum.Font.Gotham
+copyFileNameBox.TextSize = 8
+copyFileNameBox.ClearTextOnFocus = false
+copyFileNameBox.ZIndex = 18
+copyFileNameBox.Parent = copyBox
+corner(copyFileNameBox, 5)
+stroke(copyFileNameBox, C.border, 1)
+
+local saveJsonBtn = mkBtn(copyBox, "COPY & SAVE .JSON", UDim2.new(1, -16, 0, 24), UDim2.new(0, 8, 0, 43), C.btnWhite, C.txt0, 9)
+corner(saveJsonBtn, 6)
+stroke(saveJsonBtn, C.border, 1.2)
+shimmerBtn(saveJsonBtn)
+addHover(saveJsonBtn, C.btnWhite, C.btnWhiteH)
+
+local jsonListScroll = Instance.new("ScrollingFrame")
+jsonListScroll.Size = UDim2.new(1, -24, 0, 84)
+jsonListScroll.Position = UDim2.new(0, 12, 0, 83)
+jsonListScroll.BackgroundColor3 = C.bg2
+jsonListScroll.BorderSizePixel = 0
+jsonListScroll.ScrollBarThickness = 3
+jsonListScroll.ScrollBarImageColor3 = C.borderHi
+jsonListScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+jsonListScroll.ZIndex = 17
+jsonListScroll.Parent = jsonPage
+corner(jsonListScroll, 7)
+stroke(jsonListScroll, C.border, 1.2)
+
+local jsonListLayout = Instance.new("UIListLayout")
+jsonListLayout.Padding = UDim.new(0, 4)
+jsonListLayout.SortOrder = Enum.SortOrder.LayoutOrder
+jsonListLayout.Parent = jsonListScroll
+
+local jsonListPad = Instance.new("UIPadding")
+jsonListPad.PaddingLeft = UDim.new(0, 5)
+jsonListPad.PaddingRight = UDim.new(0, 5)
+jsonListPad.PaddingTop = UDim.new(0, 5)
+jsonListPad.PaddingBottom = UDim.new(0, 5)
+jsonListPad.Parent = jsonListScroll
+
+jsonListLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+    jsonListScroll.CanvasSize = UDim2.new(0, 0, 0, jsonListLayout.AbsoluteContentSize.Y + 10)
+end)
+
+local jsonEmptyLbl = lbl(jsonListScroll, "Tekan SCAN JSON untuk memuat file .json", UDim2.new(1, -10, 1, 0), UDim2.new(0, 5, 0, 0), C.txt2, 8, "Gotham", "Center")
+jsonEmptyLbl.TextWrapped = true
+
+local scanJsonBtn = mkBtn(jsonPage, "SCAN JSON", UDim2.new(0.45, -14, 0, 24), UDim2.new(0, 12, 0, 172), C.btnWhite, C.txt0, 8)
+corner(scanJsonBtn, 6)
+stroke(scanJsonBtn, C.border, 1)
+addHover(scanJsonBtn, C.btnWhite, C.btnWhiteH)
+
+local jsonTargetBox = Instance.new("TextBox")
+jsonTargetBox.Size = UDim2.new(0.55, -14, 0, 24)
+jsonTargetBox.Position = UDim2.new(0.45, 2, 0, 172)
+jsonTargetBox.BackgroundColor3 = C.bg3
+jsonTargetBox.BorderSizePixel = 0
+jsonTargetBox.PlaceholderText = "Target replace (kosong = Copy)"
+jsonTargetBox.PlaceholderColor3 = C.txt3
+jsonTargetBox.Text = ""
+jsonTargetBox.TextColor3 = C.txt0
+jsonTargetBox.Font = Enum.Font.Gotham
+jsonTargetBox.TextSize = 8
+jsonTargetBox.ClearTextOnFocus = false
+jsonTargetBox.ZIndex = 18
+jsonTargetBox.Parent = jsonPage
+corner(jsonTargetBox, 6)
+stroke(jsonTargetBox, C.border, 1)
+
+local importJsonBtn = mkBtn(jsonPage, "IMPORT (COPY + REPLACE)", UDim2.new(0.67, -14, 0, 28), UDim2.new(0, 12, 0, 201), C.btnWhite, C.txt0, 8)
+corner(importJsonBtn, 6)
+stroke(importJsonBtn, C.border, 1.2)
+shimmerBtn(importJsonBtn)
+addHover(importJsonBtn, C.btnWhite, C.btnWhiteH)
+
+local restoreJsonBtn = mkBtn(jsonPage, "RESTORE", UDim2.new(0.33, -12, 0, 28), UDim2.new(0.67, 0, 0, 201), C.bg2, C.txt0, 8)
+corner(restoreJsonBtn, 6)
+stroke(restoreJsonBtn, C.border, 1.2)
+addHover(restoreJsonBtn, C.bg2, C.bg4)
+
+local jsonStatusBox = Instance.new("Frame")
+jsonStatusBox.Size = UDim2.new(1, -24, 0, 56)
+jsonStatusBox.Position = UDim2.new(0, 12, 0, 234)
+jsonStatusBox.BackgroundColor3 = C.bg2
+jsonStatusBox.BorderSizePixel = 0
+jsonStatusBox.ZIndex = 17
+jsonStatusBox.Parent = jsonPage
+corner(jsonStatusBox, 7)
+stroke(jsonStatusBox, C.border, 1.2)
+
+lbl(jsonStatusBox, "MAP JSON STATUS", UDim2.new(1, -14, 0, 11), UDim2.new(0, 8, 0, 4), C.txt2, 8, "GothamBold", "Left")
+local jsonStatusLbl = lbl(jsonStatusBox, "File JSON: Belum dipilih.", UDim2.new(1, -14, 0, 34), UDim2.new(0, 8, 0, 16), C.txt1, 8, "Gotham", "Left")
+jsonStatusLbl.TextWrapped = true
+
+local function setJsonStatus(txt, col)
+    jsonStatusLbl.Text = tostring(txt)
+    jsonStatusLbl.TextColor3 = col or C.txt1
+end
+
+local function refreshJsonList()
+    for _, c in ipairs(jsonListScroll:GetChildren()) do
+        if c:IsA("Frame") then c:Destroy() end
+    end
+    jsonEmptyLbl.Visible = true
+    jsonEmptyLbl.Text = "Memindai file .json..."
+
+    local files = scanAll("JSON")
+    if #files == 0 then
+        jsonEmptyLbl.Visible = true
+        jsonEmptyLbl.Text = "Belum ada file .json ditemukan."
+        return
+    end
+
+    jsonEmptyLbl.Visible = false
+    for _, f in ipairs(files) do
+        local row = Instance.new("Frame")
+        row.Size = UDim2.new(1, 0, 0, 28)
+        row.BackgroundColor3 = C.bg3
+        row.BorderSizePixel = 0
+        row.ZIndex = 18
+        row.Parent = jsonListScroll
+        corner(row, 5)
+        stroke(row, C.border, 1)
+
+        lbl(row, f.name .. string.format(" (%.1f KB)", (f.sizeBytes or 0) / 1024), UDim2.new(1, -64, 1, 0), UDim2.new(0, 6, 0, 0), C.txt0, 8, "GothamBold", "Left")
+
+        local pickBtn = mkBtn(row, "LOAD", UDim2.new(0, 50, 0, 20), UDim2.new(1, -55, 0.5, -10), C.bg0, C.txt0, 7)
+        corner(pickBtn, 4)
+        stroke(pickBtn, C.border, 1)
+        addHover(pickBtn, C.bg0, C.bg4)
+
+        pickBtn.MouseButton1Click:Connect(function()
+            local raw = safeReadFile(f.path)
+            if not raw or raw == "" then
+                setJsonStatus("Gagal membaca " .. f.name, C.err)
+                return
+            end
+            local okDec, decoded = pcall(function()
+                return HttpService:JSONDecode(raw)
+            end)
+            if not okDec or type(decoded) ~= "table" or type(decoded.roots) ~= "table" then
+                setJsonStatus("Format JSON tidak valid: " .. f.name, C.err)
+                return
+            end
+            loadedJsonData = decoded
+            loadedJsonName = f.name
+            setJsonStatus("Loaded: " .. f.name .. " (" .. tostring(decoded.count or #decoded.roots) .. " node)", C.ok)
+        end)
+    end
+end
+
+saveJsonBtn.MouseButton1Click:Connect(function()
+    if repBusy then return end
+    repBusy = true
+    saveJsonBtn.Text = "SAVING..."
+    local ok, msg, _, payload = exportMapToJSON(copyFilterBox.Text, copyFileNameBox.Text)
+    if ok then
+        loadedJsonData = payload
+        loadedJsonName = (copyFileNameBox.Text ~= "" and copyFileNameBox.Text or "MapCopy") .. ".json"
+        setJsonStatus(msg, C.ok)
+        refreshJsonList()
+    else
+        setJsonStatus(msg, C.err)
+    end
+    saveJsonBtn.Text = "COPY & SAVE .JSON"
+    repBusy = false
+end)
+
+scanJsonBtn.MouseButton1Click:Connect(function()
+    refreshJsonList()
+    setJsonStatus("Scan file .json selesai.", C.txt1)
+end)
+
+importJsonBtn.MouseButton1Click:Connect(function()
+    if repBusy then return end
+    if not loadedJsonData then
+        setJsonStatus("Pilih/LOAD file .json atau Copy Map dulu!", C.err)
+        return
+    end
+
+    repBusy = true
+    importJsonBtn.Text = "IMPORTING..."
+    local tgtName = jsonTargetBox.Text:match("^%s*(.-)%s*$")
+
+    task.spawn(function()
+        local okRun, errRun = pcall(function()
+            if tgtName == "" then
+                local built = buildFromJSONPayload(loadedJsonData, nil)
+                if not built then
+                    setJsonStatus("Gagal membangun objek dari JSON.", C.err)
+                    return
+                end
+                built.Parent = workspace
+                repBackup[#repBackup + 1] = {
+                    Clone = built,
+                }
+                setJsonStatus("Copy Import sukses dari " .. loadedJsonName .. " (bisa di-RESTORE).", C.ok)
+            else
+                local tgtC, tgtNamed = repResolve(tgtName)
+                local units = repGetTargetUnits(tgtC, tgtNamed)
+                if #units == 0 then
+                    setJsonStatus("Target '" .. tgtName .. "' tidak ditemukan!", C.err)
+                    return
+                end
+
+                local doneCount, hiddenCount = 0, 0
+                for _, o in ipairs(units) do
+                    if o.Parent then
+                        local parent = o.Parent
+                        local pivot = repGetPivot(o)
+                        local built = buildFromJSONPayload(loadedJsonData, pivot)
+                        if built then
+                            built.Parent = parent
+                            if carryOn then
+                                pcall(repTransferEffects, o, built)
+                            end
+                            local detached = pcall(function() o.Parent = nil end) and o.Parent == nil
+                            local hidden
+                            if not detached then
+                                hidden = repHideObj(o)
+                                hiddenCount += 1
+                            end
+                            repBackup[#repBackup + 1] = {
+                                Obj = o,
+                                Parent = parent,
+                                Clone = built,
+                                Hidden = hidden,
+                            }
+                            doneCount += 1
+                        end
+                    end
+                end
+                setJsonStatus(string.format("Replacer+Copy: %d target diganti (%d hidden).", doneCount, hiddenCount), C.ok)
+            end
+        end)
+
+        if not okRun then
+            setJsonStatus("Error import JSON: " .. tostring(errRun):sub(1, 80), C.err)
+        end
+        importJsonBtn.Text = "IMPORT (COPY + REPLACE)"
+        repBusy = false
+    end)
+end)
+
+restoreJsonBtn.MouseButton1Click:Connect(function()
+    if repBusy then return end
+    if #repBackup == 0 then
+        setJsonStatus("Tidak ada perubahan untuk di-restore.", C.err)
+        return
+    end
+    repBusy = true
+    for i = #repBackup, 1, -1 do
+        local d = repBackup[i]
+        pcall(function() if d.Clone then d.Clone:Destroy() end end)
+        if d.ColorRec then
+            for _, r in ipairs(d.ColorRec) do
+                pcall(function() r[1][r[2]] = r[3] end)
+            end
+        elseif d.Hidden then
+            for _, r in ipairs(d.Hidden) do
+                pcall(function() r[1][r[2]] = r[3] end)
+            end
+        else
+            pcall(function() if d.Obj and d.Parent then d.Obj.Parent = d.Parent end end)
+        end
+    end
+    local n = #repBackup
+    repBackup = {}
+    setJsonStatus("Restore selesai: " .. n .. " item dikembalikan.", C.ok)
+    repBusy = false
+end)
+
+-- Tab Switching Logic (3 Tabs)
 local function setTab(mode)
-    local isRep = (mode == "REPLACER")
-    importerPage.Visible = not isRep
+    local isRep  = (mode == "REPLACER")
+    local isJson = (mode == "MAP_JSON")
+    local isImp  = (not isRep) and (not isJson)
+
+    importerPage.Visible = isImp
     replacerPage.Visible = isRep
+    jsonPage.Visible     = isJson
 
-    tabImporterBtn.BackgroundColor3 = (not isRep) and C.btnWhiteH or C.btnWhite
-    tabImporterBtn.TextColor3 = (not isRep) and C.txt0 or C.txt2
+    tabImporterBtn.BackgroundColor3 = isImp  and C.btnWhiteH or C.btnWhite
+    tabImporterBtn.TextColor3     = isImp  and C.txt0      or C.txt2
 
-    tabReplacerBtn.BackgroundColor3 = isRep and C.btnWhiteH or C.btnWhite
-    tabReplacerBtn.TextColor3 = isRep and C.txt0 or C.txt2
+    tabReplacerBtn.BackgroundColor3 = isRep  and C.btnWhiteH or C.btnWhite
+    tabReplacerBtn.TextColor3     = isRep  and C.txt0      or C.txt2
+
+    tabJsonBtn.BackgroundColor3     = isJson and C.btnWhiteH or C.btnWhite
+    tabJsonBtn.TextColor3         = isJson and C.txt0      or C.txt2
+
+    if isJson then
+        refreshJsonList()
+    end
 end
 
 tabImporterBtn.MouseButton1Click:Connect(function() setTab("IMPORTER") end)
 tabReplacerBtn.MouseButton1Click:Connect(function() setTab("REPLACER") end)
+tabJsonBtn.MouseButton1Click:Connect(function() setTab("MAP_JSON") end)
 setTab("IMPORTER")
-
--- Spawn MeshPart Tunggal Ringan di Depan Kamera / Karakter
-spawnMeshBtn.MouseButton1Click:Connect(function()
-    if repBusy then return end
-    repBusy = true
-    spawnMeshBtn.Text = "SPAWNING..."
-
-    local okRun, errRun = pcall(function()
-        local sz = parseVec3(meshSizeBox.Text, Vector3.new(3, 3, 3))
-        local col = recolorOn and selectedColor or Color3.fromRGB(220, 224, 232)
-        local spawnPivot = getNearPlayerPivot(sz)
-
-        local mp = createLightweightMeshPart({
-            meshId = meshIdBox.Text,
-            size = sz,
-            color = col,
-            noShadow = lightNoShadow,
-            pivot = spawnPivot,
-            parent = workspace,
-        })
-
-        repBackup[#repBackup + 1] = {
-            Clone = mp,
-        }
-        setRepStats(1, 0, 1)
-        setRepProgress(1)
-        setRepStatus("MeshPart muncul di depan pandangan (bisa di-restore).", C.ok)
-    end)
-
-    if not okRun then
-        setRepStatus("Error spawn mesh: " .. tostring(errRun):sub(1, 80), C.err)
-    end
-    spawnMeshBtn.Text = "SPAWN MESH"
-    repBusy = false
-end)
 
 -- Replacer, Color Only & Restore Button Events
 replaceAllBtn.MouseButton1Click:Connect(function()
@@ -1924,11 +2306,11 @@ replaceAllBtn.MouseButton1Click:Connect(function()
     local srcName = srcInputBox.Text:match("^%s*(.-)%s*$")
     local tgtName = tgtInputBox.Text:match("^%s*(.-)%s*$")
 
-    if tgtName == "" or (not useMeshSource and srcName == "") then
-        setRepStatus("Isi TARGET (dan SOURCE atau aktifkan Pakai di Replace)!", C.err)
+    if srcName == "" or tgtName == "" then
+        setRepStatus("Isi nama SOURCE dan TARGET dulu!", C.err)
         return
     end
-    if not useMeshSource and srcName:lower() == tgtName:lower() then
+    if srcName:lower() == tgtName:lower() then
         setRepStatus("Nama source dan target tidak boleh sama!", C.err)
         return
     end
@@ -1937,32 +2319,30 @@ replaceAllBtn.MouseButton1Click:Connect(function()
     replaceAllBtn.Text = "REPLACING..."
     setRepProgress(0)
     setRepStats(0, 0, 0)
-    setRepStatus("Mencari target...", C.warn)
+    setRepStatus("Mencari source & target...", C.warn)
 
     task.spawn(function()
         local okRun, errRun = pcall(function()
             task.wait()
+            local srcC, srcNamed = repResolve(srcName)
             local tgtC, tgtNamed = repResolve(tgtName)
+            if not srcC and #srcNamed == 0 then
+                setRepStatus("Source tidak ditemukan!", C.err)
+                return
+            end
             if not tgtC and #tgtNamed == 0 then
                 setRepStatus("Target tidak ditemukan!", C.err)
                 return
             end
 
-            local items = {}
-            local itemSet = {}
-            if not useMeshSource then
-                local srcC, srcNamed = repResolve(srcName)
-                if not srcC and #srcNamed == 0 then
-                    setRepStatus("Source tidak ditemukan!", C.err)
-                    return
-                end
-                items = repGetSourceItems(srcC, srcNamed)
-                if #items == 0 then
-                    setRepStatus("Source kosong!", C.err)
-                    return
-                end
-                for _, v in ipairs(items) do itemSet[v] = true end
+            local items = repGetSourceItems(srcC, srcNamed)
+            if #items == 0 then
+                setRepStatus("Source kosong!", C.err)
+                return
             end
+
+            local itemSet = {}
+            for _, v in ipairs(items) do itemSet[v] = true end
 
             local units = {}
             for _, o in ipairs(repGetTargetUnits(tgtC, tgtNamed)) do
@@ -1979,50 +2359,28 @@ replaceAllBtn.MouseButton1Click:Connect(function()
                 return
             end
 
-            local srcCount = useMeshSource and 1 or #items
-            setRepStats(srcCount, #units, 0)
+            setRepStats(#items, #units, 0)
             setRepStatus("Memproses " .. #units .. " target...", C.warn)
             task.wait()
 
             local n, fail, hiddenCount = 0, 0, 0
             local srcItem = items[1]
-            local meshSize = parseVec3(meshSizeBox.Text, Vector3.new(3, 3, 3))
 
             for _, o in ipairs(units) do
                 if o.Parent then
                     local parent = o.Parent
                     local pivot = repGetPivot(o)
-                    local clone
-
-                    if useMeshSource then
-                        clone = createLightweightMeshPart({
-                            meshId = meshIdBox.Text,
-                            size = meshSize,
-                            color = recolorOn and selectedColor or Color3.fromRGB(220, 224, 232),
-                            noShadow = lightNoShadow,
-                            pivot = pivot,
-                            parent = nil,
-                        })
-                        clone.Name = "IKYY_Clone"
-                    else
-                        clone = repSafeClone(srcItem)
-                        if clone then
-                            clone.Name = "IKYY_Clone"
-                            pcall(repPlaceClone, clone, pivot)
-                            if recolorOn then
-                                pcall(applyColorToObject, clone, selectedColor, nil)
-                            end
-                            if lightNoShadow then
-                                for _, d in ipairs(clone:GetDescendants()) do
-                                    if d:IsA("BasePart") then pcall(function() d.CastShadow = false end) end
-                                end
-                                if clone:IsA("BasePart") then pcall(function() clone.CastShadow = false end) end
-                            end
-                            ApplyStudioLiteProperties(clone)
-                        end
-                    end
+                    local clone = repSafeClone(srcItem)
 
                     if clone then
+                        clone.Name = "IKYY_Clone"
+                        pcall(repPlaceClone, clone, pivot)
+
+                        if recolorOn then
+                            pcall(applyColorToObject, clone, selectedColor, nil)
+                        end
+
+                        ApplyStudioLiteProperties(clone)
                         local okp = pcall(function() clone.Parent = parent end)
 
                         if okp and clone.Parent == parent then
@@ -2054,16 +2412,15 @@ replaceAllBtn.MouseButton1Click:Connect(function()
 
                     if (n + fail) % 20 == 0 then
                         setRepProgress((n + fail) / #units)
-                        setRepStats(srcCount, #units, n)
+                        setRepStats(#items, #units, n)
                         task.wait()
                     end
                 end
             end
 
             setRepProgress(1)
-            setRepStats(srcCount, #units, n)
+            setRepStats(#items, #units, n)
             local msg = "Berhasil: " .. n .. " diganti"
-            if useMeshSource then msg = msg .. " (MeshPart)" end
             if recolorOn then msg = msg .. " + warna" end
             if hiddenCount > 0 then msg = msg .. " (" .. hiddenCount .. " disembunyikan)" end
             if fail > 0 then msg = msg .. " | Gagal: " .. fail end
@@ -2486,5 +2843,5 @@ task.spawn(function()
 end)
 
 togglePanel(false)
-print("[IKYY Studio] RBXM/RBXL Importer + Replacer + Color + Lightweight MeshPart " .. VERSION .. " loaded!")
+print("[IKYY Studio] RBXM/RBXL Importer + Replacer + Color + Map JSON " .. VERSION .. " loaded!")
 -- ====by ikyy
