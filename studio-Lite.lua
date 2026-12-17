@@ -27,7 +27,7 @@ end
 
 local CoreDest = (pcall(function() return CoreGui.Name end) and CoreGui)
 	or LocalPlayer:WaitForChild("PlayerGui")
-local VERSION = "v22.4-nostack"
+local VERSION = "v22.5-no-namecallhook"
 
 _G.MA_IMPORTER_SOURCES = _G.MA_IMPORTER_SOURCES or {}
 _G.IKYY_LOADED_ASSETS  = _G.IKYY_LOADED_ASSETS or {}
@@ -1569,7 +1569,6 @@ local function applySavedTargetProps(inst, tMeta)
 	end)
 end
 
--- Cross-game parent resolution: aman jika nama folder/model di game lain tidak ada
 local function resolveSavedParent(payload)
 	local tMeta = type(payload) == "table" and payload.targetMeta or nil
 	if type(tMeta) == "table" and type(tMeta.parentName) == "string" and tMeta.parentName ~= "" and tMeta.parentName ~= "Workspace" and tMeta.parentName ~= "Game" then
@@ -1880,7 +1879,6 @@ local function buildFromJSONPayload(payload, overridePivot, applySavedTargetMeta
 	if recolorOn then
 		pcall(applyColorToObject, wrapModel, selectedColor, nil)
 	end
-	-- Anti-stack: hanya inject/load pada child/objek yang belum diproses
 	injectAllScripts(wrapModel, sourceMap)
 	ApplyStudioLiteProperties(wrapModel, not overridePivot)
 	LoadAssetsToSLServer(wrapModel)
@@ -3411,14 +3409,15 @@ Panel.InputEnded:Connect(function(i)
 end)
 
 task.spawn(function()
-	if type(hookmetamethod) == "function" and type(getnamecallmethod) == "function" and type(checkcaller) == "function" then
-		local oldNamecall
-		oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
-			local method = getnamecallmethod()
-			local args = { ... }
-			if not checkcaller() and method == "InvokeServer" and typeof(self) == "Instance" then
-				if self.Name == "GetScriptSourceServerFunction" then
-					local target = tostring(args[1] or "")
+	local function bindRemoteSourceOverride(inst)
+		if typeof(inst) ~= "Instance" or not inst:IsA("RemoteFunction") then return end
+		if inst:GetAttribute("IKYY_Bound") then return end
+		inst:SetAttribute("IKYY_Bound", true)
+
+		if inst.Name == "GetScriptSourceServerFunction" then
+			pcall(function()
+				inst.OnClientInvoke = function(targetArg)
+					local target = tostring(targetArg or "")
 					for obj, src in pairs(_G.MA_IMPORTER_SOURCES) do
 						if typeof(obj) == "Instance" and (obj.ClassName .. obj.Name) == target then
 							if type(src) == "string" and src ~= "" then return src end
@@ -3438,20 +3437,30 @@ task.spawn(function()
 							end
 						end
 					end
-				elseif self.Name == "SaveScriptSourceServerFunction" then
-					local target = tostring(args[1] or "")
-					local newSource = tostring(args[2] or "")
+					return nil
+				end
+			end)
+		elseif inst.Name == "SaveScriptSourceServerFunction" then
+			pcall(function()
+				inst.OnClientInvoke = function(targetArg, newSourceArg)
+					local target = tostring(targetArg or "")
+					local newSource = tostring(newSourceArg or "")
 					for obj, _ in pairs(_G.MA_IMPORTER_SOURCES) do
 						if typeof(obj) == "Instance" and (obj.ClassName .. obj.Name) == target then
 							_G.MA_IMPORTER_SOURCES[obj] = newSource
 							break
 						end
 					end
+					return true
 				end
-			end
-			return oldNamecall(self, ...)
-		end)
+			end)
+		end
 	end
+
+	for _, d in ipairs(ReplicatedStorage:GetDescendants()) do
+		bindRemoteSourceOverride(d)
+	end
+	ReplicatedStorage.DescendantAdded:Connect(bindRemoteSourceOverride)
 
 	if type(hookfunction) == "function" then
 		local targetRequire = (type(getrenv) == "function" and getrenv().require) or require
