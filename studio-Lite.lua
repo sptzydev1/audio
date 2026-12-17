@@ -1,4 +1,4 @@
--- ==== SCRIPT IMPOORT by ikyy PAKE INI (+ REPLACER, RESTORE & COLOR)
+-- ==== SCRIPT IMPOORT by ikyy PAKE INI (+ REPLACER, RESTORE, COLOR & LIGHTWEIGHT MESHPART)
 
 if not game:IsLoaded() then
     game.Loaded:Wait()
@@ -754,7 +754,7 @@ local function scanAll()
 end
 
 -- ════════════════════════════════
---   REPLACER, RESTORE & COLOR LOGIC
+--   REPLACER, RESTORE, COLOR & MESHPART LOGIC
 -- ════════════════════════════════
 local REP_ADORN = {
     SelectionBox = true, SelectionSphere = true, Highlight = true, Handles = true, ArcHandles = true,
@@ -787,6 +787,13 @@ local COLOR_PRESETS = {
     { name = "Cokelat",  hex = "#92400E", col = Color3.fromRGB(146, 64,  14)  },
 }
 
+local MESH_SHAPES = {
+    { label = "Block",  meshId = "", shape = Enum.PartType.Block },
+    { label = "Ball",   meshId = "", shape = Enum.PartType.Ball },
+    { label = "Cyl",    meshId = "", shape = Enum.PartType.Cylinder },
+    { label = "Wedge",  meshId = "", shape = Enum.PartType.Wedge },
+}
+
 local function parseHexColor(str)
     str = tostring(str or ""):gsub("%s+", ""):gsub("^#", "")
     if #str == 3 then
@@ -799,6 +806,89 @@ local function parseHexColor(str)
     local g = tonumber(str:sub(3, 4), 16)
     local b = tonumber(str:sub(5, 6), 16)
     return Color3.fromRGB(r, g, b)
+end
+
+local function parseVec3(str, fallback)
+    local nums = {}
+    for num in tostring(str or ""):gmatch("%-?%d+%.?%d*") do
+        nums[#nums + 1] = tonumber(num)
+    end
+    if #nums == 1 then
+        return Vector3.new(nums[1], nums[1], nums[1])
+    elseif #nums >= 3 then
+        return Vector3.new(nums[1], nums[2], nums[3])
+    end
+    return fallback
+end
+
+local function normalizeMeshId(raw)
+    raw = tostring(raw or ""):match("^%s*(.-)%s*$")
+    if raw == "" then return "" end
+    if raw:match("^rbxassetid://%d+$") or raw:match("^rbxasset://") then
+        return raw
+    end
+    local digits = raw:match("%d+")
+    if digits then
+        return "rbxassetid://" .. digits
+    end
+    return raw
+end
+
+local meshTemplateCache = {}
+local function getLightweightMeshTemplate(meshIdText, sizeVec, colorVal, noShadow)
+    local normId = normalizeMeshId(meshIdText)
+    local key = table.concat({
+        normId,
+        string.format("%.2f,%.2f,%.2f", sizeVec.X, sizeVec.Y, sizeVec.Z),
+        string.format("%.2f,%.2f,%.2f", colorVal.R, colorVal.G, colorVal.B),
+        tostring(noShadow),
+    }, "|")
+
+    if meshTemplateCache[key] and meshTemplateCache[key].Parent == nil then
+        return meshTemplateCache[key]
+    end
+
+    local mp = Instance.new("MeshPart")
+    mp.Name = "IKYY_MeshPart"
+    mp.Anchored = true
+    mp.CanCollide = true
+    mp.CanQuery = false
+    mp.CanTouch = false
+    mp.CastShadow = not noShadow
+    mp.Material = Enum.Material.SmoothPlastic
+    mp.Size = sizeVec
+    mp.Color = colorVal
+
+    if normId ~= "" then
+        pcall(function() mp.MeshId = normId end)
+        pcall(function() triggerServerLoad(normId) end)
+    end
+
+    meshTemplateCache[key] = mp
+    return mp
+end
+
+local function createLightweightMeshPart(opts)
+    local tmpl = getLightweightMeshTemplate(opts.meshId, opts.size, opts.color, opts.noShadow)
+    pcall(function() tmpl.Archivable = true end)
+    local ok, clone = pcall(function() return tmpl:Clone() end)
+    local part = (ok and clone) or Instance.new("MeshPart")
+    part.Name = "IKYY_MeshPart"
+    part.Anchored = true
+    part.CastShadow = not opts.noShadow
+    part.Material = Enum.Material.SmoothPlastic
+    part.Size = opts.size
+    if opts.color then
+        part.Color = opts.color
+    end
+    if opts.pivot then
+        part.CFrame = opts.pivot
+    end
+    if opts.parent then
+        part.Parent = opts.parent
+    end
+    ApplyStudioLiteProperties(part)
+    return part
 end
 
 local function applyColorToObject(obj, color, record)
@@ -971,6 +1061,8 @@ local repBackup = {}
 local repBusy = false
 local selectedColor = Color3.fromRGB(255, 255, 255)
 local recolorOn = false
+local useMeshSource = false
+local lightNoShadow = true
 
 -- ════════════════════════════════
 --   DESTROY OLD GUI & BUILD GUI
@@ -1295,7 +1387,7 @@ local mbInfo = lbl(infoBar, "MB: 0.00", UDim2.new(0, 86, 1, 0), UDim2.new(0, 76,
 local statusInfo = lbl(infoBar, "LOADED: 0", UDim2.new(0, 92, 1, 0), UDim2.new(1, -92, 0, 0), C.txt1, 8, "Gotham", "Right")
 
 -- ════════════════════════════════
---   PAGE 2: REPLACER, RESTORE & COLOR (Scrollable)
+--   PAGE 2: REPLACER, RESTORE, COLOR & MESHPART (Scrollable)
 -- ════════════════════════════════
 local replacerPage = Instance.new("ScrollingFrame")
 replacerPage.Size = UDim2.new(1, 0, 1, -38)
@@ -1304,7 +1396,7 @@ replacerPage.BackgroundTransparency = 1
 replacerPage.BorderSizePixel = 0
 replacerPage.ScrollBarThickness = 3
 replacerPage.ScrollBarImageColor3 = C.borderHi
-replacerPage.CanvasSize = UDim2.new(0, 0, 0, 396)
+replacerPage.CanvasSize = UDim2.new(0, 0, 0, 540)
 replacerPage.Visible = false
 replacerPage.ZIndex = 17
 replacerPage.Parent = mainCard
@@ -1469,7 +1561,6 @@ recolorTrack.MouseButton1Click:Connect(function()
 end)
 renderRecolor(false)
 
--- Grid Preset Warna (8 x 2 = 16 warna)
 local swatchGrid = Instance.new("Frame")
 swatchGrid.Size = UDim2.new(1, -16, 0, 44)
 swatchGrid.Position = UDim2.new(0, 8, 0, 26)
@@ -1539,10 +1630,119 @@ end)
 
 lbl(colorCard, "Pilih kotak warna atau ketik Hex (#FF00AA) untuk warna bebas.", UDim2.new(1, -16, 0, 14), UDim2.new(0, 8, 0, 78), C.txt2, 7, "Gotham", "Left")
 
+-- Card Create MeshPart Ringan
+local meshCard = Instance.new("Frame")
+meshCard.Size = UDim2.new(1, -24, 0, 118)
+meshCard.Position = UDim2.new(0, 12, 0, 246)
+meshCard.BackgroundColor3 = C.bg2
+meshCard.BorderSizePixel = 0
+meshCard.ZIndex = 17
+meshCard.Parent = replacerPage
+corner(meshCard, 7)
+stroke(meshCard, C.border, 1.2)
+
+lbl(meshCard, "Create MeshPart (Ringan)", UDim2.new(0, 165, 0, 13), UDim2.new(0, 8, 0, 4), C.txt0, 9, "GothamBold", "Left")
+
+local useMeshTrack = Instance.new("TextButton")
+useMeshTrack.Size = UDim2.new(0, 38, 0, 17)
+useMeshTrack.Position = UDim2.new(1, -46, 0, 3)
+useMeshTrack.BackgroundColor3 = C.bg4
+useMeshTrack.BorderSizePixel = 0
+useMeshTrack.Text = ""
+useMeshTrack.AutoButtonColor = false
+useMeshTrack.ZIndex = 18
+useMeshTrack.Parent = meshCard
+corner(useMeshTrack, 9)
+
+local useMeshKnob = Instance.new("Frame")
+useMeshKnob.Size = UDim2.new(0, 11, 0, 11)
+useMeshKnob.Position = UDim2.new(0, 3, 0.5, -5.5)
+useMeshKnob.BackgroundColor3 = C.bg0
+useMeshKnob.BorderSizePixel = 0
+useMeshKnob.ZIndex = 19
+useMeshKnob.Parent = useMeshTrack
+corner(useMeshKnob, 6)
+
+lbl(meshCard, "Pakai di Replace", UDim2.new(0, 74, 0, 13), UDim2.new(1, -124, 0, 5), C.txt2, 7, "GothamBold", "Right")
+
+local function renderUseMesh(anim)
+    local ti = TweenInfo.new(anim and 0.18 or 0, Enum.EasingStyle.Quad)
+    TweenService:Create(useMeshTrack, ti, { BackgroundColor3 = useMeshSource and C.ok or C.bg4 }):Play()
+    TweenService:Create(useMeshKnob, ti, { Position = useMeshSource and UDim2.new(1, -14, 0.5, -5.5) or UDim2.new(0, 3, 0.5, -5.5) }):Play()
+end
+
+useMeshTrack.MouseButton1Click:Connect(function()
+    useMeshSource = not useMeshSource
+    renderUseMesh(true)
+end)
+renderUseMesh(false)
+
+local meshIdBox = Instance.new("TextBox")
+meshIdBox.Size = UDim2.new(0.58, -10, 0, 20)
+meshIdBox.Position = UDim2.new(0, 8, 0, 22)
+meshIdBox.BackgroundColor3 = C.bg3
+meshIdBox.BorderSizePixel = 0
+meshIdBox.Text = ""
+meshIdBox.PlaceholderText = "MeshId / AssetId (kosong = default)"
+meshIdBox.PlaceholderColor3 = C.txt3
+meshIdBox.TextColor3 = C.txt0
+meshIdBox.Font = Enum.Font.Gotham
+meshIdBox.TextSize = 8
+meshIdBox.ClearTextOnFocus = false
+meshIdBox.ZIndex = 18
+meshIdBox.Parent = meshCard
+corner(meshIdBox, 5)
+stroke(meshIdBox, C.border, 1)
+
+local meshSizeBox = Instance.new("TextBox")
+meshSizeBox.Size = UDim2.new(0.42, -10, 0, 20)
+meshSizeBox.Position = UDim2.new(0.58, 2, 0, 22)
+meshSizeBox.BackgroundColor3 = C.bg3
+meshSizeBox.BorderSizePixel = 0
+meshSizeBox.Text = "4, 4, 4"
+meshSizeBox.PlaceholderText = "Size X,Y,Z"
+meshSizeBox.PlaceholderColor3 = C.txt3
+meshSizeBox.TextColor3 = C.txt0
+meshIdBox.ZIndex = 18
+meshSizeBox.Font = Enum.Font.Gotham
+meshSizeBox.TextSize = 8
+meshSizeBox.ClearTextOnFocus = false
+meshSizeBox.ZIndex = 18
+meshSizeBox.Parent = meshCard
+corner(meshSizeBox, 5)
+stroke(meshSizeBox, C.border, 1)
+
+for idx, mPreset in ipairs(MESH_SHAPES) do
+    local b = mkBtn(meshCard, mPreset.label, UDim2.new(0.25, -7, 0, 18), UDim2.new((idx - 1) * 0.25, 8 + (idx - 1) * 1.5, 0, 46), C.bg3, C.txt0, 8)
+    corner(b, 4)
+    stroke(b, C.border, 1)
+    addHover(b, C.bg3, C.bg4)
+    b.MouseButton1Click:Connect(function()
+        meshIdBox.Text = mPreset.meshId
+    end)
+end
+
+local shadowBtn = mkBtn(meshCard, "No Shadow: ON", UDim2.new(0.52, -10, 0, 20), UDim2.new(0, 8, 0, 68), C.bg3, C.ok, 8)
+corner(shadowBtn, 5)
+stroke(shadowBtn, C.border, 1)
+shadowBtn.MouseButton1Click:Connect(function()
+    lightNoShadow = not lightNoShadow
+    shadowBtn.Text = lightNoShadow and "No Shadow: ON" or "No Shadow: OFF"
+    shadowBtn.TextColor3 = lightNoShadow and C.ok or C.txt2
+end)
+
+local spawnMeshBtn = mkBtn(meshCard, "SPAWN MESH", UDim2.new(0.48, -10, 0, 20), UDim2.new(0.52, 2, 0, 68), C.btnWhite, C.txt0, 8)
+corner(spawnMeshBtn, 5)
+stroke(spawnMeshBtn, C.border, 1)
+shimmerBtn(spawnMeshBtn)
+addHover(spawnMeshBtn, C.btnWhite, C.btnWhiteH)
+
+lbl(meshCard, "Mode ringan: Anchored + SmoothPlastic + cache template.", UDim2.new(1, -16, 0, 14), UDim2.new(0, 8, 0, 94), C.txt2, 7, "Gotham", "Left")
+
 -- Statistik Replacer
 local repStatRow = Instance.new("Frame")
 repStatRow.Size = UDim2.new(1, -24, 0, 32)
-repStatRow.Position = UDim2.new(0, 12, 0, 246)
+repStatRow.Position = UDim2.new(0, 12, 0, 369)
 repStatRow.BackgroundTransparency = 1
 repStatRow.ZIndex = 17
 repStatRow.Parent = replacerPage
@@ -1576,7 +1776,7 @@ end
 -- Progress Bar Replacer
 local repProgBg = Instance.new("Frame")
 repProgBg.Size = UDim2.new(1, -24, 0, 9)
-repProgBg.Position = UDim2.new(0, 12, 0, 283)
+repProgBg.Position = UDim2.new(0, 12, 0, 406)
 repProgBg.BackgroundColor3 = C.bg3
 repProgBg.BorderSizePixel = 0
 repProgBg.ZIndex = 17
@@ -1603,18 +1803,18 @@ local function setRepProgress(pct)
 end
 
 -- Tombol REPLACE ALL, COLOR ONLY & RESTORE ORIGINAL
-local replaceAllBtn = mkBtn(replacerPage, "REPLACE ALL", UDim2.new(0.36, -12, 0, 30), UDim2.new(0, 12, 0, 297), C.btnWhite, C.txt0, 9)
+local replaceAllBtn = mkBtn(replacerPage, "REPLACE ALL", UDim2.new(0.36, -12, 0, 30), UDim2.new(0, 12, 0, 420), C.btnWhite, C.txt0, 9)
 corner(replaceAllBtn, 7)
 stroke(replaceAllBtn, C.border, 1.2)
 shimmerBtn(replaceAllBtn)
 addHover(replaceAllBtn, C.btnWhite, C.btnWhiteH)
 
-local colorOnlyBtn = mkBtn(replacerPage, "COLOR ONLY", UDim2.new(0.31, -8, 0, 30), UDim2.new(0.36, 4, 0, 297), C.btnWhite, C.txt0, 9)
+local colorOnlyBtn = mkBtn(replacerPage, "COLOR ONLY", UDim2.new(0.31, -8, 0, 30), UDim2.new(0.36, 4, 0, 420), C.btnWhite, C.txt0, 9)
 corner(colorOnlyBtn, 7)
 stroke(colorOnlyBtn, C.border, 1.2)
 addHover(colorOnlyBtn, C.btnWhite, C.btnWhiteH)
 
-local restoreOrigBtn = mkBtn(replacerPage, "RESTORE", UDim2.new(0.33, -12, 0, 30), UDim2.new(0.67, 0, 0, 297), C.bg2, C.txt0, 9)
+local restoreOrigBtn = mkBtn(replacerPage, "RESTORE", UDim2.new(0.33, -12, 0, 30), UDim2.new(0.67, 0, 0, 420), C.bg2, C.txt0, 9)
 corner(restoreOrigBtn, 7)
 stroke(restoreOrigBtn, C.border, 1.2)
 addHover(restoreOrigBtn, C.bg2, C.bg4)
@@ -1622,7 +1822,7 @@ addHover(restoreOrigBtn, C.bg2, C.bg4)
 -- Status Box Replacer
 local repStatusBox = Instance.new("Frame")
 repStatusBox.Size = UDim2.new(1, -24, 0, 50)
-repStatusBox.Position = UDim2.new(0, 12, 0, 333)
+repStatusBox.Position = UDim2.new(0, 12, 0, 456)
 repStatusBox.BackgroundColor3 = C.bg2
 repStatusBox.BorderSizePixel = 0
 repStatusBox.ZIndex = 17
@@ -1631,7 +1831,7 @@ corner(repStatusBox, 7)
 stroke(repStatusBox, C.border, 1.2)
 
 lbl(repStatusBox, "REPLACER STATUS", UDim2.new(1, -14, 0, 11), UDim2.new(0, 8, 0, 4), C.txt2, 8, "GothamBold", "Left")
-local repStatusLbl = lbl(repStatusBox, "Siap mengganti objek atau warna.", UDim2.new(1, -14, 0, 28), UDim2.new(0, 8, 0, 17), C.txt1, 9, "Gotham", "Left")
+local repStatusLbl = lbl(repStatusBox, "Siap mengganti objek, warna, atau MeshPart.", UDim2.new(1, -14, 0, 28), UDim2.new(0, 8, 0, 17), C.txt1, 9, "Gotham", "Left")
 repStatusLbl.TextWrapped = true
 
 local function setRepStatus(txt, col)
@@ -1656,17 +1856,57 @@ tabImporterBtn.MouseButton1Click:Connect(function() setTab("IMPORTER") end)
 tabReplacerBtn.MouseButton1Click:Connect(function() setTab("REPLACER") end)
 setTab("IMPORTER")
 
+-- Spawn MeshPart Tunggal Ringan di Depan Karakter / Pivot Target
+spawnMeshBtn.MouseButton1Click:Connect(function()
+    if repBusy then return end
+    repBusy = true
+    spawnMeshBtn.Text = "SPAWNING..."
+
+    local okRun, errRun = pcall(function()
+        local sz = parseVec3(meshSizeBox.Text, Vector3.new(4, 4, 4))
+        local col = recolorOn and selectedColor or Color3.fromRGB(220, 224, 232)
+        local spawnPivot = CFrame.new(0, 5, 0)
+        local char = LocalPlayer.Character
+        local root = char and (char:FindFirstChild("HumanoidRootPart") or char:FindFirstChildWhichIsA("BasePart"))
+        if root then
+            spawnPivot = root.CFrame * CFrame.new(0, 0, -8)
+        end
+
+        local mp = createLightweightMeshPart({
+            meshId = meshIdBox.Text,
+            size = sz,
+            color = col,
+            noShadow = lightNoShadow,
+            pivot = spawnPivot,
+            parent = workspace,
+        })
+
+        repBackup[#repBackup + 1] = {
+            Clone = mp,
+        }
+        setRepStats(1, 0, 1)
+        setRepProgress(1)
+        setRepStatus("MeshPart ringan dibuat (bisa di-restore).", C.ok)
+    end)
+
+    if not okRun then
+        setRepStatus("Error spawn mesh: " .. tostring(errRun):sub(1, 80), C.err)
+    end
+    spawnMeshBtn.Text = "SPAWN MESH"
+    repBusy = false
+end)
+
 -- Replacer, Color Only & Restore Button Events
 replaceAllBtn.MouseButton1Click:Connect(function()
     if repBusy then return end
     local srcName = srcInputBox.Text:match("^%s*(.-)%s*$")
     local tgtName = tgtInputBox.Text:match("^%s*(.-)%s*$")
 
-    if srcName == "" or tgtName == "" then
-        setRepStatus("Isi nama source dan target dulu!", C.err)
+    if tgtName == "" or (not useMeshSource and srcName == "") then
+        setRepStatus("Isi TARGET (dan SOURCE atau aktifkan Pakai di Replace)!", C.err)
         return
     end
-    if srcName:lower() == tgtName:lower() then
+    if not useMeshSource and srcName:lower() == tgtName:lower() then
         setRepStatus("Nama source dan target tidak boleh sama!", C.err)
         return
     end
@@ -1675,31 +1915,32 @@ replaceAllBtn.MouseButton1Click:Connect(function()
     replaceAllBtn.Text = "REPLACING..."
     setRepProgress(0)
     setRepStats(0, 0, 0)
-    setRepStatus("Mencari source dan target...", C.warn)
+    setRepStatus("Mencari target...", C.warn)
 
     task.spawn(function()
         local okRun, errRun = pcall(function()
             task.wait()
-            local srcC, srcNamed = repResolve(srcName)
             local tgtC, tgtNamed = repResolve(tgtName)
-
-            if not srcC and #srcNamed == 0 then
-                setRepStatus("Source tidak ditemukan!", C.err)
-                return
-            end
             if not tgtC and #tgtNamed == 0 then
                 setRepStatus("Target tidak ditemukan!", C.err)
                 return
             end
 
-            local items = repGetSourceItems(srcC, srcNamed)
-            if #items == 0 then
-                setRepStatus("Source kosong!", C.err)
-                return
-            end
-
+            local items = {}
             local itemSet = {}
-            for _, v in ipairs(items) do itemSet[v] = true end
+            if not useMeshSource then
+                local srcC, srcNamed = repResolve(srcName)
+                if not srcC and #srcNamed == 0 then
+                    setRepStatus("Source tidak ditemukan!", C.err)
+                    return
+                end
+                items = repGetSourceItems(srcC, srcNamed)
+                if #items == 0 then
+                    setRepStatus("Source kosong!", C.err)
+                    return
+                end
+                for _, v in ipairs(items) do itemSet[v] = true end
+            end
 
             local units = {}
             for _, o in ipairs(repGetTargetUnits(tgtC, tgtNamed)) do
@@ -1716,25 +1957,50 @@ replaceAllBtn.MouseButton1Click:Connect(function()
                 return
             end
 
-            setRepStats(#items, #units, 0)
+            local srcCount = useMeshSource and 1 or #items
+            setRepStats(srcCount, #units, 0)
             setRepStatus("Memproses " .. #units .. " target...", C.warn)
             task.wait()
 
             local n, fail, hiddenCount = 0, 0, 0
             local srcItem = items[1]
+            local meshSize = parseVec3(meshSizeBox.Text, Vector3.new(4, 4, 4))
 
             for _, o in ipairs(units) do
                 if o.Parent then
                     local parent = o.Parent
                     local pivot = repGetPivot(o)
-                    local clone = repSafeClone(srcItem)
+                    local clone
+
+                    if useMeshSource then
+                        clone = createLightweightMeshPart({
+                            meshId = meshIdBox.Text,
+                            size = meshSize,
+                            color = recolorOn and selectedColor or Color3.fromRGB(220, 224, 232),
+                            noShadow = lightNoShadow,
+                            pivot = pivot,
+                            parent = nil,
+                        })
+                        clone.Name = "IKYY_Clone"
+                    else
+                        clone = repSafeClone(srcItem)
+                        if clone then
+                            clone.Name = "IKYY_Clone"
+                            pcall(repPlaceClone, clone, pivot)
+                            if recolorOn then
+                                pcall(applyColorToObject, clone, selectedColor, nil)
+                            end
+                            if lightNoShadow then
+                                for _, d in ipairs(clone:GetDescendants()) do
+                                    if d:IsA("BasePart") then pcall(function() d.CastShadow = false end) end
+                                end
+                                if clone:IsA("BasePart") then pcall(function() clone.CastShadow = false end) end
+                            end
+                            ApplyStudioLiteProperties(clone)
+                        end
+                    end
 
                     if clone then
-                        clone.Name = "IKYY_Clone"
-                        pcall(repPlaceClone, clone, pivot)
-                        if recolorOn then
-                            pcall(applyColorToObject, clone, selectedColor, nil)
-                        end
                         local okp = pcall(function() clone.Parent = parent end)
 
                         if okp and clone.Parent == parent then
@@ -1766,15 +2032,16 @@ replaceAllBtn.MouseButton1Click:Connect(function()
 
                     if (n + fail) % 20 == 0 then
                         setRepProgress((n + fail) / #units)
-                        setRepStats(#items, #units, n)
+                        setRepStats(srcCount, #units, n)
                         task.wait()
                     end
                 end
             end
 
             setRepProgress(1)
-            setRepStats(#items, #units, n)
+            setRepStats(srcCount, #units, n)
             local msg = "Berhasil: " .. n .. " diganti"
+            if useMeshSource then msg = msg .. " (MeshPart)" end
             if recolorOn then msg = msg .. " + warna" end
             if hiddenCount > 0 then msg = msg .. " (" .. hiddenCount .. " disembunyikan)" end
             if fail > 0 then msg = msg .. " | Gagal: " .. fail end
@@ -2091,7 +2358,7 @@ Panel.InputBegan:Connect(function(i)
 end)
 
 Panel.InputChanged:Connect(function(i)
-    if drag and (i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseMovement) then
+    if drag and (i.UserInputType == Enum.UserInputType.Touch or i.UserInputType.MouseMovement) then
         local d = i.Position - dragStart
         Panel.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
     end
@@ -2197,5 +2464,5 @@ task.spawn(function()
 end)
 
 togglePanel(false)
-print("[IKYY Studio] RBXM/RBXL Importer + Replacer + Color " .. VERSION .. " loaded!")
+print("[IKYY Studio] RBXM/RBXL Importer + Replacer + Color + Lightweight MeshPart " .. VERSION .. " loaded!")
 -- ====by ikyy
