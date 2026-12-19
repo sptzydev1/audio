@@ -25,9 +25,10 @@ end
 
 local CoreDest = (pcall(function() return CoreGui.Name end) and CoreGui)
     or LocalPlayer:WaitForChild("PlayerGui")
-local VERSION = "v20.0+RBXL-FIX"
+local VERSION = "v20.0+RBXL-FIX-COPY"
 
 _G.MA_IMPORTER_SOURCES = _G.MA_IMPORTER_SOURCES or {}
+_G.IKYY_CONSOLE_LOGS = _G.IKYY_CONSOLE_LOGS or {}
 
 local C = {
     bg0        = Color3.fromRGB(255, 255, 255),
@@ -50,6 +51,33 @@ local C = {
 }
 
 local totalLoaded = 0
+
+local function appendConsoleLog(msg)
+    local line = string.format("[%s] %s", os.date("%H:%M:%S"), tostring(msg or ""))
+    table.insert(_G.IKYY_CONSOLE_LOGS, line)
+    if #_G.IKYY_CONSOLE_LOGS > 200 then
+        table.remove(_G.IKYY_CONSOLE_LOGS, 1)
+    end
+    _G.IKYY_LAST_CONSOLE = line
+end
+
+local function copyToClipboard(text)
+    local payload = tostring(text or "")
+    local fns = {
+        setclipboard,
+        toclipboard,
+        set_clipboard,
+        (type(Clipboard) == "table" and Clipboard.set) or nil,
+        (type(getgenv) == "function" and type(getgenv().setclipboard) == "function" and getgenv().setclipboard) or nil,
+    }
+    for _, fn in ipairs(fns) do
+        if type(fn) == "function" then
+            local ok = pcall(fn, payload)
+            if ok then return true end
+        end
+    end
+    return false
+end
 
 -- ════════════════════════════════
 --   RBXLIMPORTER MODULE (SAFE GUARDED)
@@ -217,60 +245,6 @@ function S.binOpen(fb, flen)
         if name == "END" then break end
     end
     return bin
-end
-
-function S.binLoad(bin)
-    local model = {
-        kind = "binary", bin = bin,
-        classes = {}, classList = {},
-        parent = {}, kids = {}, roots = {},
-        nodeClass = {}, meta = {}, count = 0,
-    }
-    local prnt
-    for _, ch in ipairs(bin.chunks) do
-        if ch.name == "INST" and ch.comp == 0 and ch.unc > 0 then
-            local b, p = bin.fb, ch.off
-            local cid = readu32(b, p); p += 4
-            local nlen = readu32(b, p); p += 4
-            local cname = readstring(b, p, nlen); p += nlen
-            local fmt = readu8(b, p); p += 1
-            local count = readu32(b, p); p += 4
-            local refs = readRefsSafe(b, p, count)
-            local cls = { id = cid, name = cname, isService = (fmt == 1), count = #refs, refs = refs }
-            model.classes[cid] = cls
-            model.classList[#model.classList + 1] = cls
-            model.count += #refs
-            for i = 1, #refs do
-                local r = refs[i]
-                if type(r) == "number" then model.nodeClass[r + 1] = cls end
-            end
-            S.pace()
-        elseif ch.name == "PRNT" then
-            prnt = ch
-        end
-    end
-    if prnt and prnt.comp == 0 and prnt.unc > 5 then
-        local b, p = bin.fb, prnt.off + 1
-        local count = readu32(b, p); p += 4
-        local childRefs = readRefsSafe(b, p, count)
-        local parentRefs = readRefsSafe(b, p + 4 * count, count)
-        local n = math.min(#childRefs, #parentRefs)
-        for i = 1, n do
-            local c = childRefs[i] + 1
-            local pr = parentRefs[i]
-            if pr < 0 then
-                model.parent[c] = 0
-                model.roots[#model.roots + 1] = c
-            else
-                pr += 1
-                model.parent[c] = pr
-                local k = model.kids[pr]
-                if not k then k = {}; model.kids[pr] = k end
-                k[#k + 1] = c
-            end
-        end
-    end
-    return model
 end
 
 function S.runAnalyze(data, opts)
@@ -577,7 +551,7 @@ local function scanAll()
 end
 
 -- ════════════════════════════════
---   GUI (UNCHANGED LAYOUT)
+--   GUI
 -- ════════════════════════════════
 for _, name in ipairs({ "MA_Importer", "LANGZImporterUI", "VNY_Importer", "IKYY_Importer" }) do
     local old = CoreDest:FindFirstChild(name)
@@ -648,7 +622,11 @@ local progContainer = Instance.new("Frame")
 progContainer.Size = UDim2.new(1, -24, 0, 88); progContainer.Position = UDim2.new(0, 12, 0, 260); progContainer.BackgroundColor3 = C.bg2; progContainer.BorderSizePixel = 0; progContainer.ZIndex = 17; progContainer.Parent = mainCard
 corner(progContainer, 7); stroke(progContainer, C.border, 1.2)
 
-local progText = lbl(progContainer, "READY — " .. (serverFuncs and "Studio Lite" or "Standalone"), UDim2.new(1, -14, 0, 14), UDim2.new(0, 7, 0, 6), C.txt0, 9, "GothamBold", "Left")
+local progText = lbl(progContainer, "READY — " .. (serverFuncs and "Studio Lite" or "Standalone"), UDim2.new(1, -64, 0, 14), UDim2.new(0, 7, 0, 6), C.txt0, 9, "GothamBold", "Left")
+
+local copyConsoleBtn = mkBtn(progContainer, "COPY", UDim2.new(0, 44, 0, 16), UDim2.new(1, -51, 0, 5), C.bg0, C.txt0, 8)
+corner(copyConsoleBtn, 4); stroke(copyConsoleBtn, C.border, 1)
+
 local progBarBg = Instance.new("Frame"); progBarBg.Size = UDim2.new(1, -14, 0, 13); progBarBg.Position = UDim2.new(0, 7, 0, 23); progBarBg.BackgroundColor3 = C.bg3; progBarBg.BorderSizePixel = 0; progBarBg.ZIndex = 17; progBarBg.Parent = progContainer; corner(progBarBg, 5)
 local progBarFill = Instance.new("Frame"); progBarFill.Size = UDim2.new(0, 0, 1, 0); progBarFill.BackgroundColor3 = C.bg0; progBarFill.BorderSizePixel = 0; progBarFill.ZIndex = 18; progBarFill.Parent = progBarBg; corner(progBarFill, 4)
 
@@ -659,6 +637,25 @@ local infoBar = Instance.new("Frame"); infoBar.Size = UDim2.new(1, -14, 0, 14); 
 local filesInfo = lbl(infoBar, "FILES 0", UDim2.new(0, 72, 1, 0), UDim2.new(0, 0, 0, 0), C.txt1, 8, "Gotham", "Left")
 local mbInfo = lbl(infoBar, "MB: 0.00", UDim2.new(0, 86, 1, 0), UDim2.new(0, 76, 0, 0), C.txt1, 8, "Gotham", "Left")
 local statusInfo = lbl(infoBar, "LOADED: 0", UDim2.new(0, 92, 1, 0), UDim2.new(1, -92, 0, 0), C.txt1, 8, "Gotham", "Right")
+
+copyConsoleBtn.MouseButton1Click:Connect(function()
+    local textToCopy = (#_G.IKYY_CONSOLE_LOGS > 0)
+        and table.concat(_G.IKYY_CONSOLE_LOGS, "\n")
+        or table.concat({
+            progText.Text,
+            selectedInfo.Text,
+            string.format("%s | %s | %s", filesInfo.Text, mbInfo.Text, statusInfo.Text),
+        }, "\n")
+    local ok = copyToClipboard(textToCopy)
+    copyConsoleBtn.Text = ok and "COPIED" or "NO CLIP"
+    copyConsoleBtn.TextColor3 = ok and C.ok or C.warn
+    task.delay(1.2, function()
+        if copyConsoleBtn and copyConsoleBtn.Parent then
+            copyConsoleBtn.Text = "COPY"
+            copyConsoleBtn.TextColor3 = C.txt0
+        end
+    end)
+end)
 
 local allFileCards = {}
 local function buildFileCard(fileInfo)
@@ -676,6 +673,7 @@ local function buildFileCard(fileInfo)
         if selBtn.Text == "LOADING..." then return end
         selBtn.Text = "LOADING..."
         selectedInfo.Text = "File: " .. fileInfo.name
+        appendConsoleLog("Loading: " .. fileInfo.name)
         task.spawn(function()
             local ok, msg = loadFile(fileInfo)
             if ok then
@@ -686,6 +684,7 @@ local function buildFileCard(fileInfo)
                 selBtn.Text = "FAIL"; selBtn.TextColor3 = C.warn
                 progText.Text = tostring(msg); progText.TextColor3 = C.warn
             end
+            appendConsoleLog((ok and "OK: " or "ERR: ") .. tostring(msg))
             task.wait(1.5)
             selBtn.Text = "SELECT"; selBtn.TextColor3 = C.txt0
         end)
@@ -708,7 +707,10 @@ local function setProgress(pct, text, filesCount, totalBytes)
     pct = math.clamp(pct or 0, 0, 1)
     TweenService:Create(progBarFill, TweenInfo.new(0.25), { Size = UDim2.new(pct, 0, 1, 0) }):Play()
     progPercent.Text = math.floor(pct * 100) .. "%"
-    if text then progText.Text = text end
+    if text then
+        progText.Text = text
+        appendConsoleLog(text)
+    end
     if filesCount ~= nil then filesInfo.Text = "FILES " .. tostring(filesCount) end
     if totalBytes ~= nil then mbInfo.Text = string.format("MB: %.2f", totalBytes / (1024 * 1024)) end
 end
@@ -718,6 +720,7 @@ scanBtn.MouseButton1Click:Connect(function()
     scanBtn.Text = "SCANNING..."; scanBtn.Active = false
     for _, c in ipairs(leftFileScroll:GetChildren()) do if c:IsA("Frame") then c:Destroy() end end
     allFileCards = {}; totalLoaded = 0; statusInfo.Text = "LOADED: 0"
+    appendConsoleLog("SCAN started")
     task.spawn(function()
         local found = scanAll()
         local totalBytes = 0
@@ -752,5 +755,6 @@ Panel.InputEnded:Connect(function(i)
     if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 then drag = false end
 end)
 
+appendConsoleLog("IKYY Importer " .. VERSION .. " loaded")
 togglePanel(false)
 print("[IKYY Studio] RBXM/RBXL Importer " .. VERSION .. " loaded!")
