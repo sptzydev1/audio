@@ -1,4 +1,4 @@
--- ==== SCRIPT IMPOORT + CREATE MESHPART by ikyy PAKE INI
+-- ==== SCRIPT IMPOORT by ikyy PAKE INI
 
 if not game:IsLoaded() then
     game.Loaded:Wait()
@@ -25,7 +25,7 @@ end
 
 local CoreDest = (pcall(function() return CoreGui.Name end) and CoreGui)
     or LocalPlayer:WaitForChild("PlayerGui")
-local VERSION = "v21.0"
+local VERSION = "v20.0"
 
 _G.MA_IMPORTER_SOURCES = _G.MA_IMPORTER_SOURCES or {}
 
@@ -569,156 +569,12 @@ local function LoadAssetsToSLServer(obj)
     scan(obj)
 end
 
--- ════════════════════════════════
---   CREATE MESHPART & CURVED DJ BOOTH
--- ════════════════════════════════
-local function getSpawnCFrame()
-    local char = LocalPlayer.Character
-    local hrp = char and char:FindFirstChild("HumanoidRootPart")
-    if hrp then
-        return CFrame.new(hrp.Position + hrp.CFrame.LookVector * 14)
-    end
-    return CFrame.new(0, 5, 0)
-end
-
--- Membuat meja DJ melengkung seperti pada gambar (Curved Booth + Neon Trim + Slate Base)
-local function createCurvedDJMesh()
-    local model = Instance.new("Model")
-    model.Name = "DJ_CurvedMesh"
-
-    local origin = getSpawnCFrame()
-    local segments = 16
-    local radius = 10
-    local depth = 4.2
-    local height = 3.6
-    local startAngle = math.rad(-85)
-    local endAngle = math.rad(85)
-    local step = (endAngle - startAngle) / segments
-
-    for i = 0, segments - 1 do
-        local a1 = startAngle + (i * step)
-        local a2 = a1 + step
-        local midAngle = (a1 + a2) * 0.5
-        local arcLen = (2 * radius * math.sin(step * 0.5)) + 0.35
-        local outerRadius = radius + (depth * 0.5)
-
-        local pos = Vector3.new(math.sin(midAngle) * radius, height * 0.5, -math.cos(midAngle) * radius)
-        local rot = CFrame.Angles(0, -midAngle, 0)
-        local segCF = origin * CFrame.new(pos) * rot
-
-        -- Bagian dalam / alas bertekstur abu-abu (seperti bagian dalam pada gambar)
-        local innerBase = Instance.new("Part")
-        innerBase.Name = "BoothInner_" .. (i + 1)
-        innerBase.Size = Vector3.new(arcLen * 0.92, height * 0.95, depth * 0.65)
-        innerBase.CFrame = segCF * CFrame.new(0, -0.05, depth * 0.16)
-        innerBase.Material = Enum.Material.Slate
-        innerBase.Color = Color3.fromRGB(95, 110, 120)
-        innerBase.Anchored = true
-        innerBase.TopSurface = Enum.SurfaceType.Smooth
-        innerBase.BottomSurface = Enum.SurfaceType.Smooth
-        innerBase.Parent = model
-
-        -- Bodi utama meja melengkung (biru gelap / hitam doff)
-        local body = Instance.new("Part")
-        body.Name = "BoothBody_" .. (i + 1)
-        body.Size = Vector3.new(arcLen, height, depth)
-        body.CFrame = segCF
-        body.Material = Enum.Material.SmoothPlastic
-        body.Color = Color3.fromRGB(20, 38, 48)
-        body.Anchored = true
-        body.TopSurface = Enum.SurfaceType.Smooth
-        body.BottomSurface = Enum.SurfaceType.Smooth
-        body.Parent = model
-
-        -- List Neon Putih Atas
-        local topTrimLen = (2 * outerRadius * math.sin(step * 0.5)) + 0.25
-        local topTrim = Instance.new("Part")
-        topTrim.Name = "NeonTrimTop_" .. (i + 1)
-        topTrim.Size = Vector3.new(topTrimLen, 0.22, 0.25)
-        topTrim.CFrame = segCF * CFrame.new(0, (height * 0.5) - 0.12, -(depth * 0.5) - 0.04)
-        topTrim.Material = Enum.Material.Neon
-        topTrim.Color = Color3.fromRGB(245, 250, 255)
-        topTrim.Anchored = true
-        topTrim.Parent = model
-
-        -- List Neon Putih Bawah
-        local botTrim = Instance.new("Part")
-        botTrim.Name = "NeonTrimBot_" .. (i + 1)
-        botTrim.Size = Vector3.new(topTrimLen, 0.22, 0.25)
-        botTrim.CFrame = segCF * CFrame.new(0, -(height * 0.5) + 0.25, -(depth * 0.5) - 0.04)
-        botTrim.Material = Enum.Material.Neon
-        botTrim.Color = Color3.fromRGB(245, 250, 255)
-        botTrim.Anchored = true
-        botTrim.Parent = model
-    end
-
-    model.PrimaryPart = model:FindFirstChild("BoothBody_8")
-    model.Parent = workspace
-    ApplyStudioLiteProperties(model)
-    return true, "DJ Curved MeshPart dibuat!"
-end
-
--- Membuat MeshPart dengan MeshId kustom (mendukung Studio Lite & SpecialMesh fallback)
-local function createCustomMeshPart(meshIdInput)
-    local cleanId = tostring(meshIdInput or ""):match("%d+")
-    if not cleanId or cleanId == "" then
-        return createCurvedDJMesh()
-    end
-
-    local fullAssetId = "rbxassetid://" .. cleanId
-    triggerServerLoad(cleanId)
-
-    local spawnCF = getSpawnCFrame()
-    local createdObj = nil
-
-    -- 1. Coba load langsung sebagai MeshPart via InsertService / GetObjects
-    pcall(function()
-        local objs = game:GetObjects(fullAssetId)
-        if objs and #objs > 0 then
-            createdObj = objs[1]
-        end
-    end)
-
-    -- 2. Jika belum dapat MeshPart langsung, buat Part + SpecialMesh (100% jalan di semua executor)
-    --    sekaligus trigger server Studio Lite untuk load mesh ke RuntimeMeshes
-    if not createdObj then
-        local part = Instance.new("Part")
-        part.Name = "MeshPart_" .. cleanId
-        part.Size = Vector3.new(8, 4, 8)
-        part.CFrame = spawnCF
-        part.Anchored = true
-        part.Material = Enum.Material.SmoothPlastic
-        part.Color = Color3.fromRGB(25, 42, 54)
-
-        local specialMesh = Instance.new("SpecialMesh")
-        specialMesh.MeshType = Enum.MeshType.FileMesh
-        specialMesh.MeshId = fullAssetId
-        specialMesh.Scale = Vector3.new(1, 1, 1)
-        specialMesh.Parent = part
-
-        createdObj = part
-    else
-        if createdObj:IsA("BasePart") then
-            createdObj.CFrame = spawnCF
-            createdObj.Anchored = true
-        elseif createdObj:IsA("Model") then
-            createdObj:PivotTo(spawnCF)
-        end
-    end
-
-    createdObj.Parent = workspace
-    ApplyStudioLiteProperties(createdObj)
-    LoadAssetsToSLServer(createdObj)
-
-    return true, "MeshPart ID " .. cleanId .. " berhasil dibuat!"
-end
-
 local function insertObjects(objects, sourceMap)
     local count = 0
     for _, obj in ipairs(objects) do
         pcall(function()
             local target = workspace
-            if obj:IsA("Service") then
+            if target == workspace and obj:IsA("Service") then
                 target = ReplicatedStorage
             end
             obj.Parent = target
@@ -983,11 +839,11 @@ ActiveDot.ZIndex = 21
 ActiveDot.Parent = ToolbarBtn
 corner(ActiveDot, 10)
 
--- Panel utama (360 x 398 agar muat fitur Create MeshPart)
+-- Panel utama persegi empat lebih kecil & rapi di tengah layar (360 x 360)
 local Panel = Instance.new("Frame")
 Panel.Name = "MainPanel"
-Panel.Size = UDim2.new(0, 360, 0, 398)
-Panel.Position = UDim2.new(0.5, -180, 0.5, -199)
+Panel.Size = UDim2.new(0, 360, 0, 360)
+Panel.Position = UDim2.new(0.5, -180, 0.5, -180)
 Panel.BackgroundColor3 = C.bg0
 Panel.BorderSizePixel = 0
 Panel.Visible = false
@@ -1008,7 +864,7 @@ mainCard.Parent = Panel
 corner(mainCard, 12)
 
 lbl(mainCard, "IKYY IMPORTER", UDim2.new(1, -52, 0, 18), UDim2.new(0, 12, 0, 10), C.txt0, 12, "GothamBold", "Left")
-lbl(mainCard, "RBXM & MESH BUILDER (" .. VERSION .. ")", UDim2.new(1, -52, 0, 11), UDim2.new(0, 12, 0, 27), C.txt2, 8, "Gotham", "Left")
+lbl(mainCard, "RBXM ONLY (" .. VERSION .. ")", UDim2.new(1, -52, 0, 11), UDim2.new(0, 12, 0, 27), C.txt2, 8, "Gotham", "Left")
 
 local CloseBtn = mkBtn(Panel, "X", UDim2.new(0, 26, 0, 26), UDim2.new(1, -36, 0, 9), C.bg2, C.txt0, 11)
 corner(CloseBtn, 6)
@@ -1031,7 +887,7 @@ leftSearchInput.Size = UDim2.new(1, -14, 1, 0)
 leftSearchInput.Position = UDim2.new(0, 7, 0, 0)
 leftSearchInput.BackgroundTransparency = 1
 leftSearchInput.Text = ""
-leftSearchInput.PlaceholderText = "Search .rbxm files..."
+leftSearchInput.PlaceholderText = "Search files..."
 leftSearchInput.PlaceholderColor3 = C.txt3
 leftSearchInput.TextColor3 = C.txt0
 leftSearchInput.Font = Enum.Font.Gotham
@@ -1043,7 +899,7 @@ leftSearchInput.Parent = leftSearchRow
 
 -- Daftar file
 local leftFileScroll = Instance.new("ScrollingFrame")
-leftFileScroll.Size = UDim2.new(1, -24, 0, 124)
+leftFileScroll.Size = UDim2.new(1, -24, 0, 134)
 leftFileScroll.Position = UDim2.new(0, 12, 0, 78)
 leftFileScroll.BackgroundColor3 = C.bg2
 leftFileScroll.BorderSizePixel = 0
@@ -1075,7 +931,7 @@ local leftEmptyLbl = Instance.new("TextLabel")
 leftEmptyLbl.Size = UDim2.new(1, -12, 1, 0)
 leftEmptyLbl.Position = UDim2.new(0, 6, 0, 0)
 leftEmptyLbl.BackgroundTransparency = 1
-leftEmptyLbl.Text = "Tekan SCAN untuk mencari file .rbxm"
+leftEmptyLbl.Text = "Tekan SCAN untuk mencari file"
 leftEmptyLbl.TextColor3 = C.txt2
 leftEmptyLbl.Font = Enum.Font.Gotham
 leftEmptyLbl.TextSize = 10
@@ -1085,46 +941,8 @@ leftEmptyLbl.TextYAlignment = Enum.TextYAlignment.Center
 leftEmptyLbl.ZIndex = 18
 leftEmptyLbl.Parent = leftFileScroll
 
--- Baris Create MeshPart (Input Mesh ID + Tombol Create Mesh + Tombol DJ Booth)
-local meshRow = Instance.new("Frame")
-meshRow.Size = UDim2.new(1, -24, 0, 32)
-meshRow.Position = UDim2.new(0, 12, 0, 208)
-meshRow.BackgroundColor3 = C.bg2
-meshRow.BorderSizePixel = 0
-meshRow.ZIndex = 17
-meshRow.Parent = mainCard
-corner(meshRow, 7)
-stroke(meshRow, C.border, 1.2)
-
-local meshIdInput = Instance.new("TextBox")
-meshIdInput.Size = UDim2.new(1, -172, 1, 0)
-meshIdInput.Position = UDim2.new(0, 8, 0, 0)
-meshIdInput.BackgroundTransparency = 1
-meshIdInput.Text = ""
-meshIdInput.PlaceholderText = "MeshId (kosong = DJ Booth)"
-meshIdInput.PlaceholderColor3 = C.txt3
-meshIdInput.TextColor3 = C.txt0
-meshIdInput.Font = Enum.Font.Gotham
-meshIdInput.TextSize = 9
-meshIdInput.TextXAlignment = Enum.TextXAlignment.Left
-meshIdInput.ClearTextOnFocus = false
-meshIdInput.ZIndex = 18
-meshIdInput.Parent = meshRow
-
-local createMeshBtn = mkBtn(meshRow, "+ MESHPART", UDim2.new(0, 82, 0, 24), UDim2.new(1, -162, 0.5, -12), C.bg0, C.txt0, 8)
-corner(createMeshBtn, 5)
-stroke(createMeshBtn, C.border, 1)
-shimmerBtn(createMeshBtn)
-addHover(createMeshBtn, C.bg0, C.bg4)
-
-local createDjBtn = mkBtn(meshRow, "+ DJ CURVE", UDim2.new(0, 72, 0, 24), UDim2.new(1, -76, 0.5, -12), C.bg0, C.ok, 8)
-corner(createDjBtn, 5)
-stroke(createDjBtn, C.border, 1)
-shimmerBtn(createDjBtn)
-addHover(createDjBtn, C.bg0, C.bg4)
-
 -- Tombol SCAN
-local scanBtn = mkBtn(mainCard, "SCAN", UDim2.new(1, -24, 0, 34), UDim2.new(0, 12, 0, 246), C.btnWhite, C.txt0, 11)
+local scanBtn = mkBtn(mainCard, "SCAN", UDim2.new(1, -24, 0, 36), UDim2.new(0, 12, 0, 218), C.btnWhite, C.txt0, 11)
 corner(scanBtn, 7)
 stroke(scanBtn, C.border, 1.2)
 shimmerBtn(scanBtn)
@@ -1133,7 +951,7 @@ addHover(scanBtn, C.btnWhite, C.btnWhiteH)
 -- Progress & status box
 local progContainer = Instance.new("Frame")
 progContainer.Size = UDim2.new(1, -24, 0, 88)
-progContainer.Position = UDim2.new(0, 12, 0, 286)
+progContainer.Position = UDim2.new(0, 12, 0, 260)
 progContainer.BackgroundColor3 = C.bg2
 progContainer.BorderSizePixel = 0
 progContainer.ZIndex = 17
@@ -1309,32 +1127,6 @@ local function setProgress(pct, text, filesCount, totalBytes)
     end
 end
 
--- Event tombol + MESHPART & + DJ CURVE
-createMeshBtn.MouseButton1Click:Connect(function()
-    local ok, msg = createCustomMeshPart(meshIdInput.Text)
-    if ok then
-        totalLoaded += 1
-        statusInfo.Text = "LOADED: " .. tostring(totalLoaded)
-        selectedInfo.Text = "Object: Custom MeshPart"
-        setProgress(1, msg)
-        progText.TextColor3 = C.ok
-    else
-        setProgress(1, tostring(msg))
-        progText.TextColor3 = C.warn
-    end
-end)
-
-createDjBtn.MouseButton1Click:Connect(function()
-    local ok, msg = createCurvedDJMesh()
-    if ok then
-        totalLoaded += 1
-        statusInfo.Text = "LOADED: " .. tostring(totalLoaded)
-        selectedInfo.Text = "Object: DJ_CurvedMesh"
-        setProgress(1, msg)
-        progText.TextColor3 = C.ok
-    end
-end)
-
 scanBtn.MouseButton1Click:Connect(function()
     if not scanBtn.Active then return end
     scanBtn.Text = "SCANNING..."
@@ -1410,14 +1202,14 @@ Panel.InputBegan:Connect(function(i)
 end)
 
 Panel.InputChanged:Connect(function(i)
-    if drag and (i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseMovement) then
+    if drag and (i.UserInputType == Enum.UserInputType.Touch or i.UserInputType.MouseMovement) then
         local d = i.Position - dragStart
         Panel.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
     end
 end)
 
 Panel.InputEnded:Connect(function(i)
-    if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 then
+    if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType.MouseButton1 then
         drag = false
     end
 end)
@@ -1516,5 +1308,5 @@ task.spawn(function()
 end)
 
 togglePanel(false)
-print("[IKYY Studio] RBXM & MeshPart Builder " .. VERSION .. " loaded!")
+print("[IKYY Studio] RBXM Importer " .. VERSION .. " loaded!")
 -- ====by ikyy
