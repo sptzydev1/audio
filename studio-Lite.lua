@@ -1,6 +1,5 @@
--- IKYY PANEL (version 1.7) | by ikyyXD / @sptzyy
--- Mode: V1 Throw | V2 Exact Lock Spin | V3 Overhead Carry + External Rope Break + Counter-Gravity Spin
--- Update: Extended access range (420 studs) + higher radius claim + tuned tick budgets
+-- IKYY PANEL (version 2.3) | by ikyyXD / @sptzyy
+-- Full Modes: V1 Throw | V2 Lock Spin | V3 Overhead Carry (SELF) | V4 Glitch Drop | V5 Vanish | V6 Sticky Bug + CLR
 
 if not game:IsLoaded() then
     game.Loaded:Wait()
@@ -46,6 +45,7 @@ local C = {
     txt1 = Color3.fromRGB(65, 65, 75),
     ok = Color3.fromRGB(22, 130, 78),
     off = Color3.fromRGB(175, 178, 186),
+    warn = Color3.fromRGB(180, 62, 52),
 }
 
 local ScreenGui = Instance.new("ScreenGui")
@@ -71,7 +71,6 @@ local function stroke(inst, col, th)
     return s
 end
 
--- Tombol toggle kecil di toolbar
 local ToggleBtn = Instance.new("TextButton")
 ToggleBtn.Size = UDim2.new(0, 56, 0, 28)
 ToggleBtn.Position = UDim2.new(0, 12, 0, 110)
@@ -85,10 +84,9 @@ ToggleBtn.Parent = ScreenGui
 corner(ToggleBtn, 7)
 stroke(ToggleBtn, C.border, 1.2)
 
--- Panel utama ringkas
 local Panel = Instance.new("Frame")
-Panel.Size = UDim2.new(0, 275, 0, 310)
-Panel.Position = UDim2.new(0.5, -137, 0.5, -155)
+Panel.Size = UDim2.new(0, 386, 0, 310)
+Panel.Position = UDim2.new(0.5, -193, 0.5, -155)
 Panel.BackgroundColor3 = C.bg1
 Panel.BorderSizePixel = 0
 Panel.Visible = false
@@ -111,7 +109,7 @@ local VerLbl = Instance.new("TextLabel")
 VerLbl.Size = UDim2.new(1, -64, 0, 12)
 VerLbl.Position = UDim2.new(0, 10, 0, 24)
 VerLbl.BackgroundTransparency = 1
-VerLbl.Text = "version 1.7 • range 420"
+VerLbl.Text = "version 2.3 • idle"
 VerLbl.TextColor3 = C.txt1
 VerLbl.Font = Enum.Font.Gotham
 VerLbl.TextSize = 9
@@ -130,7 +128,7 @@ CloseBtn.Parent = Panel
 corner(CloseBtn, 5)
 stroke(CloseBtn, C.border, 1)
 
--- Baris V1, V2, V3
+-- Baris V1..V6 + CLR
 local CtrlRow = Instance.new("Frame")
 CtrlRow.Size = UDim2.new(1, -20, 0, 30)
 CtrlRow.Position = UDim2.new(0, 10, 0, 42)
@@ -139,64 +137,30 @@ CtrlRow.Parent = Panel
 corner(CtrlRow, 7)
 stroke(CtrlRow, C.border, 1)
 
-local V1Lbl = Instance.new("TextLabel")
-V1Lbl.Size = UDim2.new(0, 22, 1, 0)
-V1Lbl.Position = UDim2.new(0, 7, 0, 0)
-V1Lbl.BackgroundTransparency = 1
-V1Lbl.Text = "V1"
-V1Lbl.TextColor3 = C.txt0
-V1Lbl.Font = Enum.Font.GothamBold
-V1Lbl.TextSize = 10
-V1Lbl.TextXAlignment = Enum.TextXAlignment.Left
-V1Lbl.Parent = CtrlRow
+local function makeModeBtn(text, posX, width, bgCol, txtCol)
+    local b = Instance.new("TextButton")
+    b.Size = UDim2.new(0, width, 0, 20)
+    b.Position = UDim2.new(0, posX, 0.5, -10)
+    b.BackgroundColor3 = bgCol or C.bg0
+    b.Text = text
+    b.TextColor3 = txtCol or C.txt1
+    b.Font = Enum.Font.GothamBold
+    b.TextSize = 8
+    b.AutoButtonColor = false
+    b.Parent = CtrlRow
+    corner(b, 6)
+    stroke(b, C.border, 1)
+    return b
+end
 
-local V1Switch = Instance.new("TextButton")
-V1Switch.Size = UDim2.new(0, 42, 0, 20)
-V1Switch.Position = UDim2.new(0, 29, 0.5, -10)
-V1Switch.BackgroundColor3 = C.off
-V1Switch.Text = "OFF"
-V1Switch.TextColor3 = C.bg0
-V1Switch.Font = Enum.Font.GothamBold
-V1Switch.TextSize = 8
-V1Switch.AutoButtonColor = false
-V1Switch.Parent = CtrlRow
-corner(V1Switch, 10)
+local V1Switch = makeModeBtn("V1:OFF", 5, 48, C.off, C.bg0)
+local V2Btn = makeModeBtn("V2:OFF", 57, 48)
+local V3Btn = makeModeBtn("V3:OFF", 109, 48)
+local V4Btn = makeModeBtn("V4:OFF", 161, 48)
+local V5Btn = makeModeBtn("V5:OFF", 213, 48)
+local V6Btn = makeModeBtn("V6:OFF", 265, 52)
+local ClearBtn = makeModeBtn("CLR", 321, 40, C.bg0, C.warn)
 
-local V1Knob = Instance.new("Frame")
-V1Knob.Size = UDim2.new(0, 14, 0, 14)
-V1Knob.Position = UDim2.new(0, 3, 0.5, -7)
-V1Knob.BackgroundColor3 = C.bg0
-V1Knob.BorderSizePixel = 0
-V1Knob.Parent = V1Switch
-corner(V1Knob, 7)
-
-local V2Btn = Instance.new("TextButton")
-V2Btn.Size = UDim2.new(0, 62, 0, 20)
-V2Btn.Position = UDim2.new(1, -134, 0.5, -10)
-V2Btn.BackgroundColor3 = C.bg0
-V2Btn.Text = "V2: OFF"
-V2Btn.TextColor3 = C.txt1
-V2Btn.Font = Enum.Font.GothamBold
-V2Btn.TextSize = 8
-V2Btn.AutoButtonColor = false
-V2Btn.Parent = CtrlRow
-corner(V2Btn, 6)
-stroke(V2Btn, C.border, 1)
-
-local V3Btn = Instance.new("TextButton")
-V3Btn.Size = UDim2.new(0, 62, 0, 20)
-V3Btn.Position = UDim2.new(1, -68, 0.5, -10)
-V3Btn.BackgroundColor3 = C.bg0
-V3Btn.Text = "V3: OFF"
-V3Btn.TextColor3 = C.txt1
-V3Btn.Font = Enum.Font.GothamBold
-V3Btn.TextSize = 8
-V3Btn.AutoButtonColor = false
-V3Btn.Parent = CtrlRow
-corner(V3Btn, 6)
-stroke(V3Btn, C.border, 1)
-
--- Slider speed manual
 local LoopBox = Instance.new("Frame")
 LoopBox.Size = UDim2.new(1, -20, 0, 26)
 LoopBox.Position = UDim2.new(0, 10, 0, 78)
@@ -244,7 +208,6 @@ LoopKnob.Parent = LoopTrack
 corner(LoopKnob, 7)
 local LoopKnobStroke = stroke(LoopKnob, C.txt0, 1.5)
 
--- Search player
 local SearchBox = Instance.new("TextBox")
 SearchBox.Size = UDim2.new(1, -20, 0, 25)
 SearchBox.Position = UDim2.new(0, 10, 0, 110)
@@ -266,7 +229,6 @@ SearchPad.PaddingLeft = UDim.new(0, 7)
 SearchPad.PaddingRight = UDim.new(0, 7)
 SearchPad.Parent = SearchBox
 
--- Scroll list player
 local ListScroll = Instance.new("ScrollingFrame")
 ListScroll.Size = UDim2.new(1, -20, 0, 156)
 ListScroll.Position = UDim2.new(0, 10, 0, 142)
@@ -294,7 +256,6 @@ ListLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
     ListScroll.CanvasSize = UDim2.new(0, 0, 0, ListLayout.AbsoluteContentSize.Y + 10)
 end)
 
--- Tuning realtime sync + extended range + V3 overhead carry
 local SCAN_INTERVAL = 1.8
 local RADIUS_INTERVAL = 0.2
 local ROPE_SCAN_INTERVAL = 1.5
@@ -302,16 +263,17 @@ local ROPE_BREAK_COOLDOWN = 0.65
 local BASE_PARTS_PER_TICK = 110
 local V2_PARTS_PER_TICK = 72
 local V3_PARTS_PER_TICK = 60
+local V4_PARTS_PER_TICK = 65
+local V5_PARTS_PER_TICK = 80
+local V6_PARTS_PER_TICK = 55
 local MAX_DISTANCE = 420
 local SIM_RADIUS = 2500
-local WAKE_COOLDOWN = 0.25
+local WAKE_COOLDOWN = 0.35
 local HEAD_ABOVE_HEIGHT = 12.5
 local ORBIT_RADIUS = 3.5
+local VOID_DROP_DEPTH = 1800
 
--- State
-local v1Enabled = false
-local v2Enabled = false
-local v3Enabled = false
+local v1Enabled, v2Enabled, v3Enabled, v4Enabled, v5Enabled, v6Enabled = false, false, false, false, false, false
 local speedAlpha = 0.28
 local slidingSpeed = false
 local selectedPlayers = {}
@@ -324,6 +286,7 @@ local lastScanTime = 0
 local lastRopeScanTime = 0
 local partConstraints = {}
 local rootAttachments = {}
+local hiddenCache = {}
 local activeChar = nil
 
 local function setSpeedAlpha(alpha)
@@ -340,8 +303,12 @@ local function updateSliderFromX(posX)
     setSpeedAlpha((posX - absPos) / absSize)
 end
 
+local function anyModeActive()
+    return v1Enabled or v2Enabled or v3Enabled or v4Enabled or v5Enabled or v6Enabled
+end
+
 local function syncSliderColor()
-    local active = v1Enabled or v2Enabled or v3Enabled
+    local active = anyModeActive()
     LoopBar.BackgroundColor3 = active and C.ok or C.txt0
     LoopKnobStroke.Color = active and C.ok or C.txt0
 end
@@ -381,6 +348,28 @@ local function isAttachmentOnPart(att, part)
     return att.Parent == part or att:IsDescendantOf(part)
 end
 
+local function hidePartLocally(part)
+    if not hiddenCache[part] then
+        local origMod = 0
+        pcall(function() origMod = part.LocalTransparencyModifier end)
+        hiddenCache[part] = { mod = origMod, collide = part.CanCollide }
+    end
+    pcall(function() part.LocalTransparencyModifier = 1 end)
+    pcall(function() part.CanCollide = false end)
+end
+
+local function restoreHiddenParts()
+    for part, info in pairs(hiddenCache) do
+        if part and part.Parent then
+            pcall(function()
+                part.LocalTransparencyModifier = info.mod or 0
+                part.CanCollide = info.collide
+            end)
+        end
+        hiddenCache[part] = nil
+    end
+end
+
 local function scheduleRopeScan(now, force)
     if isScanningRopes or (not force and (now - lastRopeScanTime < ROPE_SCAN_INTERVAL)) then
         return
@@ -406,17 +395,15 @@ local function scheduleRopeScan(now, force)
 end
 
 local function breakRopesConnectedToPart(part, pack, now)
-    if now - pack.lastRopeBreak < ROPE_BREAK_COOLDOWN then return end
+    if now - pack.lastRopeBreak < ROPE_BREAK_COOLDOWN then return false end
     pack.lastRopeBreak = now
-
     scheduleRopeScan(now, false)
 
+    local brokeAny = false
     for _, inst in ipairs(part:GetDescendants()) do
         if inst:IsA("RopeConstraint") or inst:IsA("RodConstraint") or inst:IsA("SpringConstraint") then
-            pcall(function()
-                inst.Enabled = false
-                inst:Destroy()
-            end)
+            brokeAny = true
+            pcall(function() inst.Enabled = false; inst:Destroy() end)
         end
     end
 
@@ -425,6 +412,7 @@ local function breakRopesConnectedToPart(part, pack, now)
         for _, inst in ipairs(parent:GetDescendants()) do
             if (inst:IsA("WeldConstraint") or inst:IsA("Weld")) and not isAnyCharacterDescendant(inst) then
                 if inst.Part0 == part or inst.Part1 == part then
+                    brokeAny = true
                     pcall(function() inst:Destroy() end)
                 end
             end
@@ -434,9 +422,8 @@ local function breakRopesConnectedToPart(part, pack, now)
     for i = #ropeCache, 1, -1 do
         local rope = ropeCache[i]
         if rope and rope.Parent then
-            local a0 = rope.Attachment0
-            local a1 = rope.Attachment1
-            if isAttachmentOnPart(a0, part) or isAttachmentOnPart(a1, part) then
+            if isAttachmentOnPart(rope.Attachment0, part) or isAttachmentOnPart(rope.Attachment1, part) then
+                brokeAny = true
                 pcall(function()
                     rope.Enabled = false
                     rope.Attachment0 = nil
@@ -449,6 +436,7 @@ local function breakRopesConnectedToPart(part, pack, now)
             table.remove(ropeCache, i)
         end
     end
+    return brokeAny
 end
 
 local function schedulePartScan(now, force)
@@ -461,8 +449,7 @@ local function schedulePartScan(now, force)
     task.spawn(function()
         local list = {}
         local desc = Workspace:GetDescendants()
-        local total = #desc
-        for i = 1, total do
+        for i = 1, #desc do
             local inst = desc[i]
             if inst:IsA("BasePart") and not inst.Anchored and not isOwnCharacterPart(inst) then
                 list[#list + 1] = inst
@@ -477,6 +464,14 @@ local function schedulePartScan(now, force)
 end
 
 local function getTargetRoots()
+    if v3Enabled then
+        local root = activeChar and activeChar:FindFirstChild("HumanoidRootPart")
+        if root and root:IsA("BasePart") then
+            return { root }
+        end
+        return {}
+    end
+
     local roots = {}
     for plr, isSel in pairs(selectedPlayers) do
         if isSel and plr.Parent == Players then
@@ -487,6 +482,14 @@ local function getTargetRoots()
             end
         end
     end
+
+    if (v4Enabled or v5Enabled or v6Enabled) and #roots == 0 then
+        local root = activeChar and activeChar:FindFirstChild("HumanoidRootPart")
+        if root and root:IsA("BasePart") then
+            roots[1] = root
+        end
+    end
+
     return roots
 end
 
@@ -503,19 +506,27 @@ local function getPooledRootAttachment(root)
     return att
 end
 
-local function cleanupConstraints()
+local function cleanupConstraints(keepV6Sticky)
     for part, pack in pairs(partConstraints) do
-        if pack.ap then pack.ap:Destroy() end
-        if pack.lv then pack.lv:Destroy() end
-        if pack.av then pack.av:Destroy() end
-        if pack.vf then pack.vf:Destroy() end
-        if pack.att then pack.att:Destroy() end
-        partConstraints[part] = nil
+        if keepV6Sticky and pack.mode == "V6" then
+            if pack.ap then pack.ap.Responsiveness = 250 end
+            if pack.av then pack.av.AngularVelocity = Vector3.new(120, 180, 120) end
+        else
+            if pack.ap then pack.ap:Destroy() end
+            if pack.lv then pack.lv:Destroy() end
+            if pack.av then pack.av:Destroy() end
+            if pack.vf then pack.vf:Destroy() end
+            if pack.att then pack.att:Destroy() end
+            partConstraints[part] = nil
+        end
     end
-    for root, att in pairs(rootAttachments) do
-        if att then att:Destroy() end
-        rootAttachments[root] = nil
+    if not keepV6Sticky then
+        for root, att in pairs(rootAttachments) do
+            if att then att:Destroy() end
+            rootAttachments[root] = nil
+        end
     end
+    restoreHiddenParts()
 end
 
 local function ensurePartConstraints(part)
@@ -530,7 +541,7 @@ local function ensurePartConstraints(part)
 
     local ap = Instance.new("AlignPosition")
     ap.Attachment0 = att
-    ap.Mode = Enum.PositionAlignmentMode.OneAttachment
+    ap.Mode = Enum.PositionAlignmentMode.TwoAttachment
     ap.MaxForce = 1e7
     ap.MaxVelocity = 450
     ap.Responsiveness = 200
@@ -597,15 +608,9 @@ local function refreshPlayerList()
 
                 task.spawn(function()
                     local ok, content = pcall(function()
-                        return Players:GetUserThumbnailAsync(
-                            plr.UserId,
-                            Enum.ThumbnailType.HeadShot,
-                            Enum.ThumbnailSize.Size48x48
-                        )
+                        return Players:GetUserThumbnailAsync(plr.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size48x48)
                     end)
-                    if ok and content and icon.Parent then
-                        icon.Image = content
-                    end
+                    if ok and content and icon.Parent then icon.Image = content end
                 end)
 
                 local nameLbl = Instance.new("TextLabel")
@@ -657,73 +662,77 @@ local function refreshPlayerList()
     end
 end
 
-local function anyModeActive()
-    return v1Enabled or v2Enabled or v3Enabled
+local function resetModeButtons(except)
+    if except ~= "V1" then
+        v1Enabled = false
+        V1Switch.Text = "V1:OFF"
+        TweenService:Create(V1Switch, TweenInfo.new(0.14), { BackgroundColor3 = C.off }):Play()
+    end
+    local map = { V2 = V2Btn, V3 = V3Btn, V4 = V4Btn, V5 = V5Btn, V6 = V6Btn }
+    for k, b in pairs(map) do
+        if except ~= k then
+            if k == "V2" then v2Enabled = false end
+            if k == "V3" then v3Enabled = false end
+            if k == "V4" then v4Enabled = false end
+            if k == "V5" then v5Enabled = false end
+            if k == "V6" then v6Enabled = false end
+            b.Text = k .. ":OFF"; b.BackgroundColor3 = C.bg0; b.TextColor3 = C.txt1
+        end
+    end
+end
+
+local function onModeChanged(prevMode)
+    syncSliderColor()
+    if anyModeActive() then
+        if not v5Enabled then restoreHiddenParts() end
+        claimSimulationRadius()
+        schedulePartScan(os.clock(), true)
+        scheduleRopeScan(os.clock(), true)
+    else
+        cleanupConstraints(prevMode == "V6")
+        VerLbl.Text = (prevMode == "V6") and "version 2.3 • V6 sticky bug left" or "version 2.3 • idle"
+    end
 end
 
 local function setV1(state)
+    local prev = v6Enabled and "V6" or nil
     v1Enabled = state
-    if state then v2Enabled = false; v3Enabled = false end
-    V1Switch.Text = v1Enabled and "ON" or "OFF"
+    if state then resetModeButtons("V1") end
+    V1Switch.Text = v1Enabled and "V1:ON" or "V1:OFF"
     TweenService:Create(V1Switch, TweenInfo.new(0.14), { BackgroundColor3 = v1Enabled and C.ok or C.off }):Play()
-    TweenService:Create(V1Knob, TweenInfo.new(0.14), {
-        Position = v1Enabled and UDim2.new(1, -17, 0.5, -7) or UDim2.new(0, 3, 0.5, -7)
-    }):Play()
-    V2Btn.Text = "V2: OFF"; V2Btn.BackgroundColor3 = C.bg0; V2Btn.TextColor3 = C.txt1
-    V3Btn.Text = "V3: OFF"; V3Btn.BackgroundColor3 = C.bg0; V3Btn.TextColor3 = C.txt1
-    syncSliderColor()
-    if anyModeActive() then
-        claimSimulationRadius()
-        schedulePartScan(os.clock(), true)
-        scheduleRopeScan(os.clock(), true)
-    else
-        cleanupConstraints()
-    end
+    onModeChanged(prev)
 end
 
-local function setV2(state)
-    v2Enabled = state
-    if state then v1Enabled = false; v3Enabled = false end
-    V2Btn.Text = v2Enabled and "V2: ON" or "V2: OFF"
-    V2Btn.BackgroundColor3 = v2Enabled and C.ok or C.bg0
-    V2Btn.TextColor3 = v2Enabled and C.bg0 or C.txt1
-    V1Switch.Text = "OFF"
-    TweenService:Create(V1Switch, TweenInfo.new(0.14), { BackgroundColor3 = C.off }):Play()
-    TweenService:Create(V1Knob, TweenInfo.new(0.14), { Position = UDim2.new(0, 3, 0.5, -7) }):Play()
-    V3Btn.Text = "V3: OFF"; V3Btn.BackgroundColor3 = C.bg0; V3Btn.TextColor3 = C.txt1
-    syncSliderColor()
-    if anyModeActive() then
-        claimSimulationRadius()
-        schedulePartScan(os.clock(), true)
-        scheduleRopeScan(os.clock(), true)
-    else
-        cleanupConstraints()
+local function setModeBtn(flagName, btn, state)
+    local prev = v6Enabled and "V6" or nil
+    v1Enabled, v2Enabled, v3Enabled, v4Enabled, v5Enabled, v6Enabled = false, false, false, false, false, false
+    resetModeButtons(state and flagName or nil)
+    if state then
+        if flagName == "V2" then v2Enabled = true end
+        if flagName == "V3" then v3Enabled = true end
+        if flagName == "V4" then v4Enabled = true end
+        if flagName == "V5" then v5Enabled = true end
+        if flagName == "V6" then v6Enabled = true end
+        btn.Text = flagName .. ":ON"; btn.BackgroundColor3 = C.ok; btn.TextColor3 = C.bg0
     end
-end
-
-local function setV3(state)
-    v3Enabled = state
-    if state then v1Enabled = false; v2Enabled = false end
-    V3Btn.Text = v3Enabled and "V3: ON" or "V3: OFF"
-    V3Btn.BackgroundColor3 = v3Enabled and C.ok or C.bg0
-    V3Btn.TextColor3 = v3Enabled and C.bg0 or C.txt1
-    V1Switch.Text = "OFF"
-    TweenService:Create(V1Switch, TweenInfo.new(0.14), { BackgroundColor3 = C.off }):Play()
-    TweenService:Create(V1Knob, TweenInfo.new(0.14), { Position = UDim2.new(0, 3, 0.5, -7) }):Play()
-    V2Btn.Text = "V2: OFF"; V2Btn.BackgroundColor3 = C.bg0; V2Btn.TextColor3 = C.txt1
-    syncSliderColor()
-    if anyModeActive() then
-        claimSimulationRadius()
-        schedulePartScan(os.clock(), true)
-        scheduleRopeScan(os.clock(), true)
-    else
-        cleanupConstraints()
-    end
+    onModeChanged(prev)
 end
 
 V1Switch.MouseButton1Click:Connect(function() setV1(not v1Enabled) end)
-V2Btn.MouseButton1Click:Connect(function() setV2(not v2Enabled) end)
-V3Btn.MouseButton1Click:Connect(function() setV3(not v3Enabled) end)
+V2Btn.MouseButton1Click:Connect(function() setModeBtn("V2", V2Btn, not v2Enabled) end)
+V3Btn.MouseButton1Click:Connect(function() setModeBtn("V3", V3Btn, not v3Enabled) end)
+V4Btn.MouseButton1Click:Connect(function() setModeBtn("V4", V4Btn, not v4Enabled) end)
+V5Btn.MouseButton1Click:Connect(function() setModeBtn("V5", V5Btn, not v5Enabled) end)
+V6Btn.MouseButton1Click:Connect(function() setModeBtn("V6", V6Btn, not v6Enabled) end)
+
+ClearBtn.MouseButton1Click:Connect(function()
+    v1Enabled, v2Enabled, v3Enabled, v4Enabled, v5Enabled, v6Enabled = false, false, false, false, false, false
+    resetModeButtons(nil)
+    syncSliderColor()
+    cleanupConstraints(false)
+    VerLbl.Text = "version 2.3 • cleared"
+end)
+
 SearchBox:GetPropertyChangedSignal("Text"):Connect(refreshPlayerList)
 
 Players.PlayerAdded:Connect(refreshPlayerList)
@@ -732,7 +741,6 @@ Players.PlayerRemoving:Connect(function(plr)
     refreshPlayerList()
 end)
 
--- Slider manual drag
 LoopTrack.InputBegan:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
         slidingSpeed = true
@@ -740,7 +748,6 @@ LoopTrack.InputBegan:Connect(function(input)
     end
 end)
 
--- Drag panel
 local dragging = false
 local dragStart, startPos
 Panel.InputBegan:Connect(function(input)
@@ -778,9 +785,7 @@ CloseBtn.MouseButton1Click:Connect(function()
     Panel.Visible = false
 end)
 
--- Loop utama V1 / V2 / V3
-local radiusTick = 0
-local orbitClock = 0
+local radiusTick, orbitClock, v4Clock, statusTick = 0, 0, 0, 0
 local maxDistSq = MAX_DISTANCE * MAX_DISTANCE
 local candidates = {}
 
@@ -788,7 +793,8 @@ RunService.Heartbeat:Connect(function(dt)
     if not anyModeActive() then return end
 
     local clampedDt = math.min(dt, 0.05)
-    orbitClock += clampedDt * (2.5 + speedAlpha * 9)
+    orbitClock += clampedDt * (2.2 + speedAlpha * 8)
+    v4Clock += clampedDt * (3.5 + speedAlpha * 10)
     local now = os.clock()
 
     radiusTick += clampedDt
@@ -801,11 +807,21 @@ RunService.Heartbeat:Connect(function(dt)
     scheduleRopeScan(now, false)
 
     local totalParts = #cachedParts
-    if totalParts == 0 then return end
-
     local targets = getTargetRoots()
     local numTargets = #targets
-    if numTargets == 0 then return end
+
+    statusTick += clampedDt
+    if statusTick >= 0.35 then
+        statusTick = 0
+        local modeName = v6Enabled and "V6(STICKY)"
+            or (v5Enabled and "V5(VANISH)"
+            or (v4Enabled and "V4(DROP)"
+            or (v3Enabled and "V3(SELF)"
+            or (v2Enabled and "V2" or "V1"))))
+        VerLbl.Text = string.format("v2.3 • %s | tgt:%d part:%d", modeName, numTargets, totalParts)
+    end
+
+    if totalParts == 0 or numTargets == 0 then return end
 
     table.clear(candidates)
     for i = 1, totalParts do
@@ -835,10 +851,16 @@ RunService.Heartbeat:Connect(function(dt)
         return a.distSq < b.distSq
     end)
 
-    local cap = v3Enabled and V3_PARTS_PER_TICK or (v2Enabled and V2_PARTS_PER_TICK or BASE_PARTS_PER_TICK)
+    local cap = v6Enabled and V6_PARTS_PER_TICK
+        or (v5Enabled and V5_PARTS_PER_TICK
+        or (v4Enabled and V4_PARTS_PER_TICK
+        or (v3Enabled and V3_PARTS_PER_TICK
+        or (v2Enabled and V2_PARTS_PER_TICK or BASE_PARTS_PER_TICK))))
     local budget = math.min(#candidates, cap)
     local gravity = Workspace.Gravity
 
+    local v6Spin = Vector3.new(95 + speedAlpha * 240, 140 + speedAlpha * 280, 95 + speedAlpha * 240)
+    local v4Spin = Vector3.new(26 + speedAlpha * 90, 32 + speedAlpha * 110, 22 + speedAlpha * 85)
     local v3Spin = Vector3.new(0, 18 + speedAlpha * 95, 0)
     local v2Spin = Vector3.new(0, 14 + speedAlpha * 78, 0)
     local v1Spin = Vector3.new(0, 8 + speedAlpha * 56, 0)
@@ -855,42 +877,135 @@ RunService.Heartbeat:Connect(function(dt)
         local distSq = item.distSq
         local pack = ensurePartConstraints(part)
 
-        if v3Enabled then
+        if v6Enabled then
             breakRopesConnectedToPart(part, pack, now)
-
-            local angle = orbitClock + (i * 0.65)
-            local orbitOffset = Vector3.new(
-                math.cos(angle) * ORBIT_RADIUS,
-                HEAD_ABOVE_HEIGHT,
-                math.sin(angle) * ORBIT_RADIUS
+            local rootAtt = getPooledRootAttachment(targetRoot)
+            local glitchOffset = Vector3.new(
+                math.sin(now * 67 + i) * (2.5 + speedAlpha * 8),
+                math.cos(now * 73 + i) * (2.5 + speedAlpha * 8),
+                math.sin(now * 81 + i) * (2.5 + speedAlpha * 8)
             )
-            local goalPos = targetRoot.Position + orbitOffset
+            rootAtt.Position = glitchOffset
 
-            if pack.mode ~= "V3" then
-                pack.mode = "V3"
+            if pack.mode ~= "V6" then
+                pack.mode = "V6"
                 pack.lv.Enabled = false
-                pack.ap.Mode = Enum.PositionAlignmentMode.OneAttachment
+                pack.ap.Mode = Enum.PositionAlignmentMode.TwoAttachment
                 pack.ap.Enabled = true
                 pack.av.Enabled = true
                 pack.vf.Enabled = true
             end
 
             local mass = part.AssemblyMass
-            pack.vf.Force = Vector3.new(0, mass * gravity * 1.05, 0)
+            pack.vf.Force = mass > 0 and Vector3.new(0, mass * gravity * 1.15, 0) or Vector3.zero
+            pack.ap.Responsiveness = 250
+            pack.ap.MaxVelocity = 1200
+            pack.ap.Attachment1 = rootAtt
+            pack.av.AngularVelocity = v6Spin
+
+            if now - pack.lastWake >= WAKE_COOLDOWN then
+                pack.lastWake = now
+                part.AssemblyLinearVelocity = Vector3.new(
+                    math.cos(now * 59 + i) * 180,
+                    math.sin(now * 61 + i) * 180,
+                    math.cos(now * 67 + i) * 180
+                )
+            end
+
+        elseif v5Enabled then
+            breakRopesConnectedToPart(part, pack, now)
+            hidePartLocally(part)
+            local rootAtt = getPooledRootAttachment(targetRoot)
+            rootAtt.Position = Vector3.new(0, -VOID_DROP_DEPTH, 0)
+
+            if pack.mode ~= "V5" then
+                pack.mode = "V5"
+                pack.vf.Enabled = false
+                pack.av.Enabled = false
+                pack.lv.Enabled = true
+                pack.ap.Mode = Enum.PositionAlignmentMode.TwoAttachment
+                pack.ap.Enabled = true
+            end
+
+            pack.ap.Responsiveness = 245
+            pack.ap.MaxVelocity = 950
+            pack.ap.Attachment1 = rootAtt
+            pack.lv.VectorVelocity = Vector3.new(0, -(320 + speedAlpha * 480), 0)
+
+            if now - pack.lastWake >= WAKE_COOLDOWN then
+                pack.lastWake = now
+                part.AssemblyLinearVelocity = Vector3.new(0, -(360 + speedAlpha * 420), 0)
+            end
+
+        elseif v4Enabled then
+            local broke = breakRopesConnectedToPart(part, pack, now)
+            local phase = (v4Clock + i * 0.37) % 1.0
+
+            if pack.mode ~= "V4" then
+                pack.mode = "V4"
+                pack.ap.Enabled = false
+                pack.lv.Enabled = true
+                pack.av.Enabled = true
+                pack.vf.Enabled = true
+            end
+
+            local mass = part.AssemblyMass
+            pack.av.AngularVelocity = v4Spin
+
+            if phase < 0.45 then
+                pack.vf.Force = mass > 0 and Vector3.new(0, mass * gravity * 1.45, 0) or Vector3.zero
+                pack.lv.VectorVelocity = Vector3.new(
+                    math.sin(v4Clock * 29 + i) * 35,
+                    85 + speedAlpha * 210,
+                    math.cos(v4Clock * 31 + i) * 35
+                )
+            else
+                pack.vf.Force = mass > 0 and Vector3.new(0, -mass * gravity * 0.65, 0) or Vector3.zero
+                local dropSpeed = -(140 + speedAlpha * 320)
+                pack.lv.VectorVelocity = Vector3.new(0, dropSpeed, 0)
+                if broke or (now - pack.lastWake >= WAKE_COOLDOWN) then
+                    pack.lastWake = now
+                    part.AssemblyLinearVelocity = Vector3.new(0, dropSpeed, 0)
+                end
+            end
+
+        elseif v3Enabled then
+            local broke = breakRopesConnectedToPart(part, pack, now)
+            local rootAtt = getPooledRootAttachment(targetRoot)
+            local angle = orbitClock + (i * 0.65)
+            rootAtt.Position = Vector3.new(
+                math.cos(angle) * ORBIT_RADIUS,
+                HEAD_ABOVE_HEIGHT,
+                math.sin(angle) * ORBIT_RADIUS
+            )
+
+            if pack.mode ~= "V3" then
+                pack.mode = "V3"
+                pack.lv.Enabled = false
+                pack.ap.Mode = Enum.PositionAlignmentMode.TwoAttachment
+                pack.ap.Enabled = true
+                pack.av.Enabled = true
+                pack.vf.Enabled = true
+            end
+
+            local mass = part.AssemblyMass
+            pack.vf.Force = mass > 0 and Vector3.new(0, mass * gravity * 1.08, 0) or Vector3.zero
             pack.ap.Responsiveness = v3Resp
             pack.ap.MaxVelocity = v3MaxVel
-            pack.ap.Position = goalPos
+            pack.ap.Attachment1 = rootAtt
             pack.av.AngularVelocity = v3Spin
 
-            if distSq > 16 and (now - pack.lastWake >= WAKE_COOLDOWN) then
+            if broke or (distSq > 25 and (now - pack.lastWake >= WAKE_COOLDOWN)) then
                 pack.lastWake = now
-                local delta = goalPos - part.Position
-                part.AssemblyLinearVelocity = delta.Unit * (110 + speedAlpha * 260)
+                local goalWorld = targetRoot.Position + rootAtt.Position
+                local delta = goalWorld - part.Position
+                part.AssemblyLinearVelocity = delta.Unit * (120 + speedAlpha * 240)
             end
 
         elseif v2Enabled then
             pack.vf.Enabled = false
             local rootAtt = getPooledRootAttachment(targetRoot)
+            rootAtt.Position = Vector3.zero
             if pack.mode ~= "V2" then
                 pack.mode = "V2"
                 pack.lv.Enabled = false
