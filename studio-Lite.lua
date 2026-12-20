@@ -25,7 +25,7 @@ end
 
 local CoreDest = (pcall(function() return CoreGui.Name end) and CoreGui)
     or LP:WaitForChild("PlayerGui")
-local VERSION = "r2.1.10-NOFB-NATIVE"
+local VERSION = "r2.1.10-NOFB-NATIVE2"
 
 local ENV = _G
 pcall(function()
@@ -44,10 +44,11 @@ local function getFn(name)
     return nil
 end
 
-local makefolder   = getFn("makefolder")
-local isfolder     = getFn("isfolder")
-local isfile       = getFn("isfile")
-local writefile    = getFn("writefile")
+local makefolder = getFn("makefolder")
+local isfolder   = getFn("isfolder")
+local isfile     = getFn("isfile")
+local writefile  = getFn("writefile")
+local listfiles  = getFn("listfiles")
 
 -- ════════════════════════════════
 --   PALETTE (White & Soft Gray — IKYY Style)
@@ -615,9 +616,10 @@ function PlaceKit.export(selected, hooks)
     end
     push(true)
 
-    local dir = "ZADataStorage/Copy Map"
+    local dir = PREFERRED_OUTPUT_DIR
     if not ensureOutputDir(dir) then dir = OUTPUT_DIR end
     local baseName = PlaceKit.resolveFileName(hooks.fileName)
+    local safeBase = sanitizeFileName(baseName)
     local path = nextFilePath(baseName, dir, ".rbxl")
 
     local instances, virtualSpecs = {}, {}
@@ -636,7 +638,8 @@ function PlaceKit.export(selected, hooks)
     local ignore = PlaceKit.buildIgnore(processing)
     local options = {
         mode = "invalid", ExtraInstances = instances, VirtualRoots = virtualSpecs,
-        IsModel = false, Binary = true, XML = false, FilePath = path, IgnoreList = ignore,
+        IsModel = false, Binary = true, XML = false,
+        FilePath = path, FileName = safeBase, IgnoreList = ignore,
         YieldSlice = PlaceKit.YIELD_SLICE, AvoidFileOverwrite = false,
         IgnoreDefaultProperties = true, IgnoreNotArchivable = false, NilInstances = false,
         SavePlayers = false, SavePlayerCharacters = false, RemovePlayerCharacters = true,
@@ -653,14 +656,54 @@ function PlaceKit.export(selected, hooks)
         if type(isfile) ~= "function" then return false end
         local e = false; pcall(function() e = (isfile(p) == true) end); return e
     end
+
+    local function snapshotRbxl()
+        local snap = {}
+        if type(listfiles) ~= "function" then return snap end
+        local roots = { "", "workspace", "Workspace", "Delta/Workspace", "delta/workspace", dir, OUTPUT_DIR }
+        for _, r in ipairs(roots) do
+            local okL, files = pcall(listfiles, r)
+            if okL and type(files) == "table" then
+                for _, f in ipairs(files) do
+                    local s = normPath(f)
+                    if s:lower():match("%.rbxlx?$") then
+                        snap[s] = true
+                    end
+                end
+            end
+        end
+        return snap
+    end
+    local beforeSnap = snapshotRbxl()
+
     local function locateOutput(result)
         local cand = {}
-        if type(result) == "string" and result ~= "" then cand[#cand + 1] = result end
+        if type(result) == "string" and result ~= "" then
+            cand[#cand + 1] = result
+            cand[#cand + 1] = result .. ".rbxl"
+        end
+        local roots = { dir, OUTPUT_DIR, "workspace", "Workspace", "Delta/Workspace", "delta/workspace", "" }
+        local exts = { ".rbxl", ".rbxlx" }
+        for _, r in ipairs(roots) do
+            for _, ext in ipairs(exts) do
+                if r == "" then
+                    cand[#cand + 1] = safeBase .. ext
+                else
+                    cand[#cand + 1] = normPath(r) .. "/" .. safeBase .. ext
+                end
+            end
+        end
         cand[#cand + 1] = path
         cand[#cand + 1] = path .. ".rbxl"
-        cand[#cand + 1] = "workspace/" .. sanitizeFileName(baseName) .. ".rbxl"
-        cand[#cand + 1] = "Delta/Workspace/" .. sanitizeFileName(baseName) .. ".rbxl"
-        for _, p in ipairs(cand) do if fileExists(p) then return p end end
+        for _, p in ipairs(cand) do
+            if fileExists(p) then return p end
+        end
+        if type(listfiles) == "function" then
+            local afterSnap = snapshotRbxl()
+            for p in pairs(afterSnap) do
+                if not beforeSnap[p] then return p end
+            end
+        end
         return nil
     end
 
@@ -679,6 +722,7 @@ function PlaceKit.export(selected, hooks)
         local err1 = tostring(result)
         ok, result = pcall(native, {
             FilePath = path,
+            FileName = safeBase,
             IgnoreList = ignore,
             ShowStatus = true,
             SavePlayers = false,
@@ -696,7 +740,7 @@ function PlaceKit.export(selected, hooks)
     if ok then
         finalPath = locateOutput(result)
         if not finalPath then
-            note("saveinstance executor", "saveinstance selesai tetapi file tidak muncul")
+            note("saveinstance executor", "saveinstance selesai tetapi file tidak muncul (result=" .. tostring(result) .. ", target=" .. tostring(path) .. ")")
         end
     end
 
