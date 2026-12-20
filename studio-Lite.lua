@@ -1,5 +1,5 @@
 -- IKYY IMPORTER + UI PANEL (by ikyyXD / @sptzyy)
--- Mendukung import .rbxl, .rbxlx (tanpa export & tanpa Firebase)
+-- Mendukung import .rbxl, .rbxlx | Source Lua bersih | Input awal kosong
 
 if not game:IsLoaded() then
     game.Loaded:Wait()
@@ -665,7 +665,6 @@ local RBXLImporter = (function()
         end
     end
 
-    -- [Bagian binOpen/binLoad/binColumns/xmlWalk/buildMini/nativeLoad tetap sama seperti aslinya]
     do
         local band, rshift, rrotate = bit32.band, bit32.rshift, bit32.rrotate
         local readu8, readu16, readi16, readu32, readi32 = buffer.readu8, buffer.readu16, buffer.readi16, buffer.readu32, buffer.readi32
@@ -960,7 +959,6 @@ local RBXLImporter = (function()
         }
     end
 
-    -- XML parser
     do
         local find, sub, byte, gsub, match, gmatch = string.find, string.sub, string.byte, string.gsub, string.match, string.gmatch
         local char, concat = string.char, table.concat
@@ -1094,7 +1092,6 @@ local RBXLImporter = (function()
         function S.detectFormat(head) if sub(head, 1, 8) == "<roblox!" then return "binary" end; if find(head, "<roblox", 1, true) then return "xml" end; return nil end
     end
 
-    -- Property applier + Source pipeline
     do
         local readu8, readu32, readi32, readf32, readf64, readstring = buffer.readu8, buffer.readu32, buffer.readi32, buffer.readf32, buffer.readf64, buffer.readstring
         local function setter(i, n, v) i[n] = v end
@@ -1213,16 +1210,21 @@ local RBXLImporter = (function()
             return S.fn and S.fn(name) or nil
         end
 
-        local function normSource(s)
+        local function stripMarkup(s)
             if type(s) ~= "string" then return "" end
-            return (string.gsub(s, "\r\n", "\n"))
+            local out = string.gsub(s, "\r\n", "\n")
+            out = string.gsub(out, "<%/?%a+[^>]*>", "")
+            local ents = { ["&lt;"] = "<", ["&gt;"] = ">", ["&amp;"] = "&", ["&quot;"] = '"', ["&apos;"] = "'" }
+            out = string.gsub(out, "&%a+;", function(e) return ents[e] or e end)
+            return out
         end
+        S.stripMarkup = stripMarkup
 
         local function srcReadBack(inst, src)
             local okr, got = pcall(function() return inst.Source end)
             if not okr then local gh = hget(); if gh then okr, got = pcall(gh, inst, "Source") end end
             if not okr or type(got) ~= "string" then return nil end
-            return normSource(got) == normSource(src)
+            return stripMarkup(got) == stripMarkup(src)
         end
 
         local function srcAssignOnce(inst, src)
@@ -1272,9 +1274,8 @@ local RBXLImporter = (function()
             return firstHow, firstHow and false or nil
         end
 
-        -- Single source of truth untuk Source script
         local function writeSource(ctx, inst, src)
-            local clean = normSource(src)
+            local clean = stripMarkup(src)
             local reg = S.store()
             local prev = reg[inst]
             if type(prev) ~= "string" or #clean >= #prev then
@@ -1361,9 +1362,8 @@ local RBXLImporter = (function()
         S.setProp = setProp
     end
 
-    -- Studio Lite injection + Hooks + SourceBridge fallback
     do
-        local HOOK_VERSION = "9.8-ikyy"
+        local HOOK_VERSION = "9.9-ikyy"
 
         function S.truncSet()
             S._trunc = S._trunc or setmetatable({}, {__mode = "k"})
@@ -1397,30 +1397,34 @@ local RBXLImporter = (function()
             return ok and env or nil
         end
 
-        local function setTextSafe(obj, text)
-            local ok = pcall(function() obj.Text = text end)
-            pcall(function() obj.ContentText = text end)
-            return ok
+        local function setCleanText(obj, text)
+            local clean = S.stripMarkup(text)
+            local ok = pcall(function()
+                if obj:IsA("TextBox") or obj:IsA("TextLabel") then
+                    obj.RichText = false
+                end
+                obj.Text = clean
+            end)
+            pcall(function() obj.ContentText = clean end)
+            return ok, clean
         end
 
-        local function checkFull(obj, text)
+        local function checkFull(obj, cleanText)
             local got
             pcall(function() got = obj.Text end)
             if type(got) ~= "string" then return false end
-            if got == text then return true end
-            local a = string.gsub(got, "\r", "")
-            local b = string.gsub(text, "\r", "")
-            return a == b
+            return S.stripMarkup(got) == cleanText
         end
 
         local function injectOne(ctx, env, scr, text)
+            local clean = S.stripMarkup(text)
             local isMod = false
             pcall(function() isMod = scr:IsA("ModuleScript") end)
 
             local existing = scr:FindFirstChild("SL_CodeTextBox")
             if existing then
-                setTextSafe(existing, text)
-                if not checkFull(existing, text) then S.truncSet()[scr] = true end
+                setCleanText(existing, clean)
+                if not checkFull(existing, clean) then S.truncSet()[scr] = true end
                 return "ok"
             end
 
@@ -1436,8 +1440,8 @@ local RBXLImporter = (function()
                         clone.Visible = false
                         clone.Parent = scr
                     end)
-                    setTextSafe(clone, text)
-                    if not checkFull(clone, text) then S.truncSet()[scr] = true end
+                    setCleanText(clone, clean)
+                    if not checkFull(clone, clean) then S.truncSet()[scr] = true end
                     return "ok"
                 end
             end
@@ -1445,13 +1449,14 @@ local RBXLImporter = (function()
             local okc, tb = pcall(Instance.new, "TextBox")
             if okc and tb then
                 pcall(function()
-                    tb.Name = "SL_CodeTextBox"; tb.Visible = false; tb.MultiLine = true; tb.ClearTextOnFocus = false; tb.Text = text; tb.Parent = scr
+                    tb.Name = "SL_CodeTextBox"; tb.Visible = false; tb.MultiLine = true; tb.ClearTextOnFocus = false; tb.RichText = false; tb.Text = clean; tb.Parent = scr
                 end)
-                if not checkFull(tb, text) then S.truncSet()[scr] = true end
+                if not checkFull(tb, clean) then S.truncSet()[scr] = true end
                 return "plain"
             end
             return "fail"
         end
+        S.injectOne = injectOne
 
         function S.phaseScripts(ctx, progressFn)
             local q, n = ctx.scriptQ, #ctx.scriptQ
@@ -1460,8 +1465,10 @@ local RBXLImporter = (function()
             for i = 1, n do
                 local scr = q[i]; local text = reg[scr]
                 if scr and text then
+                    local clean = S.stripMarkup(text)
+                    reg[scr] = clean
                     if env then
-                        local r = injectOne(ctx, env, scr, text)
+                        local r = injectOne(ctx, env, scr, clean)
                         if r == "ok" then ctx.stats.slInjected = (ctx.stats.slInjected or 0) + 1
                         elseif r == "plain" then ctx.stats.slPlain = (ctx.stats.slPlain or 0) + 1 end
                     end
@@ -1497,9 +1504,9 @@ local RBXLImporter = (function()
         function S.lookupSource(target, caller)
             local reg = S.store()
             local obj, src = ownerOf(reg, caller)
-            if obj then return src end
+            if obj then return S.stripMarkup(src) end
             for _, o in ipairs(candidates(reg, target)) do
-                local s2 = reg[o]; if type(s2) == "string" and s2 ~= "" then return s2 end
+                local s2 = reg[o]; if type(s2) == "string" and s2 ~= "" then return S.stripMarkup(s2) end
             end
         end
 
@@ -1507,20 +1514,22 @@ local RBXLImporter = (function()
             local reg = S.store()
             local obj = ownerOf(reg, caller) or candidates(reg, target)[1]
             if not obj then return false end
+            local clean = S.stripMarkup(newSource)
             local trunc = S.truncSet()
             local old = reg[obj]
-            if trunc[obj] and type(old) == "string" and #newSource < #old then
+            if trunc[obj] and type(old) == "string" and #clean < #old then
                 return false
             end
-            reg[obj] = newSource
+            reg[obj] = clean
             trunc[obj] = nil
             return true
         end
 
         local moduleCache = setmetatable({}, {__mode = "k"})
         function S.requireModule(module)
-            local src = S.store()[module]
-            if type(src) ~= "string" or src == "" then return false end
+            local raw = S.store()[module]
+            if type(raw) ~= "string" or raw == "" then return false end
+            local src = S.stripMarkup(raw)
             local st = moduleCache[module]
             if st then if st.loading then error("Requested module was required recursively", 2) end; return true, st.value end
             local ls = loadstring
@@ -1622,7 +1631,6 @@ local RBXLImporter = (function()
         end
     end
 
-    -- Runner + Report
     do
         local clock, sub, format, concat = os.clock, string.sub, string.format, table.concat
         local CANCEL = {}; S.CANCEL = CANCEL
@@ -1785,7 +1793,6 @@ local RBXLImporter = (function()
                 local refs, inc = cls.refs, {}; for i = 0, cls.count - 1 do if g.included[refs[i + 1] + 1] then inc[#inc + 1] = i end end
                 if #inc > 0 then
                     local cols, use = S.binColumns(model, cls), {}
-                    -- Pastikan kolom Source diproses lebih dulu untuk script classes
                     table.sort(cols, function(a, b)
                         if a.name == "Source" and b.name ~= "Source" then return true end
                         if b.name == "Source" and a.name ~= "Source" then return false end
@@ -1877,7 +1884,7 @@ local RBXLImporter = (function()
         end
     end
 
-    local M = {version = "1.2-ui-rbxl", EXT = {rbxl = true, rbxlx = true}}
+    local M = {version = "1.3-ui-rbxl-clean-lua", EXT = {rbxl = true, rbxlx = true}, _S = S}
     function M.import(data, opts) return S.runImport(data, opts) end
     function M.scanFiles(dirs, maxDepth, extSet)
         maxDepth = maxDepth or 2; local exts, out, seen = extSet or M.EXT, {}, {}
@@ -1923,7 +1930,7 @@ pcall(function()
     })
 end)
 
--- UI PANEL IKYY (White & Soft Gray + RBXL / RBXLX Import)
+-- UI PANEL IKYY (White & Soft Gray + Editor Lua Bersih Kosong di Awal)
 local function buildImporterPanel(importer)
     local Players = game:GetService("Players")
     local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -1940,6 +1947,7 @@ local function buildImporterPanel(importer)
     local VERSION = "v20.1"
     local slFolder = ReplicatedStorage:FindFirstChild("StudioLiteFolder")
     local serverFuncs = slFolder and slFolder:FindFirstChild("ServerFunctions")
+    local S = importer._S
 
     local C = {
         bg0 = Color3.fromRGB(255, 255, 255), bg1 = Color3.fromRGB(250, 250, 252), bg2 = Color3.fromRGB(244, 244, 247),
@@ -1948,6 +1956,7 @@ local function buildImporterPanel(importer)
         btnWhite = Color3.fromRGB(242, 242, 246), btnWhiteH = Color3.fromRGB(228, 228, 235),
         txt0 = Color3.fromRGB(15, 15, 15), txt1 = Color3.fromRGB(25, 25, 25), txt2 = Color3.fromRGB(55, 55, 55),
         txt3 = Color3.fromRGB(90, 90, 90), ok = Color3.fromRGB(20, 120, 70), warn = Color3.fromRGB(140, 95, 10),
+        edBg = Color3.fromRGB(12, 12, 14), edTxt = Color3.fromRGB(232, 236, 242),
     }
 
     for _, name in ipairs({ "MA_Importer", "LANGZImporterUI", "VNY_Importer", "IKYY_Importer", "IKYY_Importer_Panel" }) do
@@ -1994,15 +2003,17 @@ local function buildImporterPanel(importer)
     local Panel = Instance.new("Frame"); Panel.Name = "MainPanel"; Panel.Size = UDim2.new(0, 360, 0, 360); Panel.Position = UDim2.new(0.5, -180, 0.5, -180); Panel.BackgroundColor3 = C.bg0; Panel.BorderSizePixel = 0; Panel.Visible = false; Panel.ZIndex = 15; Panel.Parent = ScreenGui
     corner(Panel, 12); glow(Panel, C.borderGlow, 1); stroke(Panel, C.border, 1.5)
     local mainCard = Instance.new("Frame"); mainCard.Size = UDim2.new(1, 0, 1, 0); mainCard.BackgroundColor3 = C.bg1; mainCard.BorderSizePixel = 0; mainCard.ZIndex = 16; mainCard.Parent = Panel; corner(mainCard, 12)
-    lbl(mainCard, "IKYY IMPORTER", UDim2.new(1, -52, 0, 18), UDim2.new(0, 12, 0, 10), C.txt0, 12, "GothamBold", "Left")
-    lbl(mainCard, "RBXL / RBXLX (" .. VERSION .. ")", UDim2.new(1, -52, 0, 11), UDim2.new(0, 12, 0, 27), C.txt2, 8, "Gotham", "Left")
+    lbl(mainCard, "IKYY IMPORTER", UDim2.new(1, -90, 0, 18), UDim2.new(0, 12, 0, 10), C.txt0, 12, "GothamBold", "Left")
+    lbl(mainCard, "RBXL / RBXLX (" .. VERSION .. ")", UDim2.new(1, -90, 0, 11), UDim2.new(0, 12, 0, 27), C.txt2, 8, "Gotham", "Left")
 
+    local EditorToggleBtn = mkBtn(Panel, "LUA", UDim2.new(0, 40, 0, 26), UDim2.new(1, -80, 0, 9), C.bg2, C.txt0, 9)
+    corner(EditorToggleBtn, 6); stroke(EditorToggleBtn, C.border, 1); addHover(EditorToggleBtn, C.bg2, C.bg4)
     local CloseBtn = mkBtn(Panel, "X", UDim2.new(0, 26, 0, 26), UDim2.new(1, -36, 0, 9), C.bg2, C.txt0, 11)
     corner(CloseBtn, 6); stroke(CloseBtn, C.border, 1); addHover(CloseBtn, C.bg2, C.bg4)
 
     local leftSearchRow = Instance.new("Frame"); leftSearchRow.Size = UDim2.new(1, -24, 0, 28); leftSearchRow.Position = UDim2.new(0, 12, 0, 44); leftSearchRow.BackgroundColor3 = C.bg2; leftSearchRow.BorderSizePixel = 0; leftSearchRow.ZIndex = 17; leftSearchRow.Parent = mainCard
     corner(leftSearchRow, 7); stroke(leftSearchRow, C.border, 1.2)
-    local leftSearchInput = Instance.new("TextBox"); leftSearchInput.Size = UDim2.new(1, -14, 1, 0); leftSearchInput.Position = UDim2.new(0, 7, 0, 0); leftSearchInput.BackgroundTransparency = 1; leftSearchInput.PlaceholderText = "Search files (.rbxl / .rbxlx)..."; leftSearchInput.PlaceholderColor3 = C.txt3; leftSearchInput.TextColor3 = C.txt0; leftSearchInput.Font = Enum.Font.Gotham; leftSearchInput.TextSize = 10; leftSearchInput.TextXAlignment = Enum.TextXAlignment.Left; leftSearchInput.ClearTextOnFocus = false; leftSearchInput.ZIndex = 18; leftSearchInput.Parent = leftSearchRow
+    local leftSearchInput = Instance.new("TextBox"); leftSearchInput.Size = UDim2.new(1, -14, 1, 0); leftSearchInput.Position = UDim2.new(0, 7, 0, 0); leftSearchInput.BackgroundTransparency = 1; leftSearchInput.Text = ""; leftSearchInput.PlaceholderText = "Search files (.rbxl / .rbxlx)..."; leftSearchInput.PlaceholderColor3 = C.txt3; leftSearchInput.TextColor3 = C.txt0; leftSearchInput.Font = Enum.Font.Gotham; leftSearchInput.TextSize = 10; leftSearchInput.TextXAlignment = Enum.TextXAlignment.Left; leftSearchInput.ClearTextOnFocus = false; leftSearchInput.ZIndex = 18; leftSearchInput.Parent = leftSearchRow
 
     local leftFileScroll = Instance.new("ScrollingFrame"); leftFileScroll.Size = UDim2.new(1, -24, 0, 134); leftFileScroll.Position = UDim2.new(0, 12, 0, 78); leftFileScroll.BackgroundColor3 = C.bg2; leftFileScroll.BorderSizePixel = 0; leftFileScroll.ScrollBarThickness = 3; leftFileScroll.ScrollBarImageColor3 = C.borderHi; leftFileScroll.CanvasSize = UDim2.new(0, 0, 0, 0); leftFileScroll.ZIndex = 17; leftFileScroll.Parent = mainCard
     corner(leftFileScroll, 7); stroke(leftFileScroll, C.border, 1.2)
@@ -2028,6 +2039,35 @@ local function buildImporterPanel(importer)
     local filesInfo = lbl(infoBar, "FILES 0", UDim2.new(0, 72, 1, 0), UDim2.new(0, 0, 0, 0), C.txt1, 8, "Gotham", "Left")
     local mbInfo = lbl(infoBar, "SRC: 0KB", UDim2.new(0, 86, 1, 0), UDim2.new(0, 76, 0, 0), C.txt1, 8, "Gotham", "Left")
     local statusInfo = lbl(infoBar, "LOADED: 0", UDim2.new(0, 92, 1, 0), UDim2.new(1, -92, 0, 0), C.txt1, 8, "Gotham", "Right")
+
+    -- Editor Lua Bersih (selalu kosong sebelum digunakan)
+    local EditorFrame = Instance.new("Frame"); EditorFrame.Name = "LuaEditor"; EditorFrame.Size = UDim2.new(0, 360, 0, 240); EditorFrame.Position = UDim2.new(0.5, 192, 0.5, -120); EditorFrame.BackgroundColor3 = C.edBg; EditorFrame.BorderSizePixel = 0; EditorFrame.Visible = false; EditorFrame.ZIndex = 25; EditorFrame.Parent = ScreenGui
+    corner(EditorFrame, 10); stroke(EditorFrame, C.border, 1.2)
+    local edTop = Instance.new("Frame"); edTop.Size = UDim2.new(1, 0, 0, 30); edTop.BackgroundColor3 = C.bg1; edTop.BorderSizePixel = 0; edTop.ZIndex = 26; edTop.Parent = EditorFrame; corner(edTop, 10)
+    lbl(edTop, "SL CLEAN LUA SOURCE", UDim2.new(1, -96, 1, 0), UDim2.new(0, 10, 0, 0), C.txt0, 9, "GothamBold", "Left")
+    local edClearBtn = mkBtn(edTop, "CLEAR", UDim2.new(0, 48, 0, 20), UDim2.new(1, -82, 0.5, -10), C.bg2, C.txt0, 8); corner(edClearBtn, 5); edClearBtn.ZIndex = 27
+    local edCloseBtn = mkBtn(edTop, "X", UDim2.new(0, 22, 0, 20), UDim2.new(1, -28, 0.5, -10), C.bg2, C.txt0, 9); corner(edCloseBtn, 5); edCloseBtn.ZIndex = 27
+
+    local edScroll = Instance.new("ScrollingFrame"); edScroll.Size = UDim2.new(1, -12, 1, -40); edScroll.Position = UDim2.new(0, 6, 0, 34); edScroll.BackgroundTransparency = 1; edScroll.ScrollBarThickness = 3; edScroll.CanvasSize = UDim2.new(0, 0, 0, 0); edScroll.ZIndex = 26; edScroll.Parent = EditorFrame
+    local edBox = Instance.new("TextBox"); edBox.Size = UDim2.new(1, -4, 1, 0); edBox.BackgroundTransparency = 1; edBox.MultiLine = true; edBox.ClearTextOnFocus = false; edBox.RichText = false; edBox.Text = ""; edBox.PlaceholderText = ""; edBox.TextColor3 = C.edTxt; edBox.Font = Enum.Font.Code; edBox.TextSize = 10; edBox.TextXAlignment = Enum.TextXAlignment.Left; edBox.TextYAlignment = Enum.TextYAlignment.Top; edBox.TextWrapped = true; edBox.ZIndex = 27; edBox.Parent = edScroll
+    edBox:GetPropertyChangedSignal("TextBounds"):Connect(function()
+        edScroll.CanvasSize = UDim2.new(0, 0, 0, math.max(edScroll.AbsoluteSize.Y, edBox.TextBounds.Y + 24))
+    end)
+
+    local function resetEditorInput()
+        pcall(function()
+            edBox.RichText = false
+            edBox.Text = ""
+            edBox.ContentText = ""
+            edScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+        end)
+    end
+    resetEditorInput()
+    leftSearchInput.Text = ""
+
+    edClearBtn.MouseButton1Click:Connect(resetEditorInput)
+    edCloseBtn.MouseButton1Click:Connect(function() EditorFrame.Visible = false end)
+    EditorToggleBtn.MouseButton1Click:Connect(function() EditorFrame.Visible = not EditorFrame.Visible end)
 
     local allFileCards, totalLoaded, busy, cancelled = {}, 0, false, false
 
@@ -2057,6 +2097,7 @@ local function buildImporterPanel(importer)
         selBtn.MouseButton1Click:Connect(function()
             if busy then return end
             busy = true; cancelled = false
+            resetEditorInput()
             selBtn.Text = "LOADING..."; selBtn.TextColor3 = C.txt1
             selectedInfo.Text = "File: " .. fileInfo.name
             progText.TextColor3 = C.warn; setProgress(0.05, "MEMBACA FILE...")
@@ -2082,6 +2123,16 @@ local function buildImporterPanel(importer)
                     totalLoaded += 1; statusInfo.Text = "LOADED: " .. tostring(totalLoaded)
                     setProgress(1, string.format("DONE — %d src (%d direct)", res.scripts or 0, res.scriptsDirect or 0), nil, res.srcBytes or 0)
                     progText.TextColor3 = C.ok
+
+                    if S and S.store then
+                        for obj, src in pairs(S.store()) do
+                            if type(src) == "string" and src ~= "" then
+                                edBox.RichText = false
+                                edBox.Text = S.stripMarkup(src)
+                                break
+                            end
+                        end
+                    end
                 elseif res.cancelled then
                     selBtn.Text = "CANCEL"; selBtn.TextColor3 = C.warn; selBtn.BackgroundColor3 = Color3.fromRGB(250, 238, 215)
                     setProgress(0, "DIBATALKAN"); progText.TextColor3 = C.warn
@@ -2136,6 +2187,10 @@ local function buildImporterPanel(importer)
     local function togglePanel(f)
         panelOpen = (f ~= nil) and f or (not panelOpen)
         Panel.Visible = panelOpen; ActiveDot.BackgroundColor3 = panelOpen and C.ok or C.txt3
+        if not panelOpen then
+            EditorFrame.Visible = false
+            resetEditorInput()
+        end
     end
     ToolbarBtn.MouseButton1Click:Connect(function() togglePanel() end)
     CloseBtn.MouseButton1Click:Connect(function() togglePanel(false) end)
