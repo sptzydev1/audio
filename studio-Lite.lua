@@ -1,5 +1,5 @@
 -- IKYY IMPORTER + UI PANEL (by ikyyXD / @sptzyy)
--- Mode: Import .rbxl / .rbxlx TANPA import Source script | Tanpa ikon LUA | Input awal kosong
+-- Mode: Import .rbxl / .rbxlx TANPA import Source script | Tanpa ikon LUA | Input awal kosong | Anchored asli
 
 if not game:IsLoaded() then
     game.Loaded:Wait()
@@ -1156,7 +1156,7 @@ local RBXLImporter = (function()
                 opts = opts or {}, fail = {}, failList = {}, enumCache = {}, typeCache = {}, classInfo = {},
                 stats = {created = 0, merged = 0, placeholders = 0, propsSet = 0, propsFailed = 0, scripts = 0, scriptsDirect = 0, srcBytes = 0, tags = 0, attrs = 0, meshes = 0},
                 refI = {}, refN = {}, refK = {}, nref = 0, ssI = {}, ssN = {}, ssK = {}, nss = 0,
-                unanchored = {}, meshTemplates = {}, groups = {}, scriptQ = {}, slTemplates = {}, assets = {}, sl = nil, placeholdersByClass = {},
+                meshTemplates = {}, groups = {}, scriptQ = {}, slTemplates = {}, assets = {}, sl = nil, placeholdersByClass = {},
             }
         end
 
@@ -1335,7 +1335,6 @@ local RBXLImporter = (function()
         local SCRIPT_CLASSES = {Script = true, LocalScript = true, ModuleScript = true}
         local IGNORE_SERVICES = {Players = true, NetworkClient = true, NetworkServer = true, CoreGui = true, CorePackages = true, RobloxPluginGuiService = true, Visit = true, DataModel = true, LogService = true, Stats = true}
         local function setterP(i, n, v) i[n] = v end
-        local function getterP(i, n) return i[n] end
         local sess = nil
 
         function S.pace(force)
@@ -1376,14 +1375,6 @@ local RBXLImporter = (function()
             return false
         end
 
-        local function postParts(ctx, inst, ci)
-            if not ci.part then return end
-            if ctx.opts.AnchorDuringLoad ~= false then
-                local okA, a = pcall(getterP, inst, "Anchored")
-                if okA and a == false and pcall(setterP, inst, "Anchored", true) then ctx.unanchored[#ctx.unanchored + 1] = inst end
-            end
-        end
-
         local function realize(ctx, g, idx, className, names, kinds, vals, n, isXml)
             local parentIdx = g.parent[idx]; local mapped = g.inst[idx] ~= nil and g.live[idx] == true; local inst, mode
             if mapped then inst, mode = g.inst[idx], "mapped"
@@ -1399,7 +1390,6 @@ local RBXLImporter = (function()
             local ci = S.classInfo(ctx, className, inst)
             local newInst = S.applyProps(ctx, inst, ci, names, kinds, vals, n, isXml, mode == "mapped" or mode == "merged")
             if newInst ~= inst then inst = newInst; g.inst[idx] = inst end
-            if mode == "new" then postParts(ctx, inst, ci) end
             ctx.classCounts[className] = (ctx.classCounts[className] or 0) + 1
         end
 
@@ -1461,11 +1451,6 @@ local RBXLImporter = (function()
                 if k % 200 == 0 then S.pace() end
             end
             ctx.ssI, ctx.ssN, ctx.ssK, ctx.nss = {}, {}, {}, 0
-        end
-
-        local function restoreAnchors(ctx)
-            local list, n = ctx.unanchored, #ctx.unanchored
-            for i = 1, n do pcall(setterP, list[i], "Anchored", false) end
         end
 
         local function rootName(cls) if cls.isService then return cls.name end; return serviceInstance(cls.name, false) and cls.name or nil end
@@ -1543,7 +1528,7 @@ local RBXLImporter = (function()
         end
 
         function S.runImport(data, opts)
-            opts = opts or {}; opts.Scripts = false
+            opts = opts or {}; opts.Scripts = false; opts.AnchorDuringLoad = false
             local t0, ctx = clock(), S.newCtx(opts); local result = {ok = false, fileName = opts.FileName}
             sess = {budget = opts.Budget or 0.012, cancel = opts.Cancel, yield = opts.Yield, sliceStart = clock(), stage = "BACA", pct = 0, detail = ""}
             sess.report = function() if opts.OnProgress then pcall(opts.OnProgress, sess.stage, sess.pct, sess.detail) end end
@@ -1558,9 +1543,8 @@ local RBXLImporter = (function()
                     runBinary(ctx, S.binLoad(bin))
                 else result.compression = "XML"; runXml(ctx, data) end
                 progress("ASET", 96, ""); sess.report(); S.phaseAssets(ctx)
-                progress("PULIH", 98, ""); restoreAnchors(ctx); progress("SELESAI", 100, ""); sess.report()
+                progress("SELESAI", 100, ""); sess.report()
             end)
-            pcall(restoreAnchors, ctx)
             local st = ctx.stats
             result.ok, result.cancelled = ok, (not ok) and err == CANCEL
             if not ok and not result.cancelled then result.err = tostring(err) end
@@ -1764,6 +1748,7 @@ local function buildImporterPanel(importer)
 
                 local res = importer.import(data, {
                     FileName = fileInfo.name, Scripts = false, Terrain = true, StudioLite = true,
+                    AnchorDuringLoad = false,
                     Cancel = function() return cancelled end,
                     OnProgress = function(stage, pct, detail)
                         setProgress((tonumber(pct) or 0) / 100, string.format("[%s] %s", tostring(stage), tostring(detail or "")))
