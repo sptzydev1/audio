@@ -1,6 +1,6 @@
--- IKYY PANEL (version 1.3) | by ikyyXD / @sptzyy
+-- IKYY PANEL (version 1.4) | by ikyyXD / @sptzyy
 -- Mode: Physics-Only Unanchored Part Access (V1) + Exact Location Physics Spin (V2)
--- Update: Realtime sync bias (priority distance, faster radius claim, wake kick, adaptive budget)
+-- Update: V2 low-latency lock (micro-assist velocity, staged AV, responsive AP)
 
 if not game:IsLoaded() then
     game.Loaded:Wait()
@@ -111,7 +111,7 @@ local VerLbl = Instance.new("TextLabel")
 VerLbl.Size = UDim2.new(1, -64, 0, 12)
 VerLbl.Position = UDim2.new(0, 10, 0, 24)
 VerLbl.BackgroundTransparency = 1
-VerLbl.Text = "version 1.3 • realtime sync"
+VerLbl.Text = "version 1.4 • V2 low-latency"
 VerLbl.TextColor3 = C.txt1
 VerLbl.Font = Enum.Font.Gotham
 VerLbl.TextSize = 9
@@ -183,7 +183,7 @@ V2Btn.Parent = CtrlRow
 corner(V2Btn, 6)
 stroke(V2Btn, C.border, 1)
 
--- Slider speed manual (lemparan V1 / putaran & lock V2)
+-- Slider speed manual
 local LoopBox = Instance.new("Frame")
 LoopBox.Size = UDim2.new(1, -20, 0, 26)
 LoopBox.Position = UDim2.new(0, 10, 0, 78)
@@ -283,10 +283,11 @@ end)
 
 -- Tuning realtime sync + hemat CPU
 local SCAN_INTERVAL = 1.5
-local RADIUS_INTERVAL = 0.25
+local RADIUS_INTERVAL = 0.2
 local BASE_PARTS_PER_TICK = 90
+local V2_PARTS_PER_TICK = 60
 local MAX_DISTANCE = 220
-local WAKE_COOLDOWN = 0.35
+local WAKE_COOLDOWN = 0.25
 
 -- State
 local v1Enabled = false
@@ -422,23 +423,23 @@ local function ensurePartConstraints(part)
     local ap = Instance.new("AlignPosition")
     ap.Attachment0 = att
     ap.Mode = Enum.PositionAlignmentMode.TwoAttachment
-    ap.MaxForce = 5e6
-    ap.MaxVelocity = 350
-    ap.Responsiveness = 180
+    ap.MaxForce = 1e7
+    ap.MaxVelocity = 450
+    ap.Responsiveness = 200
     ap.RigidityEnabled = false
     ap.Enabled = false
     ap.Parent = part
 
     local lv = Instance.new("LinearVelocity")
     lv.Attachment0 = att
-    lv.MaxForce = 5e6
+    lv.MaxForce = 1e7
     lv.RelativeTo = Enum.ActuatorRelativeTo.World
     lv.Enabled = false
     lv.Parent = part
 
     local av = Instance.new("AngularVelocity")
     av.Attachment0 = att
-    av.MaxTorque = 5e6
+    av.MaxTorque = 1e7
     av.RelativeTo = Enum.ActuatorRelativeTo.World
     av.Enabled = false
     av.Parent = part
@@ -627,7 +628,7 @@ CloseBtn.MouseButton1Click:Connect(function()
     Panel.Visible = false
 end)
 
--- Loop realtime sync (prioritas jarak dekat + wake kick)
+-- Loop realtime sync (V2 low-latency lock + prioritas jarak dekat)
 local radiusTick = 0
 local maxDistSq = MAX_DISTANCE * MAX_DISTANCE
 local candidates = {}
@@ -681,12 +682,15 @@ RunService.Heartbeat:Connect(function(dt)
         return a.distSq < b.distSq
     end)
 
-    local budget = math.min(#candidates, BASE_PARTS_PER_TICK)
-    local v2Spin = Vector3.new(0, 12 + speedAlpha * 72, 0)
+    local cap = v2Enabled and V2_PARTS_PER_TICK or BASE_PARTS_PER_TICK
+    local budget = math.min(#candidates, cap)
+
+    local v2Spin = Vector3.new(0, 14 + speedAlpha * 78, 0)
     local v1Spin = Vector3.new(0, 8 + speedAlpha * 56, 0)
     local v1ThrowSpeed = 55 + speedAlpha * 340
-    local v2MaxVel = 120 + speedAlpha * 600
-    local v2Resp = 110 + speedAlpha * 240
+    local v2MaxVel = 220 + speedAlpha * 680
+    local v2Resp = 175 + speedAlpha * 25
+    local v2AssistSpeed = 90 + speedAlpha * 280
 
     for i = 1, budget do
         local item = candidates[i]
@@ -694,13 +698,6 @@ RunService.Heartbeat:Connect(function(dt)
         local targetRoot = item.root
         local distSq = item.distSq
         local pack = ensurePartConstraints(part)
-
-        if now - pack.lastWake >= WAKE_COOLDOWN then
-            pack.lastWake = now
-            if part.AssemblyLinearVelocity.Magnitude < 1 then
-                part.AssemblyLinearVelocity = Vector3.new(0, 1.5, 0)
-            end
-        end
 
         if v2Enabled then
             local rootAtt = getPooledRootAttachment(targetRoot)
@@ -712,9 +709,24 @@ RunService.Heartbeat:Connect(function(dt)
             pack.ap.Responsiveness = v2Resp
             pack.ap.MaxVelocity = v2MaxVel
             pack.ap.Attachment1 = rootAtt
-            pack.av.Enabled = true
-            pack.av.AngularVelocity = v2Spin
+
+            -- Micro-assist saat jarak masih jauh agar tidak rubber-banding
+            if distSq > 16 and (now - pack.lastWake >= WAKE_COOLDOWN) then
+                pack.lastWake = now
+                local delta = targetRoot.Position - part.Position
+                part.AssemblyLinearVelocity = delta.Unit * v2AssistSpeed
+                pack.av.Enabled = false
+            else
+                pack.av.Enabled = true
+                pack.av.AngularVelocity = v2Spin
+            end
         else
+            if now - pack.lastWake >= WAKE_COOLDOWN then
+                pack.lastWake = now
+                if part.AssemblyLinearVelocity.Magnitude < 1 then
+                    part.AssemblyLinearVelocity = Vector3.new(0, 1.5, 0)
+                end
+            end
             if pack.mode ~= "V1" then
                 pack.mode = "V1"
                 pack.ap.Enabled = false
