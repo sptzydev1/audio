@@ -1,6 +1,6 @@
--- IKYY PANEL (version 1.2) | by ikyyXD / @sptzyy
+-- IKYY PANEL (version 1.3) | by ikyyXD / @sptzyy
 -- Mode: Physics-Only Unanchored Part Access (V1) + Exact Location Physics Spin (V2)
--- Update: Manual speed slider (V1 throw/spin & V2 lock/spin), incremental scan, low-CPU
+-- Update: Realtime sync bias (priority distance, faster radius claim, wake kick, adaptive budget)
 
 if not game:IsLoaded() then
     game.Loaded:Wait()
@@ -111,7 +111,7 @@ local VerLbl = Instance.new("TextLabel")
 VerLbl.Size = UDim2.new(1, -64, 0, 12)
 VerLbl.Position = UDim2.new(0, 10, 0, 24)
 VerLbl.BackgroundTransparency = 1
-VerLbl.Text = "version 1.2 • manual speed"
+VerLbl.Text = "version 1.3 • realtime sync"
 VerLbl.TextColor3 = C.txt1
 VerLbl.Font = Enum.Font.Gotham
 VerLbl.TextSize = 9
@@ -229,7 +229,7 @@ LoopKnob.BackgroundColor3 = C.bg0
 LoopKnob.BorderSizePixel = 0
 LoopKnob.Parent = LoopTrack
 corner(LoopKnob, 7)
-stroke(LoopKnob, C.txt0, 1.5)
+local LoopKnobStroke = stroke(LoopKnob, C.txt0, 1.5)
 
 -- Search player
 local SearchBox = Instance.new("TextBox")
@@ -281,25 +281,25 @@ ListLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
     ListScroll.CanvasSize = UDim2.new(0, 0, 0, ListLayout.AbsoluteContentSize.Y + 10)
 end)
 
--- Tuning anti-delay / anti-frame / anti-CPU
-local SCAN_INTERVAL = 2.2
-local RADIUS_INTERVAL = 0.75
-local MAX_PARTS_PER_TICK = 65
-local MAX_DISTANCE = 450
+-- Tuning realtime sync + hemat CPU
+local SCAN_INTERVAL = 1.5
+local RADIUS_INTERVAL = 0.25
+local BASE_PARTS_PER_TICK = 90
+local MAX_DISTANCE = 220
+local WAKE_COOLDOWN = 0.35
 
 -- State
 local v1Enabled = false
 local v2Enabled = false
-local speedAlpha = 0.28 -- 0.0 .. 1.0 (dikontrol manual oleh user)
+local speedAlpha = 0.28
 local slidingSpeed = false
 local selectedPlayers = {}
 local playerRows = {}
 local cachedParts = {}
-local scanCursor = 1
 local isScanning = false
 local lastScanTime = 0
-local partConstraints = {} -- [BasePart] = { att, ap, lv, av, mode }
-local rootAttachments = {} -- [BasePart] = Attachment (di-pool per root)
+local partConstraints = {}
+local rootAttachments = {}
 local activeChar = nil
 
 local function setSpeedAlpha(alpha)
@@ -319,7 +319,7 @@ end
 local function syncSliderColor()
     local active = v1Enabled or v2Enabled
     LoopBar.BackgroundColor3 = active and C.ok or C.txt0
-    stroke(LoopKnob, active and C.ok or C.txt0, 1.5)
+    LoopKnobStroke.Color = active and C.ok or C.txt0
 end
 
 setSpeedAlpha(speedAlpha)
@@ -343,8 +343,8 @@ local function isOwnCharacterPart(part)
     return activeChar ~= nil and part:IsDescendantOf(activeChar)
 end
 
-local function schedulePartScan(now)
-    if isScanning or (now - lastScanTime < SCAN_INTERVAL and #cachedParts > 0) then
+local function schedulePartScan(now, force)
+    if isScanning or (not force and now - lastScanTime < SCAN_INTERVAL and #cachedParts > 0) then
         return
     end
     isScanning = true
@@ -359,14 +359,11 @@ local function schedulePartScan(now)
             if inst:IsA("BasePart") and not inst.Anchored and not isOwnCharacterPart(inst) then
                 list[#list + 1] = inst
             end
-            if i % 600 == 0 then
+            if i % 800 == 0 then
                 task.wait()
             end
         end
         cachedParts = list
-        if scanCursor > #cachedParts then
-            scanCursor = 1
-        end
         isScanning = false
     end)
 end
@@ -425,27 +422,28 @@ local function ensurePartConstraints(part)
     local ap = Instance.new("AlignPosition")
     ap.Attachment0 = att
     ap.Mode = Enum.PositionAlignmentMode.TwoAttachment
-    ap.MaxForce = 1e6
-    ap.MaxVelocity = 250
-    ap.Responsiveness = 120
+    ap.MaxForce = 5e6
+    ap.MaxVelocity = 350
+    ap.Responsiveness = 180
+    ap.RigidityEnabled = false
     ap.Enabled = false
     ap.Parent = part
 
     local lv = Instance.new("LinearVelocity")
     lv.Attachment0 = att
-    lv.MaxForce = 1e6
+    lv.MaxForce = 5e6
     lv.RelativeTo = Enum.ActuatorRelativeTo.World
     lv.Enabled = false
     lv.Parent = part
 
     local av = Instance.new("AngularVelocity")
     av.Attachment0 = att
-    av.MaxTorque = 1e6
+    av.MaxTorque = 5e6
     av.RelativeTo = Enum.ActuatorRelativeTo.World
     av.Enabled = false
     av.Parent = part
 
-    pack = { att = att, ap = ap, lv = lv, av = av, mode = "" }
+    pack = { att = att, ap = ap, lv = lv, av = av, mode = "", lastWake = 0 }
     partConstraints[part] = pack
     return pack
 end
@@ -553,7 +551,7 @@ local function setV1(state)
     syncSliderColor()
     if v1Enabled then
         claimSimulationRadius()
-        schedulePartScan(os.clock())
+        schedulePartScan(os.clock(), true)
     elseif not v2Enabled then
         cleanupConstraints()
     end
@@ -567,7 +565,7 @@ local function setV2(state)
     syncSliderColor()
     if v2Enabled then
         claimSimulationRadius()
-        schedulePartScan(os.clock())
+        schedulePartScan(os.clock(), true)
     elseif not v1Enabled then
         cleanupConstraints()
     end
@@ -583,7 +581,7 @@ Players.PlayerRemoving:Connect(function(plr)
     refreshPlayerList()
 end)
 
--- Slider manual drag (prioritas di atas drag panel)
+-- Slider manual drag
 LoopTrack.InputBegan:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
         slidingSpeed = true
@@ -629,8 +627,10 @@ CloseBtn.MouseButton1Click:Connect(function()
     Panel.Visible = false
 end)
 
--- Loop utama hemat CPU (mengikuti slider manual + status V1/V2)
+-- Loop realtime sync (prioritas jarak dekat + wake kick)
 local radiusTick = 0
+local maxDistSq = MAX_DISTANCE * MAX_DISTANCE
+local candidates = {}
 
 RunService.Heartbeat:Connect(function(dt)
     if not v1Enabled and not v2Enabled then return end
@@ -644,7 +644,7 @@ RunService.Heartbeat:Connect(function(dt)
         claimSimulationRadius()
     end
 
-    schedulePartScan(now)
+    schedulePartScan(now, false)
 
     local totalParts = #cachedParts
     if totalParts == 0 then return end
@@ -653,59 +653,80 @@ RunService.Heartbeat:Connect(function(dt)
     local numTargets = #targets
     if numTargets == 0 then return end
 
-    local v2Spin = Vector3.new(0, 10 + speedAlpha * 60, 0)
-    local v1Spin = Vector3.new(0, 6 + speedAlpha * 48, 0)
-    local v1ThrowSpeed = 40 + speedAlpha * 280
-    local v2MaxVel = 80 + speedAlpha * 520
-    local v2Resp = 60 + speedAlpha * 240
-
-    local processed = 0
-    local checked = 0
-
-    while processed < MAX_PARTS_PER_TICK and checked < totalParts do
-        if scanCursor > totalParts then
-            scanCursor = 1
-        end
-        local part = cachedParts[scanCursor]
-        scanCursor += 1
-        checked += 1
-
+    table.clear(candidates)
+    for i = 1, totalParts do
+        local part = cachedParts[i]
         if part and part.Parent and not part.Anchored then
-            local targetRoot = targets[((scanCursor - 1) % numTargets) + 1]
-            local delta = targetRoot.Position - part.Position
-            local distSq = delta.X * delta.X + delta.Y * delta.Y + delta.Z * delta.Z
-
-            if distSq <= MAX_DISTANCE * MAX_DISTANCE then
-                local pack = ensurePartConstraints(part)
-
-                if v2Enabled then
-                    local rootAtt = getPooledRootAttachment(targetRoot)
-                    if pack.mode ~= "V2" then
-                        pack.mode = "V2"
-                        pack.lv.Enabled = false
-                        pack.ap.Enabled = true
-                    end
-                    pack.ap.Responsiveness = v2Resp
-                    pack.ap.MaxVelocity = v2MaxVel
-                    pack.ap.Attachment1 = rootAtt
-                    pack.av.Enabled = true
-                    pack.av.AngularVelocity = v2Spin
-                else
-                    if pack.mode ~= "V1" then
-                        pack.mode = "V1"
-                        pack.ap.Enabled = false
-                        pack.lv.Enabled = true
-                    end
-                    pack.av.Enabled = true
-                    pack.av.AngularVelocity = v1Spin
-                    if distSq > 0.04 then
-                        local dist = math.sqrt(distSq)
-                        pack.lv.VectorVelocity = (delta / dist) * v1ThrowSpeed
-                    else
-                        pack.lv.VectorVelocity = Vector3.zero
-                    end
+            local bestDistSq = math.huge
+            local bestRoot = nil
+            local pPos = part.Position
+            for t = 1, numTargets do
+                local root = targets[t]
+                local d = root.Position - pPos
+                local dSq = d.X * d.X + d.Y * d.Y + d.Z * d.Z
+                if dSq < bestDistSq then
+                    bestDistSq = dSq
+                    bestRoot = root
                 end
-                processed += 1
+            end
+            if bestRoot and bestDistSq <= maxDistSq then
+                candidates[#candidates + 1] = { part = part, root = bestRoot, distSq = bestDistSq }
+            end
+        end
+    end
+
+    if #candidates == 0 then return end
+
+    table.sort(candidates, function(a, b)
+        return a.distSq < b.distSq
+    end)
+
+    local budget = math.min(#candidates, BASE_PARTS_PER_TICK)
+    local v2Spin = Vector3.new(0, 12 + speedAlpha * 72, 0)
+    local v1Spin = Vector3.new(0, 8 + speedAlpha * 56, 0)
+    local v1ThrowSpeed = 55 + speedAlpha * 340
+    local v2MaxVel = 120 + speedAlpha * 600
+    local v2Resp = 110 + speedAlpha * 240
+
+    for i = 1, budget do
+        local item = candidates[i]
+        local part = item.part
+        local targetRoot = item.root
+        local distSq = item.distSq
+        local pack = ensurePartConstraints(part)
+
+        if now - pack.lastWake >= WAKE_COOLDOWN then
+            pack.lastWake = now
+            if part.AssemblyLinearVelocity.Magnitude < 1 then
+                part.AssemblyLinearVelocity = Vector3.new(0, 1.5, 0)
+            end
+        end
+
+        if v2Enabled then
+            local rootAtt = getPooledRootAttachment(targetRoot)
+            if pack.mode ~= "V2" then
+                pack.mode = "V2"
+                pack.lv.Enabled = false
+                pack.ap.Enabled = true
+            end
+            pack.ap.Responsiveness = v2Resp
+            pack.ap.MaxVelocity = v2MaxVel
+            pack.ap.Attachment1 = rootAtt
+            pack.av.Enabled = true
+            pack.av.AngularVelocity = v2Spin
+        else
+            if pack.mode ~= "V1" then
+                pack.mode = "V1"
+                pack.ap.Enabled = false
+                pack.lv.Enabled = true
+            end
+            pack.av.Enabled = true
+            pack.av.AngularVelocity = v1Spin
+            if distSq > 0.04 then
+                local delta = targetRoot.Position - part.Position
+                pack.lv.VectorVelocity = delta.Unit * v1ThrowSpeed
+            else
+                pack.lv.VectorVelocity = Vector3.zero
             end
         end
     end
