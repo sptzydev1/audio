@@ -1,4 +1,4 @@
--- PlaceKit + IKYY UI (Standalone Export / Copy Map)
+-- PlaceKit + IKYY UI (No Firebase, Unlimited, by ikyy)
 if not game:IsLoaded() then
     game.Loaded:Wait()
 end
@@ -11,7 +11,6 @@ end
 
 local Players            = game:GetService("Players")
 local Workspace          = game:GetService("Workspace")
-local ReplicatedStorage  = game:GetService("ReplicatedStorage")
 local HttpService        = game:GetService("HttpService")
 local MarketplaceService = game:GetService("MarketplaceService")
 local UserInputService   = game:GetService("UserInputService")
@@ -26,7 +25,7 @@ end
 
 local CoreDest = (pcall(function() return CoreGui.Name end) and CoreGui)
     or LP:WaitForChild("PlayerGui")
-local VERSION = "r2.1.10-UI"
+local VERSION = "r2.1.10-NOFB"
 
 local ENV = _G
 pcall(function()
@@ -49,7 +48,6 @@ local makefolder   = getFn("makefolder")
 local isfolder     = getFn("isfolder")
 local isfile       = getFn("isfile")
 local writefile    = getFn("writefile")
-local readfile     = getFn("readfile")
 local loadstringFn = getFn("loadstring") or loadstring
 
 -- ════════════════════════════════
@@ -164,14 +162,6 @@ end
 --   SOURCE BRIDGE FALLBACK
 -- ════════════════════════════════
 local SourceBridge = ENV.SourceBridge or {
-    store = function()
-        local t = ENV.ScriptStore
-        if type(t) ~= "table" then
-            t = setmetatable({}, { __mode = "k" })
-            ENV.ScriptStore = t
-        end
-        return t
-    end,
     isSLInternal = function(inst)
         local ok, r = pcall(function()
             local n = inst.Name
@@ -200,25 +190,8 @@ local SourceBridge = ENV.SourceBridge or {
         end
         return list
     end,
-    newSession = function() end,
-    prefetch = function(root, progress)
-        local scripts = {}
-        local ok, desc = pcall(function() return root:GetDescendants() end)
-        if ok then
-            for _, d in ipairs(desc) do
-                local c = d.ClassName
-                if c == "Script" or c == "LocalScript" or c == "ModuleScript" then
-                    scripts[#scripts + 1] = d
-                end
-            end
-        end
-        if progress then pcall(progress, #scripts, #scripts) end
-        return { total = #scripts, exact = 0, decompiled = 0, unavailable = #scripts, kinds = {}, internal = 0 }, {}
-    end,
 }
 
-local EXACT_SOURCE_ONLY = true
-local readBestScriptSource = getFn("CMR_readBestScriptSource") or SourceBridge.read
 local ENGINE_SOURCE = ENV.CMR_ENGINE_SOURCE
 local engineExport = nil
 local engineLoading = false
@@ -237,10 +210,6 @@ local function loadEngine()
         return nil, "loadstring() tidak tersedia."
     end
     engineLoading = true
-    pcall(function()
-        ENV.CMR_readBestScriptSource = readBestScriptSource
-        ENV.CMR_exactSourceOnly = EXACT_SOURCE_ONLY
-    end)
     local okCompile, loader, compileErr = pcall(loadstringFn, ENGINE_SOURCE, "Embedded_RBXM_Serializer")
     if not okCompile or type(loader) ~= "function" then
         engineLoading = false
@@ -517,22 +486,6 @@ function PlaceKit.scanEntry(e)
     PlaceKit.recount(e)
 end
 
-function PlaceKit.setSourceMode(strict, bag, recovered)
-    pcall(function()
-        ENV.CMR_readBestScriptSource = readBestScriptSource
-        ENV.CMR_exactSourceOnly = (strict == true)
-        ENV.CMR_blankUnreadable = (strict ~= true)
-        ENV.CMR_decompileFallback = false
-        ENV.CMR_unreadableScripts = bag
-        ENV.CMR_recoveredScripts = recovered
-        ENV.CMR_cancel = false
-    end)
-end
-
-function PlaceKit.cancel()
-    pcall(function() ENV.CMR_cancel = true end)
-end
-
 function PlaceKit.buildIgnore(list)
     local ignore, seen = {}, {}
     local function add(inst)
@@ -682,18 +635,14 @@ function PlaceKit.export(selected, hooks)
     end
     local count = #processing
     if count == 0 then return false, "tidak ada service dipilih", {} end
-    if type(hooks.order) == "function" then pcall(hooks.order, processing) end
 
     local S = {
         fraction = 0, stage = "engine", title = "Memuat engine", detail = "",
         row = nil, rowState = nil, rowFraction = 0,
-        items = 0, scripts = 0, unreadable = 0, recovered = 0, services = count, bytes = 0,
+        items = 0, scripts = 0, services = count, bytes = 0,
     }
-    local lastPush = 0
     local function push(force)
-        if type(hooks.update) ~= "function" then return end
-        local now = os.clock()
-        if force or now - lastPush >= 0.05 then lastPush = now; pcall(hooks.update, S) end
+        if type(hooks.update) == "function" then pcall(hooks.update, S) end
     end
     push(true)
 
@@ -709,200 +658,105 @@ function PlaceKit.export(selected, hooks)
     local baseName = PlaceKit.resolveFileName(hooks.fileName)
     local path = nextFilePath(baseName, dir, ".rbxl")
 
-    local instances, virtualSpecs, idxOf, weights, sumW = {}, {}, {}, {}, 0
-    for i, entry in ipairs(processing) do
-        local w = (tonumber(entry.items) or 0) + 25
-        weights[i] = w
-        sumW += w
+    local instances, virtualSpecs = {}, {}
+    for _, entry in ipairs(processing) do
         if isVirtual(entry) then
             local children = {}
             for _, k in ipairs(entry.kids) do
                 if entry.excluded[k.inst] ~= true then children[#children + 1] = k.inst end
             end
-            virtualSpecs[#virtualSpecs + 1] = { Name = entry.name, ClassName = entry.name, Children = children, index = i }
+            virtualSpecs[#virtualSpecs + 1] = { Name = entry.name, ClassName = entry.name, Children = children }
         else
             instances[#instances + 1] = entry.instance
-            idxOf[entry.instance] = i
         end
     end
 
-    local SERVICES_SHARE, ENCODE_SHARE = 0.55, 0.35
-    local function baseFraction(i)
-        local acc = 0
-        for k = 1, i - 1 do acc += weights[k] end
-        return acc / sumW
-    end
-    local function svcFraction(i, sub)
-        return SERVICES_SHARE * (baseFraction(i) + (weights[i] / sumW) * sub)
-    end
-    local function indexFor(root)
-        local i = idxOf[root]
-        if i then return i end
-        for _, spec in ipairs(virtualSpecs) do
-            if spec.Node == root then idxOf[root] = spec.index; return spec.index end
-        end
-        return nil
-    end
-
-    local unreadable, recovered = {}, {}
-    SourceBridge.newSession()
     local ignore = PlaceKit.buildIgnore(processing)
-    local currentIdx, baseCount = 0, 0
-
-    local function onProgress(info)
-        local ph = info.phase
-        if ph == "collect" then
-            local i = indexFor(info.root)
-            if not i then return end
-            local entry = processing[i]
-            if info.state == "start" then
-                currentIdx = i; baseCount = info.count or 0
-                S.stage = "services"; S.row, S.rowState, S.rowFraction = i, "script", 0
-                S.title = "Membaca script " .. entry.name
-                S.detail = "Service " .. i .. " dari " .. count
-                S.fraction = svcFraction(i, 0); push(true)
-                local roots = {}
-                if entry.instance then roots[#roots + 1] = entry.instance end
-                if isVirtual(entry) then
-                    for _, m in ipairs(entry.mirrors) do roots[#roots + 1] = m.inst end
-                end
-                for ti, root in ipairs(roots) do
-                    local okP, stats = pcall(SourceBridge.prefetch, root, function(done, total, note)
-                        local part = (total > 0) and (done / total) or 1
-                        local sub = ((ti - 1) + part) / #roots
-                        S.rowFraction = 0.25 * sub; S.fraction = svcFraction(i, 0.25 * sub)
-                        if note then S.detail = note end
-                        push(note ~= nil)
-                    end, true)
-                    if okP and type(stats) == "table" then
-                        S.scripts += stats.total; S.unreadable += stats.unavailable
-                        S.recovered = (S.recovered or 0) + (stats.decompiled or 0)
-                    end
-                end
-                S.rowState, S.rowFraction = "item", 0.25
-                S.title = "Mengumpulkan " .. entry.name; S.fraction = svcFraction(i, 0.25); push(true)
-            elseif info.state == "tick" then
-                local got = (info.count or 0) - baseCount
-                local est = math.max(1, tonumber(entry.items) or 1)
-                local sub = math.min(0.98, got / est)
-                S.items = info.count or 0; S.rowFraction = 0.25 + 0.75 * sub
-                S.detail = entry.name .. "  -  " .. math.floor(got) .. " item"
-                S.fraction = svcFraction(i, 0.25 + 0.75 * sub); push(false)
-            elseif info.state == "done" then
-                local got = (info.count or 0) - baseCount
-                S.items = info.count or 0; S.row, S.rowState, S.rowFraction = i, "done", 1
-                S.detail = entry.name .. "  -  " .. math.floor(got) .. " item"
-                S.fraction = svcFraction(i, 1)
-                if i == count then S.title = "Menyiapkan file RBXL" end
-                push(true)
-            end
-        elseif ph == "encode" then
-            local idx = info.index or 0; local tot = math.max(1, info.total or 1)
-            S.stage = "encode"; S.row = nil; S.title = "Menyusun file RBXL"
-            S.detail = tostring(info.class) .. "  -  " .. math.floor(info.n or 0) .. " objek  (" .. idx .. "/" .. tot .. ")"
-            S.fraction = SERVICES_SHARE + ENCODE_SHARE * (idx / tot); push(true)
-        elseif ph == "write" then
-            local written = info.written or 0; local tot = math.max(1, info.total or 1)
-            S.stage = "write"; S.row = nil; S.title = "Menulis file"
-            S.detail = string.format("%.1f / %.1f MB", written / 1048576, tot / 1048576)
-            S.bytes = tot; S.fraction = SERVICES_SHARE + ENCODE_SHARE + (1 - SERVICES_SHARE - ENCODE_SHARE) * math.min(1, written / tot); push(true)
-        end
-    end
-
     local options = {
         mode = "invalid", ExtraInstances = instances, VirtualRoots = virtualSpecs,
         IsModel = false, Binary = true, XML = false, FilePath = path, IgnoreList = ignore,
-        OnProgress = onProgress, YieldSlice = PlaceKit.YIELD_SLICE, AvoidFileOverwrite = false,
+        YieldSlice = PlaceKit.YIELD_SLICE, AvoidFileOverwrite = false,
         IgnoreDefaultProperties = true, IgnoreNotArchivable = false, NilInstances = false,
         SavePlayers = false, SavePlayerCharacters = false, RemovePlayerCharacters = true,
-        ShowStatus = false, ReadMe = false, Decompile = false, DecompileTimeout = 8,
-        BytecodeTimeout = 4, DecompileJobless = false, scriptcache = true, SaveBytecode = false,
-        AlternativeWritefile = true, IgnoreDefaultPlayerScripts = true, SafeMode = false,
+        ShowStatus = true, ReadMe = false, Decompile = false,
     }
 
     local started = os.clock()
-    local finalPath, usedEngine, userCancelled = nil, nil, false
+    local finalPath, usedEngine = nil, nil
     local failures = {}
     local function note(tag, msg)
-        msg = tostring(msg or "penyebab tidak diketahui")
-        failures[#failures + 1] = { tag = tag, msg = msg, short = msg:match("^[^\n]*") or msg }
-    end
-    local function cancelledText(text)
-        return type(text) == "string" and text:find("CMR_CANCELLED", 1, true) ~= nil
+        failures[#failures + 1] = { tag = tag, msg = tostring(msg or "gagal"), short = tostring(msg or "gagal"):match("^[^\n]*") or "gagal" }
     end
     local function fileExists(p)
-        if type(isfile) ~= "function" then return true end
+        if type(isfile) ~= "function" then return false end
         local e = false; pcall(function() e = (isfile(p) == true) end); return e
     end
     local function locateOutput(result)
         local cand = {}
         if type(result) == "string" and result ~= "" then cand[#cand + 1] = result end
-        cand[#cand + 1] = path; cand[#cand + 1] = path .. ".rbxl"
+        cand[#cand + 1] = path
+        cand[#cand + 1] = path .. ".rbxl"
+        cand[#cand + 1] = "workspace/" .. sanitizeFileName(baseName) .. ".rbxl"
+        cand[#cand + 1] = "Delta/Workspace/" .. sanitizeFileName(baseName) .. ".rbxl"
         for _, p in ipairs(cand) do if fileExists(p) then return p end end
         return nil
-    end
-    local function resetFlags()
-        pcall(function() ENV[path] = nil; ENV.CMR_BUSY = nil; ENV.CMR_lastError = nil end)
-    end
-    local function fallbackOptions()
-        local o = {}; for k, v in pairs(options) do o[k] = v end
-        o.VirtualRoots = nil; o.OnProgress = nil; o.YieldSlice = nil; o.ShowStatus = true; o.Decompile = false
-        return o
     end
 
     local function attemptEmbedded()
         if type(saver) ~= "function" then return false, nil, loadErr or "engine bawaan tidak termuat" end
-        resetFlags(); PlaceKit.setSourceMode(false, unreadable, recovered)
         local ok, result = pcall(saver, options)
-        local lastErr = nil; pcall(function() lastErr = ENV.CMR_lastError; userCancelled = (ENV.CMR_cancel == true) end)
-        PlaceKit.setSourceMode(true, nil); resetFlags()
         if not ok then return false, nil, tostring(result) end
-        if lastErr then return false, nil, tostring(lastErr) end
         local found = locateOutput(result)
-        if not found then return false, nil, "engine selesai tanpa error tetapi file tidak muncul" end
+        if not found then return false, nil, "file tidak muncul setelah export" end
         return true, found, nil
     end
 
     local function attemptNative()
-        if #instances == 0 then return false, nil, "engine cadangan tidak mendukung service virtual Studio Lite" end
         local native = getFn("saveinstance")
         if type(native) ~= "function" then return false, nil, "executor ini tidak punya saveinstance" end
-        S.stage, S.row, S.title, S.detail, S.fraction = "write", nil, "Engine cadangan (saveinstance)", "Menyalin map...", 0.6
-        push(true); resetFlags()
-        local ok, result = pcall(native, fallbackOptions())
-        resetFlags()
+        S.stage, S.title, S.detail, S.fraction = "write", "Engine cadangan (saveinstance)", "Menyalin map...", 0.65
+        push(true)
+        local ok, result = pcall(native, {
+            FilePath = path,
+            IgnoreList = ignore,
+            ShowStatus = true,
+            SavePlayers = false,
+            RemovePlayerCharacters = true,
+        })
+        if not ok then
+            ok, result = pcall(native)
+        end
         if not ok then return false, nil, tostring(result) end
         local found = locateOutput(result)
         if not found then return false, nil, "saveinstance selesai tetapi file tidak muncul" end
         return true, found, nil
     end
 
-    local wasCancelled = false
-    for i, eng in ipairs({ { tag = "engine bawaan", run = attemptEmbedded }, { tag = "saveinstance executor", run = attemptNative } }) do
+    for i, eng in ipairs({
+        { tag = "engine bawaan", run = attemptEmbedded },
+        { tag = "saveinstance executor", run = attemptNative },
+    }) do
         local callOK, ok, found, err = pcall(eng.run)
         if not callOK then
-            if cancelledText(ok) then wasCancelled = true; break end
             note(eng.tag, ok)
         elseif ok then
-            finalPath = found; if i > 1 then usedEngine = eng.tag end; break
+            finalPath = found
+            if i > 1 then usedEngine = eng.tag end
+            break
         else
-            if cancelledText(err) then wasCancelled = true; break end
             note(eng.tag, err)
         end
-        if userCancelled then wasCancelled = true; break end
     end
-    resetFlags(); PlaceKit.setSourceMode(true, nil)
 
-    if wasCancelled then return false, "dibatalkan", { cancelled = true, row = currentIdx } end
     if not finalPath then
         local okLog, logPath = pcall(PlaceKit.writeDiagnostics, dir, failures)
         local first = failures[1]
         local msg = first and ("[" .. tostring(first.tag) .. "] " .. first.short) or "export gagal"
         if #failures > 1 then msg = msg .. " (+" .. (#failures - 1) .. " cadangan gagal)" end
-        return false, msg, { row = currentIdx, log = okLog and logPath or nil }
+        return false, msg, { log = okLog and logPath or nil }
     end
 
-    S.fraction, S.stage, S.row, S.title, S.detail = 1, "done", nil, "Selesai", ""
+    S.fraction, S.stage, S.title, S.detail = 1, "done", "Selesai", ""
     push(true)
     return true, finalPath, {
         name = tostring(finalPath):match("[^/\\]+$") or tostring(finalPath),
@@ -912,7 +766,7 @@ function PlaceKit.export(selected, hooks)
 end
 
 -- ════════════════════════════════
---   IKYY UI (PERSIS SEPERTI CONTOH)
+--   IKYY UI (360x360)
 -- ════════════════════════════════
 for _, name in ipairs({ "MA_Importer", "LANGZImporterUI", "VNY_Importer", "IKYY_Importer", "IKYY_PlaceKit" }) do
     local old = CoreDest:FindFirstChild(name)
@@ -928,96 +782,62 @@ ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 ScreenGui.Parent = CoreDest
 
 local function corner(p, r)
-    local c = Instance.new("UICorner")
-    c.CornerRadius = UDim.new(0, r or 7)
-    c.Parent = p
-    return c
+    local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(0, r or 7); c.Parent = p; return c
 end
-
 local function glow(p, col, th)
     local s = Instance.new("UIStroke")
-    s.Color = col or C.borderGlow
-    s.Thickness = (th or 1) + 1
-    s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-    s.Transparency = 0.35
-    s.Parent = p
-    return s
+    s.Color = col or C.borderGlow; s.Thickness = (th or 1) + 1
+    s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border; s.Transparency = 0.35; s.Parent = p; return s
 end
-
 local function stroke(p, col, th)
     local s = Instance.new("UIStroke")
-    s.Color = col or C.border
-    s.Thickness = th or 1.2
-    s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-    s.Parent = p
-
-    local gradient = Instance.new("UIGradient")
-    gradient.Name = "IKYYShimmer"
-    gradient.Color = ColorSequence.new({
+    s.Color = col or C.border; s.Thickness = th or 1.2; s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border; s.Parent = p
+    local g = Instance.new("UIGradient")
+    g.Name = "IKYYShimmer"
+    g.Color = ColorSequence.new({
         ColorSequenceKeypoint.new(0,   Color3.fromRGB(225, 225, 232)),
         ColorSequenceKeypoint.new(0.4, Color3.fromRGB(245, 245, 250)),
         ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 255, 255)),
         ColorSequenceKeypoint.new(0.6, Color3.fromRGB(245, 245, 250)),
         ColorSequenceKeypoint.new(1,   Color3.fromRGB(225, 225, 232)),
     })
-    gradient.Rotation = 120
-    gradient.Parent = s
-
+    g.Rotation = 120; g.Parent = s
     task.spawn(function()
-        gradient.Offset = Vector2.new(-1, 0)
-        TweenService:Create(
-            gradient,
-            TweenInfo.new(2.5, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1),
-            { Offset = Vector2.new(1, 0) }
-        ):Play()
+        g.Offset = Vector2.new(-1, 0)
+        TweenService:Create(g, TweenInfo.new(2.5, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1), { Offset = Vector2.new(1, 0) }):Play()
     end)
     return s
 end
-
 local function shimmerBtn(btn)
-    local gradient = Instance.new("UIGradient")
-    gradient.Name = "IKYYBtnShimmer"
-    gradient.Color = ColorSequence.new({
+    local g = Instance.new("UIGradient")
+    g.Name = "IKYYBtnShimmer"
+    g.Color = ColorSequence.new({
         ColorSequenceKeypoint.new(0,    Color3.fromRGB(236, 236, 242)),
         ColorSequenceKeypoint.new(0.35, Color3.fromRGB(246, 246, 250)),
         ColorSequenceKeypoint.new(0.5,  Color3.fromRGB(255, 255, 255)),
         ColorSequenceKeypoint.new(0.65, Color3.fromRGB(246, 246, 250)),
         ColorSequenceKeypoint.new(1,    Color3.fromRGB(236, 236, 242)),
     })
-    gradient.Rotation = 45
-    gradient.Parent = btn
-
+    g.Rotation = 45; g.Parent = btn
     task.spawn(function()
-        gradient.Offset = Vector2.new(-1.2, 0)
-        TweenService:Create(
-            gradient,
-            TweenInfo.new(2.8, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1),
-            { Offset = Vector2.new(1.2, 0) }
-        ):Play()
+        g.Offset = Vector2.new(-1.2, 0)
+        TweenService:Create(g, TweenInfo.new(2.8, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1), { Offset = Vector2.new(1.2, 0) }):Play()
     end)
-    return gradient
+    return g
 end
-
 local function lbl(parent, txt, sz, pos, col, fs, font, xalign)
     local l = Instance.new("TextLabel")
     l.Size = sz; l.Position = pos; l.BackgroundTransparency = 1
     l.Text = txt; l.TextColor3 = col or C.txt0; l.TextSize = fs or 10
-    l.Font = font or Enum.Font.Gotham
-    l.TextXAlignment = xalign or Enum.TextXAlignment.Left
-    l.TextTruncate = Enum.TextTruncate.AtEnd
-    l.ZIndex = 18; l.Parent = parent
-    return l
+    l.Font = font or Enum.Font.Gotham; l.TextXAlignment = xalign or Enum.TextXAlignment.Left
+    l.TextTruncate = Enum.TextTruncate.AtEnd; l.ZIndex = 18; l.Parent = parent; return l
 end
-
 local function mkBtn(parent, txt, sz, pos, bg, tc, fs)
     local b = Instance.new("TextButton")
     b.Size = sz; b.Position = pos; b.BackgroundColor3 = bg; b.BorderSizePixel = 0
     b.Text = txt; b.TextColor3 = tc or C.txt0; b.TextSize = fs or 10
-    b.Font = Enum.Font.GothamBold; b.AutoButtonColor = false; b.ZIndex = 18
-    b.Parent = parent
-    return b
+    b.Font = Enum.Font.GothamBold; b.AutoButtonColor = false; b.ZIndex = 18; b.Parent = parent; return b
 end
-
 local function addHover(btn, n, h)
     btn.MouseEnter:Connect(function() TweenService:Create(btn, TweenInfo.new(0.12), { BackgroundColor3 = h }):Play() end)
     btn.MouseLeave:Connect(function() TweenService:Create(btn, TweenInfo.new(0.12), { BackgroundColor3 = n }):Play() end)
@@ -1042,12 +862,11 @@ mainCard.Size = UDim2.new(1, 0, 1, 0); mainCard.BackgroundColor3 = C.bg1; mainCa
 corner(mainCard, 12)
 
 lbl(mainCard, "IKYY PLACEKIT", UDim2.new(1, -52, 0, 18), UDim2.new(0, 12, 0, 10), C.txt0, 12, "GothamBold", "Left")
-lbl(mainCard, "COPY MAP (" .. VERSION .. ")", UDim2.new(1, -52, 0, 11), UDim2.new(0, 12, 0, 27), C.txt2, 8, "Gotham", "Left")
+lbl(mainCard, "NO FIREBASE (" .. VERSION .. ")", UDim2.new(1, -52, 0, 11), UDim2.new(0, 12, 0, 27), C.txt2, 8, "Gotham", "Left")
 
 local CloseBtn = mkBtn(Panel, "X", UDim2.new(0, 26, 0, 26), UDim2.new(1, -36, 0, 9), C.bg2, C.txt0, 11)
 corner(CloseBtn, 6); stroke(CloseBtn, C.border, 1); addHover(CloseBtn, C.bg2, C.bg4)
 
--- Input nama file export (menggantikan search box)
 local nameRow = Instance.new("Frame")
 nameRow.Size = UDim2.new(1, -24, 0, 28); nameRow.Position = UDim2.new(0, 12, 0, 44)
 nameRow.BackgroundColor3 = C.bg2; nameRow.BorderSizePixel = 0; nameRow.ZIndex = 17; nameRow.Parent = mainCard
@@ -1062,7 +881,6 @@ fileNameInput.Font = Enum.Font.Gotham; fileNameInput.TextSize = 10
 fileNameInput.TextXAlignment = Enum.TextXAlignment.Left; fileNameInput.ClearTextOnFocus = false
 fileNameInput.ZIndex = 18; fileNameInput.Parent = nameRow
 
--- Daftar service yang bisa dicentang/dipilih
 local svcScroll = Instance.new("ScrollingFrame")
 svcScroll.Size = UDim2.new(1, -24, 0, 134); svcScroll.Position = UDim2.new(0, 12, 0, 78)
 svcScroll.BackgroundColor3 = C.bg2; svcScroll.BorderSizePixel = 0; svcScroll.ScrollBarThickness = 3
@@ -1080,20 +898,18 @@ svcLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
     svcScroll.CanvasSize = UDim2.new(0, 0, 0, svcLayout.AbsoluteContentSize.Y + 12)
 end)
 
--- Tombol SCAN & EXPORT (2 tombol sejajar di slot tombol utama)
 local scanBtn = mkBtn(mainCard, "SCAN", UDim2.new(0.5, -15, 0, 36), UDim2.new(0, 12, 0, 218), C.btnWhite, C.txt0, 11)
 corner(scanBtn, 7); stroke(scanBtn, C.border, 1.2); shimmerBtn(scanBtn); addHover(scanBtn, C.btnWhite, C.btnWhiteH)
 
 local exportBtn = mkBtn(mainCard, "EXPORT", UDim2.new(0.5, -15, 0, 36), UDim2.new(0.5, 3, 0, 218), C.btnWhite, C.txt0, 11)
 corner(exportBtn, 7); stroke(exportBtn, C.border, 1.2); shimmerBtn(exportBtn); addHover(exportBtn, C.btnWhite, C.btnWhiteH)
 
--- Progress & status box
 local progContainer = Instance.new("Frame")
 progContainer.Size = UDim2.new(1, -24, 0, 88); progContainer.Position = UDim2.new(0, 12, 0, 260)
 progContainer.BackgroundColor3 = C.bg2; progContainer.BorderSizePixel = 0; progContainer.ZIndex = 17; progContainer.Parent = mainCard
 corner(progContainer, 7); stroke(progContainer, C.border, 1.2)
 
-local progText = lbl(progContainer, "READY — Tekan SCAN", UDim2.new(1, -14, 0, 14), UDim2.new(0, 7, 0, 6), C.txt0, 9, "GothamBold", "Left")
+local progText = lbl(progContainer, "READY — UNLIMITED", UDim2.new(1, -14, 0, 14), UDim2.new(0, 7, 0, 6), C.txt0, 9, "GothamBold", "Left")
 
 local progBarBg = Instance.new("Frame")
 progBarBg.Size = UDim2.new(1, -14, 0, 13); progBarBg.Position = UDim2.new(0, 7, 0, 23)
@@ -1113,12 +929,9 @@ infoBar.BackgroundTransparency = 1; infoBar.ZIndex = 17; infoBar.Parent = progCo
 
 local svcInfo = lbl(infoBar, "SVC 0", UDim2.new(0, 72, 1, 0), UDim2.new(0, 0, 0, 0), C.txt1, 8, "Gotham", "Left")
 local itemsInfo = lbl(infoBar, "ITEMS: 0", UDim2.new(0, 96, 1, 0), UDim2.new(0, 76, 0, 0), C.txt1, 8, "Gotham", "Left")
-local exportedInfo = lbl(infoBar, "DONE: 0", UDim2.new(0, 92, 1, 0), UDim2.new(1, -92, 0, 0), C.txt1, 8, "Gotham", "Right")
+local exportedInfo = lbl(infoBar, "DONE: 0 (∞)", UDim2.new(0, 92, 1, 0), UDim2.new(1, -92, 0, 0), C.ok, 8, "GothamBold", "Right")
 
-local services = {}
-local selectedMap = {}
-local exportedCount = 0
-local busy = false
+local services, selectedMap, exportedCount, busy = {}, {}, 0, false
 
 local function setProgress(pct, text)
     pct = math.clamp(pct or 0, 0, 1)
@@ -1218,7 +1031,8 @@ exportBtn.MouseButton1Click:Connect(function()
             end,
         })
         if ok then
-            exportedCount += 1; exportedInfo.Text = "DONE: " .. exportedCount
+            exportedCount += 1
+            exportedInfo.Text = "DONE: " .. exportedCount .. " (∞)"
             selectedInfo.Text = "Saved: " .. tostring(meta.name or res)
             progText.Text = "EXPORT SUKSES"; progText.TextColor3 = C.ok
             setProgress(1)
