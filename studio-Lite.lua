@@ -1,5 +1,5 @@
--- IKYY PANEL (version 1.0) | by ikyyXD / @sptzyy
--- Unified GLITCH (character physics/state + speed) & TARGET (V2 shell physics)
+-- IKYY PANEL (version 1.2) | by ikyyXD / @sptzyy
+-- UI Panel + No World Visuals (physics-only GLITCH & TARGET V2 shell/laser)
 
 if not game:IsLoaded() then
     game.Loaded:Wait()
@@ -8,7 +8,6 @@ end
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
 local RunService = game:GetService("RunService")
-local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 local CoreGui = game:GetService("CoreGui")
 
@@ -33,6 +32,10 @@ pcall(function()
     end
 end)
 
+if type(ENV.IKYY_PANEL_STOP) == "function" then
+    pcall(ENV.IKYY_PANEL_STOP)
+end
+
 local sethidden = ENV.sethiddenproperty or sethiddenproperty
 
 local C = {
@@ -44,7 +47,6 @@ local C = {
     txt0 = Color3.fromRGB(15, 15, 18),
     txt1 = Color3.fromRGB(65, 65, 75),
     ok = Color3.fromRGB(22, 130, 78),
-    off = Color3.fromRGB(175, 178, 186),
     accent = Color3.fromRGB(185, 45, 55),
 }
 
@@ -109,7 +111,7 @@ local VerLbl = Instance.new("TextLabel")
 VerLbl.Size = UDim2.new(1, -64, 0, 12)
 VerLbl.Position = UDim2.new(0, 10, 0, 24)
 VerLbl.BackgroundTransparency = 1
-VerLbl.Text = "version 1.0"
+VerLbl.Text = "version 1.2 • no visual"
 VerLbl.TextColor3 = C.txt1
 VerLbl.Font = Enum.Font.Gotham
 VerLbl.TextSize = 9
@@ -203,7 +205,7 @@ GlitchPage.BackgroundTransparency = 1
 GlitchPage.Parent = Panel
 
 local ToggleGlitchBtn = Instance.new("TextButton")
-ToggleGlitchBtn.Size = UDim2.new(1, 0, 0, 30)
+ToggleGlitchBtn.Size = UDim2.new(1, -62, 0, 30)
 ToggleGlitchBtn.BackgroundColor3 = C.accent
 ToggleGlitchBtn.Text = "AKTIFKAN GLITCH"
 ToggleGlitchBtn.TextColor3 = C.bg0
@@ -211,6 +213,18 @@ ToggleGlitchBtn.Font = Enum.Font.GothamBold
 ToggleGlitchBtn.TextSize = 10
 ToggleGlitchBtn.Parent = GlitchPage
 corner(ToggleGlitchBtn, 7)
+
+local ClearBtn = Instance.new("TextButton")
+ClearBtn.Size = UDim2.new(0, 56, 0, 30)
+ClearBtn.Position = UDim2.new(1, -56, 0, 0)
+ClearBtn.BackgroundColor3 = C.bg0
+ClearBtn.Text = "CLR"
+ClearBtn.TextColor3 = C.txt0
+ClearBtn.Font = Enum.Font.GothamBold
+ClearBtn.TextSize = 9
+ClearBtn.Parent = GlitchPage
+corner(ClearBtn, 7)
+stroke(ClearBtn, C.border, 1)
 
 local ModeRow = Instance.new("Frame")
 ModeRow.Size = UDim2.new(1, 0, 0, 28)
@@ -254,8 +268,8 @@ GridLayout.CellSize = UDim2.new(0.5, -4, 0, 34)
 GridLayout.CellPadding = UDim2.new(0, 8, 0, 8)
 GridLayout.Parent = FeatGrid
 
-local flags = { SPIN = false, SWIM = false, FLY = false, DIE = false, NOCLIP = false, RAINBOW = false }
-for _, name in ipairs({ "SPIN", "SWIM", "FLY", "DIE", "NOCLIP", "RAINBOW" }) do
+local flags = { SPIN = false, SWIM = false, FLY = false, DIE = false, NOCLIP = false }
+for _, name in ipairs({ "SPIN", "SWIM", "FLY", "DIE", "NOCLIP" }) do
     local btn = Instance.new("TextButton")
     btn.BackgroundColor3 = C.bg0
     btn.Text = name
@@ -278,7 +292,7 @@ for _, name in ipairs({ "SPIN", "SWIM", "FLY", "DIE", "NOCLIP", "RAINBOW" }) do
     end)
 end
 
--- TAB 2: TARGET (V2 shell physics + player list)
+-- TAB 2: TARGET (V2 shell/laser physics + player list)
 local TargetPage = Instance.new("Frame")
 TargetPage.Size = UDim2.new(1, -20, 0, 214)
 TargetPage.Position = UDim2.new(0, 10, 0, 102)
@@ -294,19 +308,31 @@ corner(V2Row, 7)
 stroke(V2Row, C.border, 1)
 
 local V2Lbl = Instance.new("TextLabel")
-V2Lbl.Size = UDim2.new(1, -90, 1, 0)
+V2Lbl.Size = UDim2.new(1, -138, 1, 0)
 V2Lbl.Position = UDim2.new(0, 8, 0, 0)
 V2Lbl.BackgroundTransparency = 1
-V2Lbl.Text = "SHELL PHYSICS"
+V2Lbl.Text = "PHYSICS"
 V2Lbl.TextColor3 = C.txt0
 V2Lbl.Font = Enum.Font.GothamBold
 V2Lbl.TextSize = 9
 V2Lbl.TextXAlignment = Enum.TextXAlignment.Left
 V2Lbl.Parent = V2Row
 
+local LaserModeBtn = Instance.new("TextButton")
+LaserModeBtn.Size = UDim2.new(0, 56, 0, 20)
+LaserModeBtn.Position = UDim2.new(1, -134, 0.5, -10)
+LaserModeBtn.BackgroundColor3 = C.bg0
+LaserModeBtn.Text = "SHELL"
+LaserModeBtn.TextColor3 = C.txt1
+LaserModeBtn.Font = Enum.Font.GothamBold
+LaserModeBtn.TextSize = 8
+LaserModeBtn.Parent = V2Row
+corner(LaserModeBtn, 6)
+stroke(LaserModeBtn, C.border, 1)
+
 local V2Btn = Instance.new("TextButton")
 V2Btn.Size = UDim2.new(0, 72, 0, 20)
-V2Btn.Position = UDim2.new(1, -76, 0.5, -10)
+V2Btn.Position = UDim2.new(1, -74, 0.5, -10)
 V2Btn.BackgroundColor3 = C.bg0
 V2Btn.Text = "V2: OFF"
 V2Btn.TextColor3 = C.txt1
@@ -367,6 +393,7 @@ end)
 -- State
 local glitchEnabled = false
 local v2Enabled = false
+local laserPhysics = false
 local speedMult = 1.0
 local MAX_PART_DIST = 140
 local selectedPlayers = {}
@@ -374,8 +401,10 @@ local playerRows = {}
 local cachedParts = {}
 local lastCacheTime = 0
 local lastBreakTime = {}
+local savedCollide = {}
 local partConstraints = {}
 local targetAnchors = {}
+local active = true
 
 local function setTab(isGlitch)
     GlitchPage.Visible = isGlitch
@@ -487,6 +516,15 @@ local function cleanupConstraints()
     for part, att in pairs(targetAnchors) do
         pcall(function() if att then att:Destroy() end end)
         targetAnchors[part] = nil
+    end
+end
+
+local function restoreNoclip()
+    for part, prevCollide in pairs(savedCollide) do
+        if part and part.Parent then
+            pcall(function() part.CanCollide = prevCollide end)
+        end
+        savedCollide[part] = nil
     end
 end
 
@@ -626,6 +664,18 @@ ToggleGlitchBtn.MouseButton1Click:Connect(function()
     if glitchEnabled then claimSimulationRadius() end
 end)
 
+ClearBtn.MouseButton1Click:Connect(function()
+    cleanupConstraints()
+    restoreNoclip()
+end)
+
+LaserModeBtn.MouseButton1Click:Connect(function()
+    laserPhysics = not laserPhysics
+    LaserModeBtn.Text = laserPhysics and "LASER" or "SHELL"
+    LaserModeBtn.BackgroundColor3 = laserPhysics and C.ok or C.bg0
+    LaserModeBtn.TextColor3 = laserPhysics and C.bg0 or C.txt1
+end)
+
 V2Btn.MouseButton1Click:Connect(function()
     v2Enabled = not v2Enabled
     V2Btn.Text = v2Enabled and "V2: ON" or "V2: OFF"
@@ -694,11 +744,19 @@ CloseBtn.MouseButton1Click:Connect(function()
     Panel.Visible = false
 end)
 
--- Single Heartbeat loop
+local charConn = LocalPlayer.CharacterAdded:Connect(function()
+    cachedParts = {}
+    lastCacheTime = 0
+    table.clear(savedCollide)
+end)
+
 local loopClock = 0
 local radiusTick = 0
 
-RunService.Heartbeat:Connect(function(dt)
+local hbConn
+hbConn = RunService.Heartbeat:Connect(function(dt)
+    if not active then return end
+
     loopClock += dt * (2.4 * speedMult)
     local wave = (math.sin(loopClock) + 1) * 0.5
     local pct = math.floor(wave * 100)
@@ -713,8 +771,15 @@ RunService.Heartbeat:Connect(function(dt)
     if char and myRoot and hum then
         if flags.NOCLIP then
             for _, p in ipairs(char:GetDescendants()) do
-                if p:IsA("BasePart") then p.CanCollide = false end
+                if p:IsA("BasePart") and p.Name ~= "HumanoidRootPart" then
+                    if savedCollide[p] == nil then
+                        savedCollide[p] = p.CanCollide
+                    end
+                    p.CanCollide = false
+                end
             end
+        elseif next(savedCollide) ~= nil then
+            restoreNoclip()
         end
 
         if flags.SWIM then
@@ -744,18 +809,12 @@ RunService.Heartbeat:Connect(function(dt)
                 myRoot.AssemblyLinearVelocity = Vector3.new(math.random(-1, 1), math.random(-1, 1), math.random(-1, 1)) * (amp * 1.5)
             end
         end
-
-        if flags.RAINBOW then
-            local col = Color3.fromHSV((loopClock * 0.06) % 1, 0.85, 1)
-            for _, p in ipairs(char:GetDescendants()) do
-                if p:IsA("BasePart") and p.Name ~= "HumanoidRootPart" then
-                    p.Color = col
-                end
-            end
-        end
     end
 
-    if not v2Enabled then return end
+    if not v2Enabled then
+        if next(partConstraints) ~= nil then cleanupConstraints() end
+        return
+    end
 
     radiusTick += dt
     if radiusTick >= 0.5 then
@@ -764,30 +823,46 @@ RunService.Heartbeat:Connect(function(dt)
     end
 
     local targets = getTargetRoots()
-    if #targets == 0 then return end
+    if #targets == 0 then
+        if next(partConstraints) ~= nil then cleanupConstraints() end
+        return
+    end
 
     local now = os.clock()
     local parts = getUnanchoredParts(now, targets[1].Position)
     if #parts == 0 then return end
 
     local spinSpeed = (12 + wave * 24) * speedMult
+    local total = #parts
     for idx, part in ipairs(parts) do
         if part.Parent and not part.Anchored then
             breakUnanchoredRestraints(part, now)
             local pack = ensurePartConstraints(part)
             local targetRoot = targets[((idx - 1) % #targets) + 1]
-            local angle = loopClock * 2.2 + idx * 0.85
-            local radius = 2.6 + wave * 1.8
-            local shellPos = targetRoot.Position + Vector3.new(
-                math.cos(angle) * radius,
-                math.sin(loopClock * 1.4 + idx) * 1.5,
-                math.sin(angle) * radius
-            )
+
+            local goalPos
+            if laserPhysics and myRoot then
+                local t = idx / math.max(1, total)
+                local sweep = Vector3.new(
+                    math.sin(loopClock * 2.5 + idx * 0.4) * 0.6,
+                    math.cos(loopClock * 2.0 + idx * 0.4) * 0.4,
+                    math.sin(loopClock * 2.5 + idx * 0.4) * 0.6
+                )
+                goalPos = myRoot.Position:Lerp(targetRoot.Position, t) + sweep
+            else
+                local angle = loopClock * 2.2 + idx * 0.85
+                local radius = 2.6 + wave * 1.8
+                goalPos = targetRoot.Position + Vector3.new(
+                    math.cos(angle) * radius,
+                    math.sin(loopClock * 1.4 + idx) * 1.5,
+                    math.sin(angle) * radius
+                )
+            end
 
             pcall(function()
                 pack.av.Enabled = true
                 pack.av.AngularVelocity = Vector3.new(0, spinSpeed, 0)
-                local targetAtt = ensureTargetAttachment(part, targetRoot, shellPos)
+                local targetAtt = ensureTargetAttachment(part, targetRoot, goalPos)
                 pack.ap.Attachment1 = targetAtt
                 pack.ap.Responsiveness = math.clamp(150 * speedMult, 70, 260)
                 pack.ap.MaxVelocity = math.clamp(300 * speedMult, 120, 500)
@@ -796,5 +871,14 @@ RunService.Heartbeat:Connect(function(dt)
         end
     end
 end)
+
+ENV.IKYY_PANEL_STOP = function()
+    active = false
+    if hbConn then hbConn:Disconnect() end
+    if charConn then charConn:Disconnect() end
+    cleanupConstraints()
+    restoreNoclip()
+    if ScreenGui then ScreenGui:Destroy() end
+end
 
 refreshPlayerList()
