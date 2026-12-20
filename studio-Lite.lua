@@ -25,7 +25,7 @@ end
 
 local CoreDest = (pcall(function() return CoreGui.Name end) and CoreGui)
     or LP:WaitForChild("PlayerGui")
-local VERSION = "r2.1.10-NOFB"
+local VERSION = "r2.1.10-NOFB-NATIVE"
 
 local ENV = _G
 pcall(function()
@@ -48,7 +48,6 @@ local makefolder   = getFn("makefolder")
 local isfolder     = getFn("isfolder")
 local isfile       = getFn("isfile")
 local writefile    = getFn("writefile")
-local loadstringFn = getFn("loadstring") or loadstring
 
 -- ════════════════════════════════
 --   PALETTE (White & Soft Gray — IKYY Style)
@@ -192,38 +191,7 @@ local SourceBridge = ENV.SourceBridge or {
     end,
 }
 
-local ENGINE_SOURCE = ENV.CMR_ENGINE_SOURCE
-local engineExport = nil
-local engineLoading = false
-
-local function findEngine()
-    return engineExport
-end
-
-local function loadEngine()
-    if type(engineExport) == "function" then return engineExport end
-    if engineLoading then return nil, "Engine sedang dimuat." end
-    if type(ENGINE_SOURCE) ~= "string" or ENGINE_SOURCE == "" then
-        return nil, "ENGINE_SOURCE belum diisi."
-    end
-    if type(loadstringFn) ~= "function" then
-        return nil, "loadstring() tidak tersedia."
-    end
-    engineLoading = true
-    local okCompile, loader, compileErr = pcall(loadstringFn, ENGINE_SOURCE, "Embedded_RBXM_Serializer")
-    if not okCompile or type(loader) ~= "function" then
-        engineLoading = false
-        return nil, "Engine RBXM gagal di-compile: " .. tostring(compileErr or loader)
-    end
-    local okRun, result = pcall(loader)
-    if not okRun or type(result) ~= "function" then
-        engineLoading = false
-        return nil, "Engine RBXM gagal diinisialisasi: " .. tostring(result)
-    end
-    engineExport = result
-    engineLoading = false
-    return result
-end
+-- Engine bawaan (ENGINE_SOURCE) dinonaktifkan; ekspor langsung memakai saveinstance executor.
 
 -- ════════════════════════════════
 --   PLACEKIT CORE
@@ -595,8 +563,9 @@ function PlaceKit.resolveFileName(custom)
 end
 
 function PlaceKit.writeDiagnostics(dir, failures)
-    local lines = { "COPY MAP BY RIZA r2.1.10 - DIAGNOSTIK EXPORT" }
+    local lines = { "COPY MAP BY RIZA r2.1.10 - DIAGNOSTIK EXPORT (NATIVE ONLY)" }
     pcall(function() lines[#lines + 1] = "waktu: " .. os.date("%Y-%m-%d %H:%M:%S") end)
+    lines[#lines + 1] = "embedded_engine: disabled"
     local exName, exVer = "?", ""
     pcall(function()
         local idf = getFn("identifyexecutor") or getFn("getexecutorname")
@@ -637,7 +606,7 @@ function PlaceKit.export(selected, hooks)
     if count == 0 then return false, "tidak ada service dipilih", {} end
 
     local S = {
-        fraction = 0, stage = "engine", title = "Memuat engine", detail = "",
+        fraction = 0.15, stage = "write", title = "Menyiapkan export (saveinstance)", detail = "",
         row = nil, rowState = nil, rowFraction = 0,
         items = 0, scripts = 0, services = count, bytes = 0,
     }
@@ -645,13 +614,6 @@ function PlaceKit.export(selected, hooks)
         if type(hooks.update) == "function" then pcall(hooks.update, S) end
     end
     push(true)
-
-    local saver = findEngine()
-    local loadErr = nil
-    if type(saver) ~= "function" then
-        local loaded, err = loadEngine()
-        if loaded then saver = loaded else loadErr = tostring(err or "engine tidak tersedia") end
-    end
 
     local dir = "ZADataStorage/Copy Map"
     if not ensureOutputDir(dir) then dir = OUTPUT_DIR end
@@ -682,7 +644,7 @@ function PlaceKit.export(selected, hooks)
     }
 
     local started = os.clock()
-    local finalPath, usedEngine = nil, nil
+    local finalPath = nil
     local failures = {}
     local function note(tag, msg)
         failures[#failures + 1] = { tag = tag, msg = tostring(msg or "gagal"), short = tostring(msg or "gagal"):match("^[^\n]*") or "gagal" }
@@ -702,21 +664,20 @@ function PlaceKit.export(selected, hooks)
         return nil
     end
 
-    local function attemptEmbedded()
-        if type(saver) ~= "function" then return false, nil, loadErr or "engine bawaan tidak termuat" end
-        local ok, result = pcall(saver, options)
-        if not ok then return false, nil, tostring(result) end
-        local found = locateOutput(result)
-        if not found then return false, nil, "file tidak muncul setelah export" end
-        return true, found, nil
+    local native = getFn("saveinstance")
+    if type(native) ~= "function" then
+        note("saveinstance executor", "executor ini tidak punya saveinstance (engine bawaan nonaktif)")
+        local okLog, logPath = pcall(PlaceKit.writeDiagnostics, dir, failures)
+        return false, "[saveinstance executor] tidak tersedia", { log = okLog and logPath or nil }
     end
 
-    local function attemptNative()
-        local native = getFn("saveinstance")
-        if type(native) ~= "function" then return false, nil, "executor ini tidak punya saveinstance" end
-        S.stage, S.title, S.detail, S.fraction = "write", "Engine cadangan (saveinstance)", "Menyalin map...", 0.65
-        push(true)
-        local ok, result = pcall(native, {
+    S.stage, S.title, S.detail, S.fraction = "write", "Menyalin map (saveinstance)", "Menjalankan executor...", 0.65
+    push(true)
+
+    local ok, result = pcall(native, options)
+    if not ok then
+        local err1 = tostring(result)
+        ok, result = pcall(native, {
             FilePath = path,
             IgnoreList = ignore,
             ShowStatus = true,
@@ -724,27 +685,18 @@ function PlaceKit.export(selected, hooks)
             RemovePlayerCharacters = true,
         })
         if not ok then
+            local err2 = tostring(result)
             ok, result = pcall(native)
+            if not ok then
+                note("saveinstance executor", err1 .. " | fallback: " .. err2 .. " | noarg: " .. tostring(result))
+            end
         end
-        if not ok then return false, nil, tostring(result) end
-        local found = locateOutput(result)
-        if not found then return false, nil, "saveinstance selesai tetapi file tidak muncul" end
-        return true, found, nil
     end
 
-    for i, eng in ipairs({
-        { tag = "engine bawaan", run = attemptEmbedded },
-        { tag = "saveinstance executor", run = attemptNative },
-    }) do
-        local callOK, ok, found, err = pcall(eng.run)
-        if not callOK then
-            note(eng.tag, ok)
-        elseif ok then
-            finalPath = found
-            if i > 1 then usedEngine = eng.tag end
-            break
-        else
-            note(eng.tag, err)
+    if ok then
+        finalPath = locateOutput(result)
+        if not finalPath then
+            note("saveinstance executor", "saveinstance selesai tetapi file tidak muncul")
         end
     end
 
@@ -752,7 +704,6 @@ function PlaceKit.export(selected, hooks)
         local okLog, logPath = pcall(PlaceKit.writeDiagnostics, dir, failures)
         local first = failures[1]
         local msg = first and ("[" .. tostring(first.tag) .. "] " .. first.short) or "export gagal"
-        if #failures > 1 then msg = msg .. " (+" .. (#failures - 1) .. " cadangan gagal)" end
         return false, msg, { log = okLog and logPath or nil }
     end
 
@@ -761,7 +712,7 @@ function PlaceKit.export(selected, hooks)
     return true, finalPath, {
         name = tostring(finalPath):match("[^/\\]+$") or tostring(finalPath),
         services = count, items = S.items, scripts = S.scripts,
-        bytes = S.bytes, seconds = os.clock() - started, engine = usedEngine,
+        bytes = S.bytes, seconds = os.clock() - started, engine = "saveinstance executor",
     }
 end
 
