@@ -1,5 +1,5 @@
 -- IKYY IMPORTER + UI PANEL (by ikyyXD / @sptzyy)
--- Mode: Import .rbxl / .rbxlx TANPA import Source script | Tanpa ikon LUA | Input awal kosong | Force Anchored ON | Shadow OFF
+-- Mode: Import .rbxl / .rbxlx TANPA import Source script | Tanpa ikon LUA | Input awal kosong | Force Anchored ON | Shadow OFF | SL Inject Sync
 
 if not game:IsLoaded() then
     game.Loaded:Wait()
@@ -1151,10 +1151,19 @@ local RBXLImporter = (function()
             return out
         end
 
+        function S.slApplyProps(inst)
+            if not inst then return end
+            local ok, isPart = pcall(inst.IsA, inst, "BasePart")
+            if ok and isPart then
+                pcall(setter, inst, "Anchored", true)
+                pcall(setter, inst, "CastShadow", false)
+            end
+        end
+
         function S.newCtx(opts)
             return {
                 opts = opts or {}, fail = {}, failList = {}, enumCache = {}, typeCache = {}, classInfo = {},
-                stats = {created = 0, merged = 0, placeholders = 0, propsSet = 0, propsFailed = 0, scripts = 0, scriptsDirect = 0, srcBytes = 0, tags = 0, attrs = 0, meshes = 0},
+                stats = {created = 0, merged = 0, placeholders = 0, propsSet = 0, propsFailed = 0, scripts = 0, scriptsDirect = 0, srcBytes = 0, tags = 0, attrs = 0, meshes = 0, slSynced = 0},
                 refI = {}, refN = {}, refK = {}, nref = 0, ssI = {}, ssN = {}, ssK = {}, nss = 0,
                 meshTemplates = {}, groups = {}, scriptQ = {}, slTemplates = {}, assets = {}, sl = nil, placeholdersByClass = {},
             }
@@ -1278,8 +1287,7 @@ local RBXLImporter = (function()
                 end
             end
             if ci.part then
-                pcall(setter, inst, "Anchored", true)
-                pcall(setter, inst, "CastShadow", false)
+                S.slApplyProps(inst)
             end
             return inst
         end
@@ -1401,10 +1409,26 @@ local RBXLImporter = (function()
             local newInst = S.applyProps(ctx, inst, ci, names, kinds, vals, n, isXml, mode == "mapped" or mode == "merged")
             if newInst ~= inst then inst = newInst; g.inst[idx] = inst end
             if ci.part then
-                pcall(setterP, inst, "Anchored", true)
-                pcall(setterP, inst, "CastShadow", false)
+                S.slApplyProps(inst)
             end
             ctx.classCounts[className] = (ctx.classCounts[className] or 0) + 1
+        end
+
+        local function phaseStudioLiteSync(ctx, g)
+            if not ctx.sl then return end
+            local synced, c = 0, 0
+            for idx, inst in pairs(g.inst) do
+                if not g.live[idx] and inst then
+                    local ok, isPart = pcall(inst.IsA, inst, "BasePart")
+                    if ok and isPart then
+                        S.slApplyProps(inst)
+                        synced = synced + 1
+                        c = c + 1
+                        if c % 150 == 0 then S.pace() end
+                    end
+                end
+            end
+            ctx.stats.slSynced = synced
         end
 
         local UNIT_MAX = 250
@@ -1536,7 +1560,7 @@ local RBXLImporter = (function()
                 "File: " .. tostring(res.fileName or "?"),
                 "Format: " .. tostring(res.format or "?") .. (res.compression and (" / " .. res.compression) or ""),
                 "Status: " .. (res.cancelled and "DIBATALKAN" or (res.ok and "SELESAI" or ("GAGAL - " .. tostring(res.err)))),
-                format("Durasi: %.1fs | Dibuat: %d | Terpasang: %d | Source: OFF | Anchored: ON | Shadow: OFF", res.seconds or 0, res.created or 0, res.attached or 0),
+                format("Durasi: %.1fs | Dibuat: %d | Terpasang: %d | SL Sync: %d | Anchored: ON | Shadow: OFF", res.seconds or 0, res.created or 0, res.attached or 0, res.slSynced or 0),
             }
             return concat(L, "\n")
         end
@@ -1551,11 +1575,13 @@ local RBXLImporter = (function()
                 progress("BACA", 0, ""); sess.report()
                 local fmt = S.detectFormat(sub(data, 1, 600)); if not fmt then error("Format tidak dikenali", 0) end
                 result.format = fmt
+                local g
                 if fmt == "binary" then
                     local fb, flen = buffer.fromstring(data), #data; data = nil
                     local bin = S.binOpen(fb, flen); result.compression = bin.compression
-                    runBinary(ctx, S.binLoad(bin))
-                else result.compression = "XML"; runXml(ctx, data) end
+                    g = runBinary(ctx, S.binLoad(bin))
+                else result.compression = "XML"; g = runXml(ctx, data) end
+                progress("SL_SYNC", 94, "Anchor + Shadow OFF"); sess.report(); phaseStudioLiteSync(ctx, g)
                 progress("ASET", 96, ""); sess.report(); S.phaseAssets(ctx)
                 progress("SELESAI", 100, ""); sess.report()
             end)
@@ -1565,6 +1591,7 @@ local RBXLImporter = (function()
             result.seconds = clock() - t0
             result.created, result.merged, result.placeholders = st.created, st.merged, st.placeholders
             result.attached, result.propsSet, result.propsFailed = st.attached or 0, st.propsSet, st.propsFailed
+            result.slSynced = st.slSynced or 0
             result.scripts, result.scriptsDirect, result.srcBytes = 0, 0, 0
             result.tags, result.attrs = st.tags, st.attrs
             result.refsSet, result.refsMissing = st.refsSet or 0, st.refsMissing or 0
@@ -1573,7 +1600,7 @@ local RBXLImporter = (function()
         end
     end
 
-    local M = {version = "1.5-ui-rbxl-no-source-noshadow", EXT = {rbxl = true, rbxlx = true}}
+    local M = {version = "1.6-ui-rbxl-sl-sync", EXT = {rbxl = true, rbxlx = true}}
     function M.import(data, opts) return S.runImport(data, opts) end
     function M.scanFiles(dirs, maxDepth, extSet)
         maxDepth = maxDepth or 2; local exts, out, seen = extSet or M.EXT, {}, {}
@@ -1613,7 +1640,7 @@ pcall(function()
     })
 end)
 
--- UI PANEL IKYY (White & Soft Gray + Tanpa Ikon LUA + Input Awal Kosong + Tanpa Import Source + Force Anchored ON + Shadow OFF)
+-- UI PANEL IKYY (White & Soft Gray + Tanpa Ikon LUA + Input Awal Kosong + Tanpa Import Source + Force Anchored ON + Shadow OFF + SL Sync)
 local function buildImporterPanel(importer)
     local Players = game:GetService("Players")
     local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -1627,7 +1654,7 @@ local function buildImporterPanel(importer)
     end
 
     local CoreDest = (pcall(function() return CoreGui.Name end) and CoreGui) or LocalPlayer:WaitForChild("PlayerGui")
-    local VERSION = "v20.3-nosrc-anc-noshadow"
+    local VERSION = "v20.4-sl-sync"
     local slFolder = ReplicatedStorage:FindFirstChild("StudioLiteFolder")
     local serverFuncs = slFolder and slFolder:FindFirstChild("ServerFunctions")
 
@@ -1772,7 +1799,7 @@ local function buildImporterPanel(importer)
                 if res.ok then
                     selBtn.Text = "DONE"; selBtn.TextColor3 = C.ok; selBtn.BackgroundColor3 = Color3.fromRGB(225, 245, 235)
                     totalLoaded += 1; statusInfo.Text = "LOADED: " .. tostring(totalLoaded)
-                    setProgress(1, string.format("DONE — %d inst (NO SHADOW)", res.created or 0))
+                    setProgress(1, string.format("DONE — %d inst (SL SYNC)", res.created or 0))
                     progText.TextColor3 = C.ok
                 elseif res.cancelled then
                     selBtn.Text = "CANCEL"; selBtn.TextColor3 = C.warn; selBtn.BackgroundColor3 = Color3.fromRGB(250, 238, 215)
