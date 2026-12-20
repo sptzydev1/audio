@@ -1,5 +1,6 @@
--- IKYY PANEL (version 1.0) | by ikyyXD / @sptzyy
--- Mode: Break Restraints (No BodyMover) + Physics Unanchored Part Access (V1) + Exact Location Spin (V2)
+-- IKYY PANEL (version 1.1) | by ikyyXD / @sptzyy
+-- Mode: Physics-Only Unanchored Part Access (V1) + Exact Location Physics Spin (V2)
+-- Update: Incremental scan, pooled target attachments, per-tick budget, lower CPU/frame spikes
 
 if not game:IsLoaded() then
     game.Loaded:Wait()
@@ -109,7 +110,7 @@ local VerLbl = Instance.new("TextLabel")
 VerLbl.Size = UDim2.new(1, -64, 0, 12)
 VerLbl.Position = UDim2.new(0, 10, 0, 24)
 VerLbl.BackgroundTransparency = 1
-VerLbl.Text = "version 1.0"
+VerLbl.Text = "version 1.1 • low-cpu"
 VerLbl.TextColor3 = C.txt1
 VerLbl.Font = Enum.Font.Gotham
 VerLbl.TextSize = 9
@@ -128,7 +129,7 @@ CloseBtn.Parent = Panel
 corner(CloseBtn, 5)
 stroke(CloseBtn, C.border, 1)
 
--- Baris V1 (toggle switch ON/OFF) & V2 (physics lock tepat + putar)
+-- Baris V1 & V2
 local CtrlRow = Instance.new("Frame")
 CtrlRow.Size = UDim2.new(1, -20, 0, 30)
 CtrlRow.Position = UDim2.new(0, 10, 0, 42)
@@ -181,7 +182,7 @@ V2Btn.Parent = CtrlRow
 corner(V2Btn, 6)
 stroke(V2Btn, C.border, 1)
 
--- Loop progress speed kanan-kiri + (jumlah%)
+-- Loop progress speed
 local LoopBox = Instance.new("Frame")
 LoopBox.Size = UDim2.new(1, -20, 0, 26)
 LoopBox.Position = UDim2.new(0, 10, 0, 78)
@@ -217,7 +218,7 @@ LoopBar.BorderSizePixel = 0
 LoopBar.Parent = LoopTrack
 corner(LoopBar, 5)
 
--- Input search player
+-- Search player
 local SearchBox = Instance.new("TextBox")
 SearchBox.Size = UDim2.new(1, -20, 0, 25)
 SearchBox.Position = UDim2.new(0, 10, 0, 110)
@@ -239,7 +240,7 @@ SearchPad.PaddingLeft = UDim.new(0, 7)
 SearchPad.PaddingRight = UDim.new(0, 7)
 SearchPad.Parent = SearchBox
 
--- Scroll list player (format: icon - name - button box pilih/unpilih)
+-- Scroll list player
 local ListScroll = Instance.new("ScrollingFrame")
 ListScroll.Size = UDim2.new(1, -20, 0, 156)
 ListScroll.Position = UDim2.new(0, 10, 0, 142)
@@ -267,16 +268,31 @@ ListLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
     ListScroll.CanvasSize = UDim2.new(0, 0, 0, ListLayout.AbsoluteContentSize.Y + 10)
 end)
 
+-- Tuning anti-delay / anti-frame / anti-CPU
+local SCAN_INTERVAL = 2.2
+local RADIUS_INTERVAL = 0.75
+local MAX_PARTS_PER_TICK = 65
+local MAX_DISTANCE = 450
+
 -- State
 local v1Enabled = false
 local v2Enabled = false
 local selectedPlayers = {}
 local playerRows = {}
 local cachedParts = {}
-local lastCacheTime = 0
-local lastBreakTime = {}
-local partConstraints = {}
-local targetAnchors = {}
+local scanCursor = 1
+local isScanning = false
+local lastScanTime = 0
+local partConstraints = {} -- [BasePart] = { att, ap, lv, av, mode }
+local rootAttachments = {} -- [BasePart] = Attachment (di-pool per root)
+local activeChar = nil
+
+local function updateCharRef()
+    activeChar = LocalPlayer.Character
+end
+updateCharRef()
+LocalPlayer.CharacterAdded:Connect(function(c) activeChar = c end)
+LocalPlayer.CharacterRemoving:Connect(function() activeChar = nil end)
 
 local function claimSimulationRadius()
     if type(sethidden) ~= "function" then return end
@@ -287,100 +303,76 @@ local function claimSimulationRadius()
 end
 
 local function isOwnCharacterPart(part)
-    local char = LocalPlayer.Character
-    return char and part:IsDescendantOf(char)
+    return activeChar ~= nil and part:IsDescendantOf(activeChar)
 end
 
-local function isCharacterModel(model)
-    if not model then return false end
-    if Players:GetPlayerFromCharacter(model) ~= nil then
-        return true
-    end
-    return model:FindFirstChildOfClass("Humanoid") ~= nil
-end
-
-local function isRestraintInstance(inst)
-    if inst.Name == "IKYY_Att" or inst.Name == "IKYY_TargetAtt" then
-        return false
-    end
-    return inst:IsA("Constraint")
-        or inst:IsA("JointInstance")
-        or inst:IsA("NoCollisionConstraint")
-end
-
-local function breakUnanchoredRestraints(part, now)
-    local prev = lastBreakTime[part]
-    if prev and (now - prev) < 0.75 then
+-- Scan non-blocking agar tidak memicu frame drop
+local function schedulePartScan(now)
+    if isScanning or (now - lastScanTime < SCAN_INTERVAL and #cachedParts > 0) then
         return
     end
-    lastBreakTime[part] = now
+    isScanning = true
+    lastScanTime = now
 
-    local parentModel = part.Parent
-    if parentModel and isCharacterModel(parentModel) then
-        return
-    end
-
-    pcall(function()
-        part:BreakJoints()
-    end)
-
-    local searchRoots = { part }
-    if parentModel and parentModel ~= Workspace then
-        searchRoots[#searchRoots + 1] = parentModel
-    end
-
-    for _, root in ipairs(searchRoots) do
-        for _, desc in ipairs(root:GetDescendants()) do
-            if isRestraintInstance(desc) then
-                pcall(function()
-                    desc:Destroy()
-                end)
-            end
-        end
-    end
-end
-
-local function getUnanchoredParts(now)
-    if now - lastCacheTime >= 1.0 or #cachedParts == 0 then
-        lastCacheTime = now
+    task.spawn(function()
         local list = {}
-        for _, inst in ipairs(Workspace:GetDescendants()) do
+        local desc = Workspace:GetDescendants()
+        local total = #desc
+        for i = 1, total do
+            local inst = desc[i]
             if inst:IsA("BasePart") and not inst.Anchored and not isOwnCharacterPart(inst) then
                 list[#list + 1] = inst
             end
+            if i % 600 == 0 then
+                task.wait()
+            end
         end
         cachedParts = list
-    end
-    return cachedParts
+        if scanCursor > #cachedParts then
+            scanCursor = 1
+        end
+        isScanning = false
+    end)
 end
 
 local function getTargetRoots()
-    local targets = {}
+    local roots = {}
     for plr, isSel in pairs(selectedPlayers) do
-        if isSel and plr and plr.Parent == Players then
+        if isSel and plr.Parent == Players then
             local char = plr.Character
-            local root = char and (char:FindFirstChild("HumanoidRootPart") or char:FindFirstChildWhichIsA("BasePart"))
-            if root then
-                targets[#targets + 1] = root
+            local root = char and char:FindFirstChild("HumanoidRootPart")
+            if root and root:IsA("BasePart") then
+                roots[#roots + 1] = root
             end
         end
     end
-    return targets
+    return roots
+end
+
+local function getPooledRootAttachment(root)
+    local att = rootAttachments[root]
+    if att and att.Parent == root then
+        return att
+    end
+    att = Instance.new("Attachment")
+    att.Name = "IKYY_RootAtt"
+    att.Position = Vector3.zero
+    att.Parent = root
+    rootAttachments[root] = att
+    return att
 end
 
 local function cleanupConstraints()
     for part, pack in pairs(partConstraints) do
-        pcall(function()
-            if pack.ap then pack.ap:Destroy() end
-            if pack.lv then pack.lv:Destroy() end
-            if pack.av then pack.av:Destroy() end
-            if pack.att then pack.att:Destroy() end
-        end)
+        if pack.ap then pack.ap:Destroy() end
+        if pack.lv then pack.lv:Destroy() end
+        if pack.av then pack.av:Destroy() end
+        if pack.att then pack.att:Destroy() end
         partConstraints[part] = nil
     end
-    for part, att in pairs(targetAnchors) do
-        pcall(function() if att then att:Destroy() end end)
-        targetAnchors[part] = nil
+    for root, att in pairs(rootAttachments) do
+        if att then att:Destroy() end
+        rootAttachments[root] = nil
     end
 end
 
@@ -417,22 +409,9 @@ local function ensurePartConstraints(part)
     av.Enabled = false
     av.Parent = part
 
-    pack = { att = att, ap = ap, lv = lv, av = av }
+    pack = { att = att, ap = ap, lv = lv, av = av, mode = "" }
     partConstraints[part] = pack
     return pack
-end
-
-local function ensureTargetAttachment(part, targetRoot)
-    local att = targetAnchors[part]
-    if not att or att.Parent ~= targetRoot then
-        if att then pcall(function() att:Destroy() end) end
-        att = Instance.new("Attachment")
-        att.Name = "IKYY_TargetAtt"
-        att.Position = Vector3.zero
-        att.Parent = targetRoot
-        targetAnchors[part] = att
-    end
-    return att
 end
 
 local function refreshPlayerList()
@@ -468,7 +447,11 @@ local function refreshPlayerList()
 
                 task.spawn(function()
                     local ok, content = pcall(function()
-                        return Players:GetUserThumbnailAsync(plr.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size48x48)
+                        return Players:GetUserThumbnailAsync(
+                            plr.UserId,
+                            Enum.ThumbnailType.HeadShot,
+                            Enum.ThumbnailSize.Size48x48
+                        )
                     end)
                     if ok and content and icon.Parent then
                         icon.Image = content
@@ -528,8 +511,15 @@ local function setV1(state)
     v1Enabled = state
     V1Switch.Text = v1Enabled and "ON" or "OFF"
     TweenService:Create(V1Switch, TweenInfo.new(0.14), { BackgroundColor3 = v1Enabled and C.ok or C.off }):Play()
-    TweenService:Create(V1Knob, TweenInfo.new(0.14), { Position = v1Enabled and UDim2.new(1, -17, 0.5, -7) or UDim2.new(0, 3, 0.5, -7) }):Play()
-    if v1Enabled then claimSimulationRadius() elseif not v2Enabled then cleanupConstraints() end
+    TweenService:Create(V1Knob, TweenInfo.new(0.14), {
+        Position = v1Enabled and UDim2.new(1, -17, 0.5, -7) or UDim2.new(0, 3, 0.5, -7)
+    }):Play()
+    if v1Enabled then
+        claimSimulationRadius()
+        schedulePartScan(os.clock())
+    elseif not v2Enabled then
+        cleanupConstraints()
+    end
 end
 
 local function setV2(state)
@@ -537,7 +527,12 @@ local function setV2(state)
     V2Btn.Text = v2Enabled and "V2: ON" or "V2: OFF"
     V2Btn.BackgroundColor3 = v2Enabled and C.ok or C.bg0
     V2Btn.TextColor3 = v2Enabled and C.bg0 or C.txt1
-    if v2Enabled then claimSimulationRadius() elseif not v1Enabled then cleanupConstraints() end
+    if v2Enabled then
+        claimSimulationRadius()
+        schedulePartScan(os.clock())
+    elseif not v1Enabled then
+        cleanupConstraints()
+    end
 end
 
 V1Switch.MouseButton1Click:Connect(function() setV1(not v1Enabled) end)
@@ -550,7 +545,7 @@ Players.PlayerRemoving:Connect(function(plr)
     refreshPlayerList()
 end)
 
--- Drag panel langsung di InputChanged
+-- Drag panel
 local dragging = false
 local dragStart, startPos
 Panel.InputBegan:Connect(function(input)
@@ -578,65 +573,96 @@ CloseBtn.MouseButton1Click:Connect(function()
     Panel.Visible = false
 end)
 
--- Loop progres speed kanan-kiri + putus restraint + manipulasi fisika V1 / V2
+-- Loop utama hemat CPU
 local loopClock = 0
 local radiusTick = 0
+local uiTick = 0
+local maxBarOffset = 1 - LoopBar.Size.X.Scale
 
 RunService.Heartbeat:Connect(function(dt)
-    loopClock += dt * 2.4
+    local clampedDt = math.min(dt, 0.05)
+    loopClock += clampedDt * 2.4
     local wave = (math.sin(loopClock) + 1) * 0.5
-    local pct = math.floor(wave * 100)
-    local maxOffset = math.max(0, 1 - LoopBar.Size.X.Scale)
-    LoopBar.Position = UDim2.new(wave * maxOffset, 0, 0, 0)
-    LoopPctLbl.Text = pct .. "%"
+
+    -- Update UI hanya saat panel terlihat & di-throttle ~20Hz
+    if Panel.Visible then
+        uiTick += clampedDt
+        if uiTick >= 0.05 then
+            uiTick = 0
+            local pct = math.floor(wave * 100)
+            LoopBar.Position = UDim2.new(wave * maxBarOffset, 0, 0, 0)
+            LoopPctLbl.Text = pct .. "%"
+        end
+    end
 
     if not v1Enabled and not v2Enabled then return end
 
-    radiusTick += dt
-    if radiusTick >= 0.5 then
+    local now = os.clock()
+    radiusTick += clampedDt
+    if radiusTick >= RADIUS_INTERVAL then
         radiusTick = 0
         claimSimulationRadius()
     end
 
+    schedulePartScan(now)
+
+    local totalParts = #cachedParts
+    if totalParts == 0 then return end
+
     local targets = getTargetRoots()
-    if #targets == 0 then return end
+    local numTargets = #targets
+    if numTargets == 0 then return end
 
-    local now = os.clock()
-    local parts = getUnanchoredParts(now)
-    if #parts == 0 then return end
+    local spinVec = Vector3.new(0, 12 + wave * 24, 0)
+    local lvSpeed = 85 + wave * 135
+    local processed = 0
+    local checked = 0
 
-    local spinSpeed = 12 + wave * 24
+    while processed < MAX_PARTS_PER_TICK and checked < totalParts do
+        if scanCursor > totalParts then
+            scanCursor = 1
+        end
+        local part = cachedParts[scanCursor]
+        scanCursor += 1
+        checked += 1
 
-    for idx, part in ipairs(parts) do
-        if part.Parent and not part.Anchored then
-            breakUnanchoredRestraints(part, now)
+        if part and part.Parent and not part.Anchored then
+            local targetRoot = targets[((scanCursor - 1) % numTargets) + 1]
+            local delta = targetRoot.Position - part.Position
+            local distSq = delta.X * delta.X + delta.Y * delta.Y + delta.Z * delta.Z
 
-            local targetRoot = targets[((idx - 1) % #targets) + 1]
-            local pack = ensurePartConstraints(part)
-            local targetAtt = ensureTargetAttachment(part, targetRoot)
-
-            pcall(function()
+            if distSq <= MAX_DISTANCE * MAX_DISTANCE then
+                local pack = ensurePartConstraints(part)
                 pack.av.Enabled = true
-                pack.av.AngularVelocity = Vector3.new(0, spinSpeed, 0)
+                pack.av.AngularVelocity = spinVec
 
                 if v2Enabled then
-                    pack.lv.Enabled = false
-                    pack.ap.Attachment1 = targetAtt
-                    pack.ap.Responsiveness = 160
-                    pack.ap.MaxVelocity = 300
-                    pack.ap.Enabled = true
-                elseif v1Enabled then
-                    pack.ap.Enabled = false
-                    local delta = targetRoot.Position - part.Position
-                    local dist = delta.Magnitude
-                    pack.lv.Enabled = true
-                    if dist > 0.2 then
-                        pack.lv.VectorVelocity = delta.Unit * (85 + wave * 135)
+                    local rootAtt = getPooledRootAttachment(targetRoot)
+                    if pack.mode ~= "V2" then
+                        pack.mode = "V2"
+                        pack.lv.Enabled = false
+                        pack.ap.Responsiveness = 160
+                        pack.ap.MaxVelocity = 300
+                        pack.ap.Enabled = true
+                    end
+                    if pack.ap.Attachment1 ~= rootAtt then
+                        pack.ap.Attachment1 = rootAtt
+                    end
+                else
+                    if pack.mode ~= "V1" then
+                        pack.mode = "V1"
+                        pack.ap.Enabled = false
+                        pack.lv.Enabled = true
+                    end
+                    if distSq > 0.04 then
+                        local dist = math.sqrt(distSq)
+                        pack.lv.VectorVelocity = (delta / dist) * lvSpeed
                     else
                         pack.lv.VectorVelocity = Vector3.zero
                     end
                 end
-            end)
+                processed += 1
+            end
         end
     end
 end)
