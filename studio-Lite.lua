@@ -1,5 +1,5 @@
--- RBXLImporter Standalone (by ikyyXD / @sptzyy)
--- Hanya fitur Import .rbxl / .rbxlx (tanpa Firebase, tanpa export, tanpa SourceBridge)
+-- IKYY IMPORTER + UI PANEL (by ikyyXD / @sptzyy)
+-- Mendukung import .rbxl, .rbxlx, .rbxm, .rbxmx (tanpa export & tanpa Firebase)
 
 if not game:IsLoaded() then
     game.Loaded:Wait()
@@ -30,7 +30,7 @@ local writefile = getFn("writefile")
 local RBXLImporter = (function()
     if type(buffer) ~= "table" or type(buffer.create) ~= "function" or type(bit32) ~= "table" then
         return {
-            unsupported = "Client Roblox ini tidak mendukung library buffer/bit32 (update Roblox).",
+            unsupported = "Client Roblox ini tidak mendukung library buffer/bit32.",
             analyze = function() return {err = "buffer tidak tersedia"} end,
             import = function() return {ok = false, err = "buffer tidak tersedia"} end,
             scanFiles = function() return {} end,
@@ -958,8 +958,8 @@ local RBXLImporter = (function()
         S.getters = G
 
         function S.binOpen(fb, flen)
-            if flen < 32 then error("File terlalu kecil untuk .rbxl", 0) end
-            if readstring(fb, 0, 14) ~= SIG then error("Header .rbxl tidak valid", 0) end
+            if flen < 32 then error("File terlalu kecil untuk .rbxl/.rbxm", 0) end
+            if readstring(fb, 0, 14) ~= SIG then error("Header biner tidak valid", 0) end
             local bin = {
                 fb = fb, flen = flen,
                 version = readu16(fb, 14), classCount = readi32(fb, 16), instCount = readi32(fb, 20),
@@ -975,7 +975,7 @@ local RBXLImporter = (function()
                 local unc = readu32(fb, pos + 8)
                 local dataOff = pos + 16
                 local dataLen = (comp == 0) and unc or comp
-                if dataOff + dataLen > flen then error("Chunk " .. name .. " terpotong (file rusak/tidak lengkap)", 0) end
+                if dataOff + dataLen > flen then error("Chunk " .. name .. " terpotong", 0) end
                 chunks[#chunks + 1] = {name = name, comp = comp, unc = unc, off = dataOff, len = dataLen}
                 if comp ~= 0 and bin.compression == "TANPA" and dataLen >= 4 then
                     bin.compression = (readu32(fb, dataOff) == 4247762216) and "ZSTD" or "LZ4"
@@ -983,7 +983,7 @@ local RBXLImporter = (function()
                 pos = dataOff + dataLen
                 if name == "END" then break end
             end
-            if #chunks == 0 or chunks[#chunks].name ~= "END" then error("Chunk END tidak ditemukan (file terpotong)", 0) end
+            if #chunks == 0 or chunks[#chunks].name ~= "END" then error("Chunk END tidak ditemukan", 0) end
             return bin
         end
 
@@ -1245,42 +1245,6 @@ local RBXLImporter = (function()
                     return buffer.tostring(ob)
                 end
             end
-            if tid == 0x22 then
-                local okS, fn = pcall(function()
-                    local blen = buffer.len(cb)
-                    local q = p0 + 4 * n
-                    if q + 4 > blen then return nil end
-                    local uriCount = readu32(cb, q); q = q + 4
-                    local uOff, uLen = {}, {}
-                    for k = 1, uriCount do
-                        if q + 4 > blen then return nil end
-                        local l = readu32(cb, q); uOff[k] = q; uLen[k] = 4 + l; q = q + 4 + l
-                    end
-                    if q > blen then return nil end
-                    local uIdx, c2 = {}, 0
-                    local tArr, n1, n2 = {}, 0, 0
-                    for i = 0, n - 1 do
-                        local t = ((readu8(cb, p0 + i) * 256 + readu8(cb, p0 + n + i)) * 256 + readu8(cb, p0 + 2 * n + i)) * 256 + readu8(cb, p0 + 3 * n + i)
-                        tArr[i] = t
-                        if t == 1 then n1 = n1 + 1 elseif t == 2 then n2 = n2 + 1 end
-                    end
-                    local uriCode = (n1 ~= uriCount and n2 == uriCount and uriCount > 0) and 2 or 1
-                    local uriByte = char(uriCode)
-                    for i = 0, n - 1 do
-                        if tArr[i] == uriCode and c2 < uriCount then c2 = c2 + 1; uIdx[i] = c2 else uIdx[i] = 0 end
-                    end
-                    return function(sel)
-                        local m = #sel
-                        local types, recs = {}, {}
-                        for j = 1, m do
-                            local u = uIdx[sel[j]]
-                            if u and u > 0 then types[j] = uriByte; recs[#recs + 1] = readstring(cb, uOff[u], uLen[u]) else types[j] = "\0" end
-                        end
-                        return rep("\0", 3 * m) .. concat(types) .. pack("<I4", #recs) .. concat(recs) .. "\0\0\0\0\0\0\0\0"
-                    end
-                end)
-                if okS and fn then return fn end
-            end
             return nil
         end
 
@@ -1390,7 +1354,6 @@ local RBXLImporter = (function()
             s = gsub(s, "&(%a+);", function(n) return ENT[n] or ("&" .. n .. ";") end)
             return s
         end
-        S.xmlUnescape = unescape
 
         local function num(t)
             if t == nil then return 0 end
@@ -1514,7 +1477,6 @@ local RBXLImporter = (function()
             return "Color3uint8", Color3.fromRGB(band(rshift(v, 16), 255), band(rshift(v, 8), 255), band(v, 255))
         end
         XD["Color3uint8"] = XD["Color3"]
-        S.xmlDecoders = XD
 
         local function attr(tagText, name) return match(tagText, "%f[%w]" .. name .. '%s*=%s*"([^"]*)"') end
         local function readText(data, p, tag)
@@ -1726,7 +1688,6 @@ local RBXLImporter = (function()
             end)
             return out
         end
-        S.decodeAttributes = decodeAttributes
 
         function S.newCtx(opts)
             return {
@@ -1869,33 +1830,19 @@ local RBXLImporter = (function()
             end
             return firstHow, firstHow and false or nil
         end
-        S.forceSource = forceSource
 
         local function writeSource(ctx, inst, src)
             S.store()[inst] = src
             ctx.stats.srcBytes = (ctx.stats.srcBytes or 0) + #src
-            local okk, key = pcall(function() return inst.ClassName .. "\0" .. inst.Name end)
-            if okk then
-                ctx.srcKeys = ctx.srcKeys or {}
-                local cnt = (ctx.srcKeys[key] or 0) + 1
-                ctx.srcKeys[key] = cnt
-                if cnt == 2 then ctx.stats.dupKeys = (ctx.stats.dupKeys or 0) + 1 end
-            end
             ctx.srcMemo = ctx.srcMemo or {fails = 0}
             local how, verified = forceSource(inst, src, ctx.srcMemo)
             ctx.srcMemo.fails = (how == nil or verified == false) and (ctx.srcMemo.fails + 1) or 0
             local direct = how ~= nil
             ctx.stats.scripts = ctx.stats.scripts + 1
-            if direct then
-                ctx.stats.scriptsDirect = (ctx.stats.scriptsDirect or 0) + 1
-                ctx.srcHow = ctx.srcHow or {}
-                ctx.srcHow[how] = (ctx.srcHow[how] or 0) + 1
-                if verified == true then ctx.stats.srcVerified = (ctx.stats.srcVerified or 0) + 1
-                elseif verified == false then ctx.stats.srcMismatch = (ctx.stats.srcMismatch or 0) + 1 end
-            end
+            if direct then ctx.stats.scriptsDirect = (ctx.stats.scriptsDirect or 0) + 1 end
             ctx.scriptQ[#ctx.scriptQ + 1] = inst
             if not direct and not ctx.sl then
-                S.noteFail(ctx, inst.ClassName, "Source", "Script.Source tidak bisa ditulis di executor ini (source tetap tersimpan di ScriptStore)")
+                S.noteFail(ctx, inst.ClassName, "Source", "tersimpan di ScriptStore")
             end
         end
 
@@ -1928,7 +1875,7 @@ local RBXLImporter = (function()
                 local ok, c = pcall(tpl.Clone, tpl)
                 if ok and c then pcall(inst.Destroy, inst); ctx.stats.meshes = ctx.stats.meshes + 1; return c end
             end
-            S.noteFail(ctx, "MeshPart", "MeshId", "tidak bisa diatur (executor tanpa akses tulis & AssetService gagal)")
+            S.noteFail(ctx, "MeshPart", "MeshId", "tidak bisa diatur")
             return inst
         end
         S.setMeshId = setMeshId
@@ -1950,7 +1897,7 @@ local RBXLImporter = (function()
                 if okh then ctx.stats.propsSet = ctx.stats.propsSet + 1; return true end
                 herr = e2
             end
-            S.noteFail(ctx, className, name, tostring(err) .. (sh and (" | sethiddenproperty: " .. tostring(herr)) or " | executor ini tidak punya sethiddenproperty"))
+            S.noteFail(ctx, className, name, tostring(err) .. (sh and (" | " .. tostring(herr)) or ""))
             return false
         end
 
@@ -1999,7 +1946,7 @@ local RBXLImporter = (function()
                                     pcall(function() game:GetService("PhysicsService"):RegisterCollisionGroup(value) end)
                                     ok = pcall(setter, inst, "CollisionGroup", value)
                                 end
-                                if ok then ctx.stats.propsSet = ctx.stats.propsSet + 1 else S.noteFail(ctx, className, "CollisionGroup", "grup '" .. value .. "' tidak terdaftar") end
+                                if ok then ctx.stats.propsSet = ctx.stats.propsSet + 1 else S.noteFail(ctx, className, "CollisionGroup", "grup tidak terdaftar") end
                             end
                         elseif special == "meshid" then
                             local uri = value
@@ -2012,13 +1959,13 @@ local RBXLImporter = (function()
                             local name = p.name
                             if value == S.NIL then
                                 if kind == "PhysicalProperties" then
-                                    if not pcall(setter, inst, name, nil) then S.noteFail(ctx, className, name, "nil tidak diterima") else ctx.stats.propsSet = ctx.stats.propsSet + 1 end
+                                    if pcall(setter, inst, name, nil) then ctx.stats.propsSet = ctx.stats.propsSet + 1 end
                                 end
                             else
                                 local ok = true
                                 if kind == "Enum" then
                                     local item = enumItem(ctx, inst, className, name, value)
-                                    if item == nil then ok = false; S.noteFail(ctx, className, name, "enum tidak dikenal (nilai " .. tostring(value) .. ")") else value = item end
+                                    if item == nil then ok = false; S.noteFail(ctx, className, name, "enum tidak dikenal") else value = item end
                                 elseif isXml and kind == "Int32" then
                                     local t = propType(ctx, inst, className, name)
                                     if t == "BrickColor" then local okb, bc = pcall(BrickColor.new, value); if okb then value = bc end
@@ -2050,21 +1997,6 @@ local RBXLImporter = (function()
             return S._trunc
         end
 
-        local function checkFull(ctx, scr, obj, text)
-            local okr, got = pcall(function() return obj.Text end)
-            if not okr or type(got) ~= "string" then return end
-            if #got >= #text then return end
-            local _, cr = string.gsub(text, "\r", "")
-            if #got + cr >= #text then return end
-            ctx.stats.slShort = (ctx.stats.slShort or 0) + 1
-            S.truncSet()[scr] = true
-            ctx.shortList = ctx.shortList or {}
-            if #ctx.shortList < 20 then
-                local okn, nm = pcall(function() return scr:GetFullName() end)
-                ctx.shortList[#ctx.shortList + 1] = (okn and nm or "?") .. " (" .. #got .. "/" .. #text .. ")"
-            end
-        end
-
         function S.fn(name)
             local f = S.X[name]
             if type(f) == "function" then return f end
@@ -2074,7 +2006,6 @@ local RBXLImporter = (function()
             return nil
         end
 
-        -- Mandiri tanpa SourceBridge
         function S.store()
             local host = (type(ENV) == "table" and ENV) or _G
             local ok, cur = pcall(rawget, host, "ScriptStore")
@@ -2094,26 +2025,6 @@ local RBXLImporter = (function()
             return ok and env or nil
         end
 
-        local function loadTemplate(ctx, env, className)
-            local assetName = SL_ASSET[className]
-            if not assetName then return nil end
-            local cache = ctx.slTemplates
-            if cache[assetName] ~= nil then return cache[assetName] or nil end
-            cache[assetName] = false
-            if not env.serverFuncs then return nil end
-            pcall(function()
-                local pg = game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui", 5)
-                env.serverFuncs:InvokeServer("LoadAssetToPlayerGui", assetName)
-                local guiF = pg:WaitForChild(assetName, 3)
-                if guiF then
-                    local list = {}; for _, c in ipairs(guiF:GetChildren()) do list[#list + 1] = c:Clone() end
-                    if #list > 0 then cache[assetName] = list end
-                end
-                env.serverFuncs:InvokeServer("ClearAssetFromPlayerGui", assetName)
-            end)
-            return cache[assetName] or nil
-        end
-
         local function setTextSafe(obj, text)
             local ok = pcall(function() obj.Text = text end)
             pcall(function() obj.ContentText = text end)
@@ -2123,19 +2034,8 @@ local RBXLImporter = (function()
         local function injectOne(ctx, env, scr, text)
             local existing = scr:FindFirstChild("SL_CodeTextBox")
             if existing then
-                setTextSafe(existing, text); checkFull(ctx, scr, existing, text)
-                if scr.ClassName == "ModuleScript" then local ro = scr:FindFirstChild("SL_1ReadOnly"); if ro then setTextSafe(ro, text) end end
+                setTextSafe(existing, text)
                 return "ok"
-            end
-            local tpl = loadTemplate(ctx, env, scr.ClassName)
-            if tpl then
-                for _, c in ipairs(tpl) do pcall(function() c:Clone().Parent = scr end) end
-                local tb = scr:FindFirstChild("SL_CodeTextBox")
-                if tb then
-                    setTextSafe(tb, text); checkFull(ctx, scr, tb, text)
-                    if scr.ClassName == "ModuleScript" then local ro = scr:FindFirstChild("SL_1ReadOnly"); if ro then setTextSafe(ro, text) end end
-                    return "ok"
-                end
             end
             local okc, tb = pcall(Instance.new, "TextBox")
             if okc and tb then
@@ -2156,8 +2056,7 @@ local RBXLImporter = (function()
                 if scr and text and env then
                     local r = injectOne(ctx, env, scr, text)
                     if r == "ok" then ctx.stats.slInjected = (ctx.stats.slInjected or 0) + 1
-                    elseif r == "plain" then ctx.stats.slPlain = (ctx.stats.slPlain or 0) + 1
-                    else ctx.stats.slFailed = (ctx.stats.slFailed or 0) + 1 end
+                    elseif r == "plain" then ctx.stats.slPlain = (ctx.stats.slPlain or 0) + 1 end
                 end
                 if i % 5 == 0 then if progressFn then progressFn(i, n) end; S.pace() end
             end
@@ -2184,12 +2083,6 @@ local RBXLImporter = (function()
                     if okk and key == target and type(src) == "string" then list[#list + 1] = obj end
                 end
             end
-            if #list > 1 then
-                table.sort(list, function(a, b)
-                    local oka, na = pcall(a.GetFullName, a); local okb, nb = pcall(b.GetFullName, b)
-                    return (oka and na or "") < (okb and nb or "")
-                end)
-            end
             return list
         end
 
@@ -2204,10 +2097,8 @@ local RBXLImporter = (function()
 
         function S.saveSource(target, newSource, caller)
             local reg = S.store()
-            local obj, cur = ownerOf(reg, caller)
-            if not obj then obj = candidates(reg, target)[1]; cur = obj and reg[obj] end
+            local obj = ownerOf(reg, caller) or candidates(reg, target)[1]
             if not obj then return false end
-            if S.truncSet()[obj] and type(cur) == "string" and #newSource < #cur and string.sub(cur, 1, #newSource) == newSource then return true end
             reg[obj] = newSource
             return true
         end
@@ -2285,7 +2176,6 @@ local RBXLImporter = (function()
             Pants = {PantsTemplate = true, PantsTemplateContent = true}, ShirtGraphic = {Graphic = true, TextureContent = true},
             CharacterMesh = {OverlayTextureId = true, OverlayTextureContent = true},
             UnionOperation = {AssetId = true, Content = true}, PartOperation = {AssetId = true, Content = true},
-            NegateOperation = {AssetId = true, Content = true}, IntersectOperation = {AssetId = true, Content = true},
         }
         function S.assetRule(className) return ASSET_RULES[className] end
         function S.collectAsset(ctx, className, propName, value)
@@ -2327,10 +2217,8 @@ local RBXLImporter = (function()
         local clock, sub, format, concat, sort = os.clock, string.sub, string.format, table.concat, table.sort
         local CANCEL = {}; S.CANCEL = CANCEL
         local SCRIPT_CLASSES = {Script = true, LocalScript = true, ModuleScript = true}
-        local PART_CLASSES = {Part = true, MeshPart = true, UnionOperation = true, WedgePart = true, CornerWedgePart = true, TrussPart = true, SpawnLocation = true, Seat = true, VehicleSeat = true, NegateOperation = true, Terrain = false}
         local IGNORE_SERVICES = {Players = true, NetworkClient = true, NetworkServer = true, CoreGui = true, CorePackages = true, RobloxPluginGuiService = true, Visit = true, DataModel = true, LogService = true, Stats = true}
         local PROTECTED_CLASSES = {Terrain = true, Camera = true}
-        S.IGNORE_SERVICES = IGNORE_SERVICES
         local function setterP(i, n, v) i[n] = v end
         local function getterP(i, n) return i[n] end
         local sess = nil
@@ -2348,31 +2236,8 @@ local RBXLImporter = (function()
         end
         local function progress(stage, pct, detail) local s = sess; if s then s.stage, s.pct, s.detail = stage, pct, detail end end
 
-        local function slContainer(className)
-            local key = (className == "ServerScriptService") and "sss" or "ss"
-            local function try(tbl)
-                if type(tbl) ~= "table" then return nil end
-                local okv, v = pcall(function() return tbl[key] end)
-                if okv and typeof(v) == "Instance" then
-                    local oka, alive = pcall(function() return v:IsDescendantOf(game) end)
-                    if oka and alive then return v end
-                end
-            end
-            local okR, renv = pcall(function() return getrenv() end)
-            if okR and type(renv) == "table" then local c = try(renv._G); if c then return c end end
-            local c2 = try(_G); if c2 then return c2 end
-            local okC, kids = pcall(function() return game:GetChildren() end)
-            if okC then
-                for _, ch in ipairs(kids) do
-                    local okN, hit = pcall(function() return ch.Name == className and ch.ClassName ~= className end)
-                    if okN and hit then return ch end
-                end
-            end
-        end
-
         local function serviceInstance(className, create)
             if IGNORE_SERVICES[className] then return nil, "ignored" end
-            if className == "ServerScriptService" or className == "ServerStorage" then local c = slContainer(className); if c then return c end end
             local okF, found = pcall(function() return game:FindService(className) end)
             if okF and found then return found end
             if create == false then return nil, "absent" end
@@ -2402,14 +2267,7 @@ local RBXLImporter = (function()
 
         local function postParts(ctx, inst, ci)
             if not ci.part then return end
-            if ctx.sl and ctx.opts.SLAnchor ~= false then
-                local okA, a = pcall(getterP, inst, "Anchored"); local okC, cc = pcall(getterP, inst, "CanCollide")
-                local okg, cur = pcall(inst.GetAttribute, inst, "SL_Anchored")
-                if okA and okg and cur == nil then pcall(inst.SetAttribute, inst, "SL_Anchored", a) end
-                okg, cur = pcall(inst.GetAttribute, inst, "SL_CanCollide")
-                if okC and okg and cur == nil then pcall(inst.SetAttribute, inst, "SL_CanCollide", cc) end
-                if pcall(setterP, inst, "Anchored", true) then ctx.stats.slAnchored = (ctx.stats.slAnchored or 0) + 1 end
-            elseif ctx.opts.AnchorDuringLoad ~= false then
+            if ctx.opts.AnchorDuringLoad ~= false then
                 local okA, a = pcall(getterP, inst, "Anchored")
                 if okA and a == false and pcall(setterP, inst, "Anchored", true) then ctx.unanchored[#ctx.unanchored + 1] = inst end
             end
@@ -2421,13 +2279,11 @@ local RBXLImporter = (function()
             local inst, mode
             if mapped then
                 inst, mode = g.inst[idx], "mapped"
-                local okc, cn = pcall(function() return inst.ClassName end)
-                if okc and cn ~= className then ctx.mappedAlt = ctx.mappedAlt or {}; ctx.mappedAlt[className] = cn; return end
             else
                 local parentLive = (parentIdx ~= 0 and g.live[parentIdx]) and g.inst[parentIdx] or nil
                 inst, mode = makeNode(ctx, className, parentLive)
-                if not inst then ctx.stats.failedCreate = (ctx.stats.failedCreate or 0) + 1; g.inst[idx] = nil; return end
-                if mode == "merged" then g.live[idx] = true; ctx.stats.merged = ctx.stats.merged + 1; if ctx.opts.Mode == "replace" and className == "Terrain" then pcall(function() inst:Clear() end) end
+                if not inst then g.inst[idx] = nil; return end
+                if mode == "merged" then g.live[idx] = true; ctx.stats.merged = ctx.stats.merged + 1
                 elseif mode == "placeholder" then ctx.stats.placeholders = ctx.stats.placeholders + 1
                 else ctx.stats.created = ctx.stats.created + 1 end
                 g.inst[idx] = inst
@@ -2447,37 +2303,14 @@ local RBXLImporter = (function()
                 local x = stack[sp]; stack[sp] = nil; sp = sp - 1; n = n + 1; order[n] = x
                 local kids = g.kids[x]
                 if kids then for _, c in ipairs(kids) do if g.inst[c] and g.included[c] then sp = sp + 1; stack[sp] = c end end end
-                if n % 20000 == 0 then S.pace() end
             end
             for i = n, 1, -1 do
                 local x, total = order[i], 1
                 local kids = g.kids[x]
                 if kids then for _, c in ipairs(kids) do local sc = size[c]; if sc then total = total + sc end end end
                 size[x] = total
-                if i % 20000 == 0 then S.pace() end
             end
             return size, n
-        end
-
-        local function isProtected(ch)
-            local okc, cls = pcall(function() return ch.ClassName end)
-            if okc and PROTECTED_CLASSES[cls] then return true end
-            local okn, nm = pcall(function() return ch.Name end)
-            if okn and type(nm) == "string" and sub(nm, 1, 3) == "SL_" then return true end
-            local okp, hum = pcall(function() return ch:FindFirstChildOfClass("Humanoid") ~= nil end)
-            return okp and hum or false
-        end
-
-        local function replaceExisting(par, node)
-            local okn, nm = pcall(function() return node.Name end); local okc, cls = pcall(function() return node.ClassName end)
-            if not (okn and okc) then return end
-            local okk, kids = pcall(par.GetChildren, par); if not okk then return end
-            for _, ch in ipairs(kids) do
-                if ch ~= node then
-                    local a, b = pcall(function() return ch.Name == nm and ch.ClassName == cls end)
-                    if a and b and not isProtected(ch) then pcall(ch.Destroy, ch) end
-                end
-            end
         end
 
         local function phaseAttach(ctx, g)
@@ -2485,7 +2318,7 @@ local RBXLImporter = (function()
             local tasks, tpar, ttop, tp = {}, {}, {}, 0
             local function push(idx, par, top) tp = tp + 1; tasks[tp], tpar[tp], ttop[tp] = idx, par, top end
             local startList, rootsForSize = {}, {}
-            local looseTarget = opts.Target or (pcall(game.GetService, game, "Workspace") and game:GetService("Workspace") or workspace)
+            local looseTarget = opts.Target or workspace
             for _, r in ipairs(g.roots) do
                 if g.included[r] and g.inst[r] then startList[#startList + 1] = {r, g.live[r] == true}; rootsForSize[#rootsForSize + 1] = r end
             end
@@ -2500,22 +2333,6 @@ local RBXLImporter = (function()
                 local r, isLive = startList[i][1], startList[i][2]
                 if isLive then pushChildren(r, g.inst[r], true) else push(r, looseTarget, true) end
             end
-            local function assemble(idx)
-                local stack, sp = {idx}, 1
-                while sp > 0 do
-                    local x = stack[sp]; stack[sp] = nil; sp = sp - 1
-                    local px, kids = g.inst[x], g.kids[x]
-                    if kids then
-                        for _, c in ipairs(kids) do
-                            local ci = g.inst[c]
-                            if ci and g.included[c] and not g.live[c] then
-                                if not pcall(setterP, ci, "Parent", px) then ctx.stats.parentFail = (ctx.stats.parentFail or 0) + 1 end
-                                sp = sp + 1; stack[sp] = c
-                            end
-                        end
-                    end
-                end
-            end
             local counter = 0
             while tp > 0 do
                 local idx, par, top = tasks[tp], tpar[tp], ttop[tp]; tasks[tp], tpar[tp], ttop[tp] = nil, nil, nil; tp = tp - 1
@@ -2524,12 +2341,25 @@ local RBXLImporter = (function()
                     if g.live[idx] then pushChildren(idx, node, false)
                     else
                         local sz = size[idx] or 1
-                        if sz <= UNIT_MAX then assemble(idx) end
-                        if opts.Mode == "replace" and top then replaceExisting(par, node) end
-                        if not pcall(setterP, node, "Parent", par) then ctx.stats.parentFail = (ctx.stats.parentFail or 0) + 1 end
+                        if sz <= UNIT_MAX then
+                            local stack, sp = {idx}, 1
+                            while sp > 0 do
+                                local x = stack[sp]; stack[sp] = nil; sp = sp - 1
+                                local px, kids = g.inst[x], g.kids[x]
+                                if kids then
+                                    for _, c in ipairs(kids) do
+                                        local ci = g.inst[c]
+                                        if ci and g.included[c] and not g.live[c] then
+                                            pcall(setterP, ci, "Parent", px)
+                                            sp = sp + 1; stack[sp] = c
+                                        end
+                                    end
+                                end
+                            end
+                        end
+                        pcall(setterP, node, "Parent", par)
                         if sz <= UNIT_MAX then done = done + sz else done = done + 1; pushChildren(idx, node, false) end
-                        local nm = top and (pcall(function() return node.Name end) and tostring(node.Name) or "") or ""
-                        progress("PASANG", 60 + 30 * (done / total), nm)
+                        progress("PASANG", 60 + 30 * (done / total), top and tostring(node.Name) or "")
                     end
                 end
                 counter = counter + 1; if counter % 4 == 0 then S.pace() end
@@ -2543,11 +2373,7 @@ local RBXLImporter = (function()
                 local inst, name, key = ctx.refI[k], ctx.refN[k], ctx.refK[k]
                 local target = resolve(key)
                 if target then
-                    local ok, err = pcall(setterP, inst, name, target)
-                    if not ok then
-                        local shr = S.hset(); local done = shr and pcall(shr, inst, name, target)
-                        if not done then S.noteFail(ctx, pcall(function() return inst.ClassName end) and inst.ClassName or "?", name, err) end
-                    else ctx.stats.refsSet = (ctx.stats.refsSet or 0) + 1 end
+                    if pcall(setterP, inst, name, target) then ctx.stats.refsSet = (ctx.stats.refsSet or 0) + 1 end
                 else ctx.stats.refsMissing = (ctx.stats.refsMissing or 0) + 1 end
                 if k % 500 == 0 then progress("REF", 90 + 3 * (k / n), ""); S.pace() end
             end
@@ -2558,7 +2384,7 @@ local RBXLImporter = (function()
             for k = 1, ctx.nss do
                 local inst, name, key = ctx.ssI[k], ctx.ssN[k], ctx.ssK[k]
                 local bytes = ssMap and ssMap[key]
-                if bytes then S.setProp(ctx, inst, pcall(function() return inst.ClassName end) and inst.ClassName or "?", name, bytes) end
+                if bytes then S.setProp(ctx, inst, inst.ClassName, name, bytes) end
                 if k % 200 == 0 then S.pace() end
             end
             ctx.ssI, ctx.ssN, ctx.ssK, ctx.nss = {}, {}, {}, 0
@@ -2566,166 +2392,7 @@ local RBXLImporter = (function()
 
         local function restoreAnchors(ctx)
             local list, n = ctx.unanchored, #ctx.unanchored
-            local i = ctx.anchorPos or 0
-            while i < n do
-                i = i + 1; ctx.anchorPos = i
-                pcall(setterP, list[i], "Anchored", false)
-                if i % 1000 == 0 and sess and not sess.finishing then progress("PULIH", 98 + 2 * (i / n), ""); S.pace() end
-            end
-        end
-
-        local NATIVE_SKIP_CLASS = {Terrain = true, StarterPlayerScripts = true, StarterCharacterScripts = true}
-        local NATIVE_SKIP_PROP = {UniqueId = true, HistoryId = true, ScriptGuid = true, SourceAssetId = true, CollisionGroupId = true, Capabilities = true, DefinesCapabilities = true, SecurityCapabilities = true}
-        local ASSET_NAMES = {}
-        for _, nm in ipairs({"MeshId", "MeshContent", "TextureID", "TextureId", "TextureContent", "Texture", "ColorMap", "NormalMap", "MetalnessMap", "RoughnessMap", "ShirtTemplate", "PantsTemplate", "Graphic", "Image", "ImageContent", "HoverImage", "PressedImage", "SoundId", "AnimationId", "OverlayTextureId", "BaseTextureId", "SkyboxBk", "SkyboxDn", "SkyboxFt", "SkyboxLf", "SkyboxRt", "SkyboxUp", "SunTextureId", "MoonTextureId", "CageMeshId", "ReferenceMeshId", "Video", "SoundGroupId"}) do ASSET_NAMES[nm] = true end
-
-        local function assetUri(v)
-            if typeof(v) == "Content" then local okU, u = pcall(function() return v.Uri end); v = okU and u or nil end
-            return (type(v) == "string" and v ~= "") and v or nil
-        end
-        local function assetLooksValid(u)
-            return string.find(u, "^rbxassetid://") or string.find(u, "^rbxasset://") or string.find(u, "^rbxthumb://") or string.find(u, "^https?://") or string.find(u, "^rbxhttp://") or string.find(u, "^%d+$")
-        end
-        local function assetKey(u)
-            local id = string.match(u, "rbxassetid://(%d+)") or string.match(u, "[%?&]id=(%d+)") or string.match(u, "^(%d+)$")
-            return id and ("id:" .. id) or u
-        end
-        function S.isAssetProp(name, kindName) return ASSET_NAMES[name] or kindName == "Content" or (#name > 7 and string.sub(name, -7) == "Content") end
-        local function assetCandidates(name)
-            local t = {name}
-            if name == "MeshContent" then t[#t + 1] = "MeshId" end
-            if name == "TextureID" then t[#t + 1] = "TextureContent" end
-            if string.sub(name, -7) == "Content" and #name > 7 then
-                local b = string.sub(name, 1, -8); t[#t + 1] = b .. "ID"; t[#t + 1] = b .. "Id"; t[#t + 1] = b
-            end
-            return t
-        end
-        local function assetTry(inst, name, want)
-            if pcall(setterP, inst, name, want) then return true end
-            if Content and Content.fromUri then local okc, ct = pcall(Content.fromUri, want); if okc and pcall(setterP, inst, name, ct) then return true end end
-            local sh = S.hset and S.hset(); if sh and pcall(sh, inst, name, want) then return true end
-            local ssc = S.fn("setscriptable")
-            if ssc then local okS, was = pcall(ssc, inst, name, true); if okS then local ok2 = pcall(setterP, inst, name, want); if was == false then pcall(ssc, inst, name, false) end; if ok2 then return true end end end
-            return false
-        end
-        local function assetRead(inst, name)
-            local ok, cur = pcall(getterP, inst, name); if ok then return true, assetUri(cur) end
-            local gh = S.hget and S.hget(); if gh then local ok2, v = pcall(gh, inst, name); if ok2 then return true, assetUri(v) end end
-            return false, nil
-        end
-        local function assetForceWrite(inst, name, want)
-            local wantKey = assetKey(want)
-            local function verified() local okR, cu = assetRead(inst, name); return okR and (cu ~= nil and assetKey(cu) == wantKey) or (not okR) end
-            if assetTry(inst, name, want) and verified() then return true end
-            local si = S.fn("setthreadidentity") or S.fn("set_thread_identity") or S.fn("setidentity"); if not si then return false end
-            local gi = S.fn("getthreadidentity") or S.fn("get_thread_identity") or S.fn("getidentity")
-            local okG, old = gi and pcall(gi) or false, nil
-            local res = false
-            for _, id in ipairs({8, 7, 6, 5, 4}) do if pcall(si, id) and assetTry(inst, name, want) and verified() then res = true; break end end
-            if okG and type(old) == "number" then pcall(si, old) end
-            return res
-        end
-        local COPY_PROPS = {"Name", "Size", "CFrame", "Color", "Material", "MaterialVariant", "Transparency", "Reflectance", "Anchored", "CanCollide", "CanTouch", "CanQuery", "CastShadow", "Massless", "Locked", "RootPriority", "CollisionFidelity", "RenderFidelity", "DoubleSided", "TextureID", "CustomPhysicalProperties", "CollisionGroup", "PivotOffset", "EnableFluidForces"}
-        function S.copyPartProps(old, new)
-            for _, pn in ipairs(COPY_PROPS) do local ok, v = pcall(getterP, old, pn); if ok then pcall(setterP, new, pn, v) end end
-            pcall(function() for _, tg in ipairs(old:GetTags()) do new:AddTag(tg) end; for k, v in pairs(old:GetAttributes()) do new:SetAttribute(k, v) end end)
-        end
-        function S.repairAsset(ctx, inst, className, name, value, kindName)
-            if not ctx.repair or not S.isAssetProp(name, kindName) then return inst end
-            local want = assetUri(value); if not want or not assetLooksValid(want) then return inst end
-            local st, wantKey = ctx.stats, assetKey(want)
-            st.assetsChecked = (st.assetsChecked or 0) + 1
-            ctx.assetSample = ctx.assetSample or {}; if #ctx.assetSample < 12 then ctx.assetSample[#ctx.assetSample + 1] = className .. "." .. name .. " = " .. string.sub(want, 1, 60) end
-            local function queue(prop) ctx.assetQ = ctx.assetQ or {}; ctx.assetQ[#ctx.assetQ + 1] = {inst, className, prop, want} end
-            if className == "MeshPart" and (name == "MeshId" or name == "MeshContent") then
-                local okM, cu = assetRead(inst, "MeshId"); if okM and cu and assetKey(cu) == wantKey then return inst end
-                st.assetsFixed = (st.assetsFixed or 0) + 1
-                local oldInst = inst; inst = S.setMeshId(ctx, inst, want); if inst ~= oldInst then S.copyPartProps(oldInst, inst) end
-                local okM2, cu2 = assetRead(inst, "MeshId")
-                if not (okM2 and cu2 and assetKey(cu2) == wantKey) and not assetForceWrite(inst, "MeshId", want) then queue("MeshId") end
-                return inst
-            end
-            local lastReadable
-            for _, cand in ipairs(assetCandidates(name)) do
-                local okR, cu = assetRead(inst, cand)
-                if okR then
-                    lastReadable = cand
-                    if cu and assetKey(cu) == wantKey then return inst end
-                    if assetForceWrite(inst, cand, want) then st.assetsFixed = (st.assetsFixed or 0) + 1; st.propsSet = st.propsSet + 1; return inst end
-                end
-            end
-            if not lastReadable and assetForceWrite(inst, name, want) then st.assetsFixed = (st.assetsFixed or 0) + 1; return inst end
-            queue(lastReadable or name); return inst
-        end
-        function S.phaseAssetVerify(ctx, progressFn)
-            local q = ctx.assetQ; if not q then return end
-            for k = 1, #q do
-                local it = q[k]; local okR, cu = assetRead(it[1], it[3])
-                if okR and cu and assetKey(cu) == assetKey(it[4]) then ctx.stats.assetsLate = (ctx.stats.assetsLate or 0) + 1
-                elseif assetForceWrite(it[1], it[3], it[4]) then ctx.stats.assetsFixed = (ctx.stats.assetsFixed or 0) + 1
-                else ctx.stats.assetsStill = (ctx.stats.assetsStill or 0) + 1; S.noteFail(ctx, it[2], it[3], "aset tidak bisa dipasang (executor menolak tulis)") end
-                if k % 100 == 0 then if progressFn then progressFn(k, #q) end; S.pace(true) end
-            end
-            ctx.assetQ = nil
-        end
-
-        local function realizeNative(ctx, g, idx, className, inst, i, nameCol, lateCols, assetCols, an, ak, av)
-            g.inst[idx] = inst; ctx.stats.created = ctx.stats.created + 1; ctx.stats.native = (ctx.stats.native or 0) + 1
-            local ci, n = S.classInfo(ctx, className, inst), 0
-            if nameCol then n = 1; an[1], ak[1], av[1] = nameCol.name, nameCol.kname, nameCol.get(i) end
-            for k = 1, #lateCols do local c = lateCols[k]; n = n + 1; an[n], ak[n], av[n] = c.name, c.kname, c.get(i) end
-            if n > 0 then inst = S.applyProps(ctx, inst, ci, an, ak, av, n, false, false) end
-            if ctx.repair and #assetCols > 0 then
-                for k = 1, #assetCols do
-                    local c = assetCols[k]; local v = c.get(i)
-                    if v ~= S.NIL and v ~= nil then local before = inst; inst = S.repairAsset(ctx, inst, className, c.name, v, c.kname); if inst ~= before then ctx.stats.meshRepaired = (ctx.stats.meshRepaired or 0) + 1 end end
-                end
-            elseif className == "MeshPart" and #assetCols > 0 then
-                local okM, curMesh = pcall(getterP, inst, "MeshId")
-                if okM and curMesh == "" then
-                    for k = 1, #assetCols do
-                        local c = assetCols[k]
-                        if c.name == "MeshId" or c.name == "MeshContent" then
-                            local v = assetUri(c.get(i))
-                            if v and v ~= "" then ctx.stats.meshRepaired = (ctx.stats.meshRepaired or 0) + 1; inst = S.setMeshId(ctx, inst, v); break end
-                        end
-                    end
-                end
-            end
-            g.inst[idx] = inst
-            if ctx.sl then for k = 1, #assetCols do local c = assetCols[k]; S.collectAsset(ctx, className, c.name, c.get(i)) end end
-            postParts(ctx, inst, ci); ctx.classCounts[className] = (ctx.classCounts[className] or 0) + 1
-        end
-
-        local function nativeBatch(ctx, model, cls, sel, nativeCols)
-            local m = #sel; local columns, nameParts = {}, {}
-            for j = 1, m do local sj = tostring(j); nameParts[j] = string.pack("<I4", #sj) .. sj end
-            columns[1] = {name = "Name", tid = 0x01, bytes = concat(nameParts)}
-            local sstrList, sstrMap = {}, {}
-            local function remap(old)
-                local nv = sstrMap[old]
-                if nv == nil then nv = #sstrList; sstrList[#sstrList + 1] = {hash = model.sstrHash and model.sstrHash[old + 1], str = model.sstr[old + 1] or ""}; sstrMap[old] = nv end
-                return nv
-            end
-            for _, c in ipairs(nativeCols) do local bytes = c.slicer(sel, remap); if bytes then columns[#columns + 1] = {name = c.name, tid = c.tid, bytes = bytes} end; S.pace() end
-            local objs, why = S.nativeLoad(ctx, S.buildMini(cls.name, m, columns, sstrList))
-            if not objs then return nil, why end
-            local map, matched = {}, 0
-            for _, o in ipairs(objs) do
-                local k = pcall(function() return o.Name end) and tonumber(o.Name) or nil
-                local cn = pcall(function() return o.ClassName end) and o.ClassName or nil
-                if k and cn == cls.name and not map[k] then map[k] = o; matched = matched + 1 else pcall(o.Destroy, o) end
-            end
-            return matched > 0 and map or nil, matched == 0 and "hasil engine tidak cocok" or nil
-        end
-
-        local function fallbackContainer(ctx, className)
-            local okr, rs = pcall(game.GetService, game, "ReplicatedStorage"); if not okr or not rs then return nil end
-            local okf, ex = pcall(rs.FindFirstChild, rs, className); if okf and ex and ex.ClassName == "Folder" then return ex end
-            local okn, f = pcall(Instance.new, "Folder"); if not okn or not f then return nil end
-            pcall(function() f.Name = className end); pcall(f.SetAttribute, f, "RBXLImporter_Service", className)
-            if not pcall(function() f.Parent = rs end) then return nil end
-            ctx.fallbackServices[className] = true; return f
+            for i = 1, n do pcall(setterP, list[i], "Anchored", false) end
         end
 
         local function rootName(cls)
@@ -2737,193 +2404,74 @@ local RBXLImporter = (function()
             local opts = ctx.opts
             local g = {parent = model.parent, kids = model.kids, roots = model.roots, inst = {}, live = {}, included = {}}
             ctx.classCounts = {}
-            local serviceCounts, ignored, missing, emptySkipped = {}, {}, {}, {}
-            ctx.emptySkipped = emptySkipped
+            local serviceCounts, ignored, missing = {}, {}, {}
             for _, r in ipairs(model.roots) do
                 local cls = model.nodeClass[r]; local svcName = rootName(cls)
-                local selectName, svcInst, skipRoot
+                local selectName, svcInst
                 if svcName then
                     svcInst = serviceInstance(svcName, false)
-                    if not svcInst and not IGNORE_SERVICES[svcName] then
-                        local rk = model.kids[r]
-                        if rk and #rk > 0 then
-                            if opts.Services == nil or opts.Services[svcName] then svcInst = serviceInstance(svcName, true) else skipRoot = true end
-                        else skipRoot = true; emptySkipped[#emptySkipped + 1] = svcName end
-                    end
-                    if svcInst then selectName = svcName
-                    elseif IGNORE_SERVICES[svcName] then ignored[svcName] = true
-                    elseif not skipRoot then
-                        if opts.Services == nil or opts.Services[svcName] then svcInst = fallbackContainer(ctx, svcName) end
-                        if svcInst then selectName = svcName else missing[svcName] = true end
-                    end
+                    if svcInst then selectName = svcName elseif IGNORE_SERVICES[svcName] then ignored[svcName] = true else missing[svcName] = true end
                 else selectName = "Workspace" end
-                if selectName and (opts.Services == nil or opts.Services[selectName]) then
+                if selectName then
                     if svcInst then g.inst[r] = svcInst; g.live[r] = true end
                     local stack, sp, isWs, count = {r}, 1, (selectName == "Workspace"), 0
                     while sp > 0 do
                         local x = stack[sp]; stack[sp] = nil; sp = sp - 1; g.included[x] = true; count = count + 1
                         local kids = model.kids[x]
                         if kids then for _, c in ipairs(kids) do if not dropClass(opts, model.nodeClass[c].name, x == r and isWs and svcInst ~= nil) then sp = sp + 1; stack[sp] = c end end end
-                        if count % 20000 == 0 then S.pace() end
                     end
                     serviceCounts[selectName] = (serviceCounts[selectName] or 0) + count - ((svcInst and 1) or 0)
                 end
             end
-            ctx.serviceCounts, ctx.ignoredServices, ctx.missingServices = serviceCounts, ignored, missing
+            ctx.serviceCounts = serviceCounts
             local an, ak, av = {}, {}, {}
             local totalIncluded = 0; for _ in pairs(g.included) do totalIncluded = totalIncluded + 1 end
-            local made, kindNames, BATCH = 0, S.binTypeNames, opts.NativeBatch or 150
-            ctx.nativeClassFail = ctx.nativeClassFail or {}; ctx.nativeAttempts, ctx.nativeSuccess = 0, 0
+            local made, kindNames = 0, S.binTypeNames
             for _, cls in ipairs(model.classList) do
                 local refs, inc = cls.refs, {}
                 for i = 0, cls.count - 1 do if g.included[refs[i + 1] + 1] then inc[#inc + 1] = i end end
                 if #inc > 0 then
                     local cols, use = S.binColumns(model, cls), {}
-                    for _, c in ipairs(cols) do
-                        if c.get then c.kname = kindNames[c.tid]; use[#use + 1] = c
-                        elseif not S.SKIP[c.name] then
-                            ctx.skippedProps = ctx.skippedProps or {}
-                            ctx.skippedProps[cls.name .. "." .. c.name] = c.unsupported and ("tipe 0x" .. format("%02x", c.tid) .. " tidak didukung") or ("rusak: " .. tostring(c.bad))
-                        end
-                    end
-                    local nuse, pos = #use, 1
-                    local tryNative = (opts.Native ~= false) and not ctx.nativeDead and not cls.isService and not NATIVE_SKIP_CLASS[cls.name] and not ctx.nativeClassFail[cls.name]
-                    local nativeCols, lateCols, nameCol, assetCols = {}, {}, nil, {}
-                    if tryNative then
-                        local rule = S.assetRule and S.assetRule(cls.name)
-                        for _, c in ipairs(use) do
-                            if c.name == "Name" then nameCol = c
-                            elseif c.tid == 0x13 or c.name == "Source" then lateCols[#lateCols + 1] = c
-                            elseif not NATIVE_SKIP_PROP[c.name] then
-                                local sl = c.slicer; if sl == nil then sl = S.makeSlicer(c) or false; c.slicer = sl end
-                                if sl then nativeCols[#nativeCols + 1] = c; if (rule and rule[c.name]) or (ctx.repair and S.isAssetProp(c.name, c.kname)) then assetCols[#assetCols + 1] = c end
-                                else lateCols[#lateCols + 1] = c end
-                            end
-                        end
-                        if #nativeCols == 0 then tryNative = false end
-                    end
-                    if tryNative then
-                        while pos <= #inc and tryNative do
-                            local last = math.min(pos + BATCH - 1, #inc); local sel = {}
-                            for p = pos, last do sel[#sel + 1] = inc[p] end
-                            ctx.nativeAttempts = ctx.nativeAttempts + 1
-                            local map, why = nativeBatch(ctx, model, cls, sel, nativeCols)
-                            if map then
-                                ctx.nativeSuccess = ctx.nativeSuccess + 1; ctx.stats.nativeBatches = (ctx.stats.nativeBatches or 0) + 1
-                                for j = 1, #sel do
-                                    local i, idx, inst = sel[j], refs[sel[j] + 1] + 1, map[j]
-                                    if inst then realizeNative(ctx, g, idx, cls.name, inst, i, nameCol, lateCols, assetCols, an, ak, av)
-                                    else
-                                        ctx.stats.nativeFallback = (ctx.stats.nativeFallback or 0) + 1
-                                        local n = 0; for k = 1, nuse do local c = use[k]; n = n + 1; an[n], ak[n], av[n] = c.name, c.kname, c.get(i) end
-                                        realize(ctx, g, idx, cls.name, an, ak, av, n, false)
-                                    end
-                                    made = made + 1
-                                end
-                                progress("BUAT", 10 + 50 * (made / (totalIncluded > 0 and totalIncluded or 1)), cls.name); S.pace(); pos = last + 1
-                            else
-                                ctx.nativeClassFail[cls.name] = true; ctx.nativeWhy = why; tryNative = false
-                                if ctx.nativeSuccess == 0 and (why == "writefile/getcustomasset tidak tersedia" or ctx.nativeAttempts >= 3) then ctx.nativeDead = true end
-                            end
-                        end
-                    end
-                    for p = pos, #inc do
+                    for _, c in ipairs(cols) do if c.get then c.kname = kindNames[c.tid]; use[#use + 1] = c end end
+                    local nuse = #use
+                    for p = 1, #inc do
                         local i, idx = inc[p], refs[inc[p] + 1] + 1
                         local n = 0; for k = 1, nuse do local c = use[k]; n = n + 1; an[n], ak[n], av[n] = c.name, c.kname, c.get(i) end
                         if not (g.live[idx] and g.inst[idx] ~= nil and model.parent[idx] == 0 and opts.ApplyServiceProps == false) then
                             realize(ctx, g, idx, cls.name, an, ak, av, n, false)
                         end
-                        made = made + 1; if made % 8 == 0 then progress("BUAT", 10 + 50 * (made / (totalIncluded > 0 and totalIncluded or 1)), cls.name); S.pace() end
+                        made = made + 1; if made % 12 == 0 then progress("BUAT", 10 + 50 * (made / (totalIncluded > 0 and totalIncluded or 1)), cls.name); S.pace() end
                     end
                 end
-                cls.refs_done = true
             end
-            ctx.nativeTierName = ctx.nativeTier
             progress("PASANG", 60, ""); S.pace(true); phaseAttach(ctx, g)
             progress("REF", 90, "")
             phaseRefs(ctx, g, function(key) if key < 0 then return nil end; local idx = key + 1; return g.included[idx] and g.inst[idx] or nil end)
             return g
         end
 
-        local XML_HEADER = '<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.roblox.com/roblox.xsd" version="4">'
         local function runXml(ctx, data)
             local opts = ctx.opts
             local g = {parent = {}, kids = {}, roots = {}, inst = {}, live = {}, included = {}}
             ctx.classCounts = {}
-            local refMap, rootSel, serviceCounts, ignored, missing = {}, {}, {}, {}, {}
-            local count, ssMap, BATCH, pending = 0, nil, opts.NativeBatch or 150, {}
-            ctx.nativeClassFail = ctx.nativeClassFail or {}; ctx.nativeAttempts, ctx.nativeSuccess = 0, 0
-            local an, ak, av = {}, {}, {}
-            local function nativeOk(class) return (opts.Native ~= false) and not ctx.nativeDead and not NATIVE_SKIP_CLASS[class] and not ctx.nativeClassFail[class] end
-            local function flushPending()
-                if #pending == 0 then return end
-                local groups, order = {}, {}
-                for _, it in ipairs(pending) do local gr = groups[it.class]; if not gr then gr = {}; groups[it.class] = gr; order[#order + 1] = it.class end; gr[#gr + 1] = it end
-                pending = {}
-                for _, cname in ipairs(order) do
-                    local items, done = groups[cname], false
-                    if nativeOk(cname) then
-                        ctx.nativeAttempts = ctx.nativeAttempts + 1
-                        local parts = {XML_HEADER}
-                        for j, it in ipairs(items) do parts[#parts + 1] = '<Item class="' .. cname .. '" referent="RBX' .. j .. '"><Properties><string name="Name">' .. j .. '</string>' .. it.raw .. '</Properties></Item>' end
-                        parts[#parts + 1] = "</roblox>"
-                        local objs, why = S.nativeLoad(ctx, concat(parts), "rbxmx")
-                        if objs then
-                            local map, matched = {}, 0
-                            for _, o in ipairs(objs) do
-                                local k = pcall(function() return o.Name end) and tonumber(o.Name) or nil
-                                local cn = pcall(function() return o.ClassName end) and o.ClassName or nil
-                                if k and cn == cname and not map[k] then map[k] = o; matched = matched + 1 else pcall(o.Destroy, o) end
-                            end
-                            if matched > 0 then
-                                done = true; ctx.nativeSuccess = ctx.nativeSuccess + 1; ctx.stats.nativeBatches = (ctx.stats.nativeBatches or 0) + 1
-                                for j, it in ipairs(items) do
-                                    local inst = map[j]
-                                    if inst then
-                                        g.inst[it.idx] = inst; ctx.stats.created = ctx.stats.created + 1; ctx.stats.native = (ctx.stats.native or 0) + 1
-                                        local ci, n = S.classInfo(ctx, cname, inst), 0
-                                        for k = 1, it.n do
-                                            local nm = it.names[k]
-                                            if nm == "Name" or nm == "Source" or it.kinds[k] == "Referent" then n = n + 1; an[n], ak[n], av[n] = nm, it.kinds[k], it.vals[k]
-                                            else if ctx.repair then inst = S.repairAsset(ctx, inst, cname, nm, it.vals[k], it.kinds[k]) end; if ctx.sl then S.collectAsset(ctx, cname, nm, it.vals[k]) end end
-                                        end
-                                        g.inst[it.idx] = inst
-                                        if n > 0 then g.inst[it.idx] = S.applyProps(ctx, inst, ci, an, ak, av, n, true, false) end
-                                        postParts(ctx, g.inst[it.idx], ci); ctx.classCounts[cname] = (ctx.classCounts[cname] or 0) + 1
-                                    else ctx.stats.nativeFallback = (ctx.stats.nativeFallback or 0) + 1; realize(ctx, g, it.idx, cname, it.names, it.kinds, it.vals, it.n, true) end
-                                end
-                            else why = "hasil engine tidak cocok" end
-                        end
-                        if not done then
-                            ctx.nativeClassFail[cname] = true; ctx.nativeWhy = why
-                            if ctx.nativeSuccess == 0 and (why == "writefile/getcustomasset tidak tersedia" or ctx.nativeAttempts >= 3) then ctx.nativeDead = true end
-                        end
-                    end
-                    if not done then for _, it in ipairs(items) do realize(ctx, g, it.idx, cname, it.names, it.kinds, it.vals, it.n, true) end end
-                    S.pace()
-                end
-            end
+            local refMap, rootSel, serviceCounts = {}, {}, {}
+            local count, ssMap = 0, nil
             local dataLen = #data
             local handlers = {
-                wantRaw = nativeOk,
                 sharedStrings = function(map) ssMap = map end,
-                item = function(class, ref, parentIdx, pn, pk, pv, np, pos, raw, rawBad)
+                item = function(class, ref, parentIdx, pn, pk, pv, np, pos)
                     count = count + 1; local idx = count; g.parent[idx] = parentIdx
                     if parentIdx == 0 then g.roots[#g.roots + 1] = idx
                     else local k = g.kids[parentIdx]; if not k then k = {}; g.kids[parentIdx] = k end; k[#k + 1] = idx end
                     local incl, selectName
                     if parentIdx == 0 then
-                        local svcInst, why = serviceInstance(class)
+                        local svcInst = serviceInstance(class)
                         if svcInst then
                             selectName = class
-                            if opts.Services == nil or opts.Services[selectName] then g.inst[idx] = svcInst; g.live[idx] = true; incl = true end
-                        elseif why == "ignored" then ignored[class] = true
-                        elseif why == "missing" and not SCRIPT_CLASSES[class] and class ~= "Model" and class ~= "Folder" and not pcall(Instance.new, class) then
-                            local fb = (opts.Services == nil or opts.Services[class]) and fallbackContainer(ctx, class) or nil
-                            if fb then selectName = class; g.inst[idx] = fb; g.live[idx] = true; incl = true else missing[class] = true end
+                            g.inst[idx] = svcInst; g.live[idx] = true; incl = true
                         else
                             selectName = "Workspace"
-                            if (opts.Services == nil or opts.Services["Workspace"]) and not dropClass(opts, class, false) then incl = true end
+                            if not dropClass(opts, class, false) then incl = true end
                         end
                         rootSel[idx] = selectName
                     else
@@ -2933,58 +2481,36 @@ local RBXLImporter = (function()
                     g.included[idx] = incl and true or false
                     if incl then
                         if ref then refMap[ref] = idx end
-                        if g.live[idx] and parentIdx == 0 then
-                            if opts.ApplyServiceProps ~= false then realize(ctx, g, idx, class, pn, pk, pv, np, true) end
-                        elseif raw and not rawBad and nativeOk(class) then
-                            local cn, ck, cv = {}, {}, {}; for i = 1, np do cn[i], ck[i], cv[i] = pn[i], pk[i], pv[i] end
-                            pending[#pending + 1] = {idx = idx, class = class, raw = raw, n = np, names = cn, kinds = ck, vals = cv}
-                            if #pending >= BATCH then flushPending() end
-                        else realize(ctx, g, idx, class, pn, pk, pv, np, true) end
+                        realize(ctx, g, idx, class, pn, pk, pv, np, true)
                         if rootSel[idx] then serviceCounts[rootSel[idx]] = (serviceCounts[rootSel[idx]] or 0) + ((g.live[idx] and parentIdx == 0) and 0 or 1) end
                     end
-                    if count % 8 == 0 then progress("BUAT", 5 + 55 * ((pos or 0) / dataLen), class); S.pace() end
+                    if count % 12 == 0 then progress("BUAT", 5 + 55 * ((pos or 0) / dataLen), class); S.pace() end
                     return idx
                 end,
             }
-            S.xmlWalk(data, handlers); flushPending()
-            ctx.serviceCounts, ctx.ignoredServices, ctx.missingServices = serviceCounts, ignored, missing
+            S.xmlWalk(data, handlers)
+            ctx.serviceCounts = serviceCounts
             progress("PASANG", 60, ""); S.pace(true); phaseAttach(ctx, g)
             progress("REF", 90, ""); phaseSharedStrings(ctx, ssMap)
             phaseRefs(ctx, g, function(key) local idx = refMap[key]; return (idx and g.included[idx]) and g.inst[idx] or nil end)
             return g
         end
 
-        local function sortedServiceList(counts)
-            local list = {}; for name, c in pairs(counts or {}) do list[#list + 1] = {name = name, count = c} end
-            sort(list, function(a, b) if a.count ~= b.count then return a.count > b.count end; return a.name < b.name end)
-            return list
-        end
-        S.sortedServiceList = sortedServiceList
-
         function S.buildReport(res)
-            local L = {}; local function add(s) L[#L + 1] = s end
-            add("RBXL IMPORT REPORT"); add(string.rep("=", 44))
-            add("File       : " .. tostring(res.fileName or "?"))
-            add("Format     : " .. tostring(res.format or "?") .. (res.compression and (" / " .. res.compression) or ""))
-            add("Status     : " .. (res.cancelled and "DIBATALKAN" or (res.ok and "SELESAI" or ("GAGAL - " .. tostring(res.err)))))
-            add(format("Durasi     : %.1f detik", res.seconds or 0)); add("")
-            add(format("Instance dibuat      : %d", res.created or 0))
-            add(format("Digabung ke existing : %d", res.merged or 0))
-            add(format("Placeholder (Folder) : %d", res.placeholders or 0))
-            add(format("Terpasang ke game    : %d", res.attached or 0))
-            add(format("Properti terpasang   : %d", res.propsSet or 0))
-            add(format("Properti gagal       : %d", res.propsFailed or 0))
-            add(format("Script / Tags / Attr : %d / %d / %d", res.scripts or 0, res.tags or 0, res.attrs or 0))
-            add(format("Ref terpasang/hilang : %d / %d", res.refsSet or 0, res.refsMissing or 0))
+            local L = {
+                "File: " .. tostring(res.fileName or "?"),
+                "Format: " .. tostring(res.format or "?") .. (res.compression and (" / " .. res.compression) or ""),
+                "Status: " .. (res.cancelled and "DIBATALKAN" or (res.ok and "SELESAI" or ("GAGAL - " .. tostring(res.err)))),
+                format("Durasi: %.1fs | Dibuat: %d | Terpasang: %d | Script: %d", res.seconds or 0, res.created or 0, res.attached or 0, res.scripts or 0),
+            }
             return concat(L, "\n")
         end
 
         function S.runImport(data, opts)
             opts = opts or {}
-            if type(data) == "table" then local holder = data; data = holder.data; holder.data = nil end
             local t0, ctx = clock(), S.newCtx(opts)
             local result = {ok = false, fileName = opts.FileName}
-            sess = {budget = opts.Budget or 0.010, cancel = opts.Cancel, yield = opts.Yield, sliceStart = clock(), stage = "BACA", pct = 0, detail = ""}
+            sess = {budget = opts.Budget or 0.012, cancel = opts.Cancel, yield = opts.Yield, sliceStart = clock(), stage = "BACA", pct = 0, detail = ""}
             sess.report = function() if opts.OnProgress then pcall(opts.OnProgress, sess.stage, sess.pct, sess.detail) end end
             ctx.repair = (opts.RepairAssets ~= false)
             if opts.StudioLite ~= false then ctx.sl = S.slEnv() end
@@ -2992,21 +2518,21 @@ local RBXLImporter = (function()
             local ok, err = pcall(function()
                 progress("BACA", 0, "")
                 local fmt = S.detectFormat(sub(data, 1, 600))
-                if not fmt then error("Format file tidak dikenali (bukan .rbxl/.rbxlx/.rbxm/.rbxmx)", 0) end
+                if not fmt then error("Format tidak dikenali", 0) end
                 result.format = fmt
                 if fmt == "binary" then
                     local fb, flen = buffer.fromstring(data), #data; data = nil
                     local bin = S.binOpen(fb, flen); result.compression = bin.compression
-                    progress("BACA", 2, "struktur"); S.pace(true)
-                    local model = S.binLoad(bin); progress("BACA", 10, ""); S.pace(true)
-                    runBinary(ctx, model); result.skipped = ctx.skippedProps
-                else result.compression = "XML"; runXml(ctx, data) end
-                progress("SCRIPT", 93, ""); S.phaseScripts(ctx, function(i, n) progress("SCRIPT", 93 + 3 * (i / n), i .. "/" .. n) end)
-                progress("ASET", 95, ""); S.phaseAssetVerify(ctx, function(i, n) progress("ASET", 95 + (i / n), i .. "/" .. n) end)
-                progress("ASET", 96, ""); S.phaseAssets(ctx, function(i, n) progress("ASET", 96 + 2 * (i / n), i .. "/" .. n) end)
+                    local model = S.binLoad(bin)
+                    runBinary(ctx, model)
+                else
+                    result.compression = "XML"
+                    runXml(ctx, data)
+                end
+                progress("SCRIPT", 93, ""); S.phaseScripts(ctx)
+                progress("ASET", 96, ""); S.phaseAssets(ctx)
                 progress("PULIH", 98, ""); restoreAnchors(ctx); progress("SELESAI", 100, "")
             end)
-            if sess then sess.finishing = true end
             pcall(restoreAnchors, ctx)
             local st = ctx.stats
             result.ok, result.cancelled = ok, (not ok) and err == CANCEL
@@ -3016,57 +2542,17 @@ local RBXLImporter = (function()
             result.attached, result.propsSet, result.propsFailed = st.attached or 0, st.propsSet, st.propsFailed
             result.scripts, result.tags, result.attrs = st.scripts, st.tags, st.attrs
             result.refsSet, result.refsMissing = st.refsSet or 0, st.refsMissing or 0
-            result.services = sortedServiceList(ctx.serviceCounts)
             result.report = S.buildReport(result)
             sess = nil
             return result
         end
-
-        function S.runAnalyze(data, opts)
-            opts = opts or {}
-            if type(data) == "table" then local holder = data; data = holder.data; holder.data = nil end
-            sess = {budget = opts.Budget or 0.010, cancel = opts.Cancel, yield = opts.Yield, sliceStart = clock(), stage = "ANALISA", pct = 0, detail = ""}
-            sess.report = function() if opts.OnProgress then pcall(opts.OnProgress, "ANALISA", sess.pct, "") end end
-            local info = {size = #data}
-            local ok, err = pcall(function()
-                local fmt = S.detectFormat(sub(data, 1, 600))
-                if not fmt then error("Format file tidak dikenali", 0) end
-                info.format = fmt
-                if fmt == "binary" then
-                    local fb, flen = buffer.fromstring(data), #data; data = nil
-                    local bin = S.binOpen(fb, flen)
-                    info.compression, info.version, info.instCount, info.classCount = bin.compression, bin.version, bin.instCount, bin.classCount
-                    local model = S.binLoad(bin); info.total, info.meta = model.count, model.meta
-                else
-                    info.compression = "XML"; local sc = S.xmlScan(data); info.total, info.instCount = sc.total, sc.total
-                end
-            end)
-            sess = nil
-            if not ok then info.err = (err == CANCEL) and "dibatalkan" or tostring(err) end
-            return info
-        end
     end
 
     local M = {
-        version = "1.0-standalone",
-        EXT = {rbxl = true, rbxlx = true},
-        EXT_MODEL = {rbxm = true, rbxmx = true},
-        BLOCKED = {rbxm = true, rbxmx = true},
+        version = "1.1-ui-rbxm",
+        EXT = {rbxl = true, rbxlx = true, rbxm = true, rbxmx = true},
     }
-    function M.analyze(data, opts) return S.runAnalyze(data, opts) end
-    function M.import(data, opts)
-        local fname = opts and opts.FileName
-        if fname then
-            local ext = string.match(tostring(fname), "%.(%w+)$")
-            if opts.AllowModel then
-                if ext and not M.EXT_MODEL[string.lower(ext)] then return {ok = false, err = "format ." .. string.lower(ext) .. " bukan model (hanya .rbxm / .rbxmx)"} end
-            elseif ext and M.BLOCKED[string.lower(ext)] then
-                return {ok = false, err = "format ." .. string.lower(ext) .. " diblokir (hanya .rbxl / .rbxlx)"}
-            end
-        end
-        return S.runImport(data, opts)
-    end
-    M.buildReport = S.buildReport
+    function M.import(data, opts) return S.runImport(data, opts) end
     function M.scanFiles(dirs, maxDepth, extSet)
         maxDepth = maxDepth or 2; local exts, out, seen = extSet or M.EXT, {}, {}
         local function visit(dir, depth)
@@ -3090,14 +2576,13 @@ local RBXLImporter = (function()
         return out
     end
     function M.readFile(path)
-        local rf = S.X.readfile or readfile; if not rf then return nil, "readfile tidak tersedia di executor ini" end
+        local rf = S.X.readfile or readfile; if not rf then return nil, "readfile tidak tersedia" end
         local ok, data = pcall(rf, path)
         return (ok and type(data) == "string") and data or nil, (not ok or type(data) ~= "string") and tostring(data) or nil
     end
     function M.setEnv(t)
         for k, v in pairs(t or {}) do if type(v) == "function" then S.X[k] = v end end
     end
-    M.S = S
     return M
 end)()
 
@@ -3110,10 +2595,259 @@ pcall(function()
         getrenv = getFn("getrenv"), getgenv = getFn("getgenv"),
         getcustomasset = getFn("getcustomasset") or getFn("getsynasset"), delfile = getFn("delfile"),
         setscriptable = getFn("setscriptable"), isscriptable = getFn("isscriptable"),
-        setthreadidentity = getFn("setthreadidentity") or getFn("set_thread_identity") or getFn("setidentity") or getFn("setthreadcontext") or getFn("set_thread_context"),
-        getthreadidentity = getFn("getthreadidentity") or getFn("get_thread_identity") or getFn("getidentity") or getFn("getthreadcontext") or getFn("get_thread_context"),
+        setthreadidentity = getFn("setthreadidentity") or getFn("set_thread_identity") or getFn("setidentity"),
+        getthreadidentity = getFn("getthreadidentity") or getFn("get_thread_identity") or getFn("getidentity"),
     })
 end)
 
+-- UI PANEL IKYY (Dark-Mode / Glassmorphism + RBXL/RBXM Import)
+local function buildImporterPanel(importer)
+    local Players = game:GetService("Players")
+    local CoreGui = game:GetService("CoreGui")
+    local player = Players.LocalPlayer
+    local parentGui = (pcall(function() return CoreGui.Parent end) and CoreGui) or player:WaitForChild("PlayerGui")
+
+    local old = parentGui:FindFirstChild("IKYY_Importer_Panel")
+    if old then old:Destroy() end
+
+    local gui = Instance.new("ScreenGui")
+    gui.Name = "IKYY_Importer_Panel"
+    gui.ResetOnSpawn = false
+    gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+    gui.Parent = parentGui
+
+    local main = Instance.new("Frame")
+    main.Name = "Main"
+    main.Size = UDim2.new(0, 390, 0, 330)
+    main.Position = UDim2.new(0.5, -195, 0.5, -165)
+    main.BackgroundColor3 = Color3.fromRGB(15, 15, 18)
+    main.BorderSizePixel = 0
+    main.Active = true
+    main.Draggable = true
+    main.Parent = gui
+    Instance.new("UICorner", main).CornerRadius = UDim.new(0, 12)
+
+    local stroke = Instance.new("UIStroke", main)
+    stroke.Color = Color3.fromRGB(90, 120, 255)
+    stroke.Thickness = 1.2
+
+    local header = Instance.new("Frame", main)
+    header.Size = UDim2.new(1, 0, 0, 42)
+    header.BackgroundColor3 = Color3.fromRGB(22, 22, 28)
+    header.BorderSizePixel = 0
+    Instance.new("UICorner", header).CornerRadius = UDim.new(0, 12)
+
+    local title = Instance.new("TextLabel", header)
+    title.Size = UDim2.new(1, -90, 1, 0)
+    title.Position = UDim2.new(0, 14, 0, 0)
+    title.BackgroundTransparency = 1
+    title.Text = "IKYY IMPORTER  •  RBXL / RBXM"
+    title.TextColor3 = Color3.fromRGB(255, 255, 255)
+    title.Font = Enum.Font.GothamBold
+    title.TextSize = 13
+    title.TextXAlignment = Enum.TextXAlignment.Left
+
+    local minBtn = Instance.new("TextButton", header)
+    minBtn.Size = UDim2.new(0, 34, 0, 26)
+    minBtn.Position = UDim2.new(1, -78, 0.5, -13)
+    minBtn.BackgroundColor3 = Color3.fromRGB(36, 36, 46)
+    minBtn.Text = "—"
+    minBtn.TextColor3 = Color3.fromRGB(220, 220, 235)
+    minBtn.Font = Enum.Font.GothamBold
+    minBtn.TextSize = 12
+    Instance.new("UICorner", minBtn).CornerRadius = UDim.new(0, 6)
+
+    local closeBtn = Instance.new("TextButton", header)
+    closeBtn.Size = UDim2.new(0, 34, 0, 26)
+    closeBtn.Position = UDim2.new(1, -40, 0.5, -13)
+    closeBtn.BackgroundColor3 = Color3.fromRGB(160, 45, 65)
+    closeBtn.Text = "X"
+    closeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    closeBtn.Font = Enum.Font.GothamBold
+    closeBtn.TextSize = 12
+    Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 6)
+
+    local body = Instance.new("Frame", main)
+    body.Size = UDim2.new(1, -20, 1, -54)
+    body.Position = UDim2.new(0, 10, 0, 48)
+    body.BackgroundTransparency = 1
+
+    local searchBox = Instance.new("TextBox", body)
+    searchBox.Size = UDim2.new(1, -86, 0, 32)
+    searchBox.BackgroundColor3 = Color3.fromRGB(26, 26, 33)
+    searchBox.PlaceholderText = "Cari file (.rbxl / .rbxm)..."
+    searchBox.Text = ""
+    searchBox.TextColor3 = Color3.fromRGB(255, 255, 255)
+    searchBox.PlaceholderColor3 = Color3.fromRGB(130, 130, 150)
+    searchBox.Font = Enum.Font.Gotham
+    searchBox.TextSize = 12
+    Instance.new("UICorner", searchBox).CornerRadius = UDim.new(0, 8)
+
+    local scanBtn = Instance.new("TextButton", body)
+    scanBtn.Size = UDim2.new(0, 78, 0, 32)
+    scanBtn.Position = UDim2.new(1, -78, 0, 0)
+    scanBtn.BackgroundColor3 = Color3.fromRGB(68, 96, 255)
+    scanBtn.Text = "SCAN"
+    scanBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    scanBtn.Font = Enum.Font.GothamBold
+    scanBtn.TextSize = 12
+    Instance.new("UICorner", scanBtn).CornerRadius = UDim.new(0, 8)
+
+    local listFrame = Instance.new("ScrollingFrame", body)
+    listFrame.Size = UDim2.new(1, 0, 0, 135)
+    listFrame.Position = UDim2.new(0, 0, 0, 40)
+    listFrame.BackgroundColor3 = Color3.fromRGB(20, 20, 26)
+    listFrame.BorderSizePixel = 0
+    listFrame.ScrollBarThickness = 4
+    Instance.new("UICorner", listFrame).CornerRadius = UDim.new(0, 8)
+
+    local layout = Instance.new("UIListLayout", listFrame)
+    layout.Padding = UDim.new(0, 4)
+
+    local barBg = Instance.new("Frame", body)
+    barBg.Size = UDim2.new(1, 0, 0, 10)
+    barBg.Position = UDim2.new(0, 0, 0, 183)
+    barBg.BackgroundColor3 = Color3.fromRGB(30, 30, 38)
+    barBg.BorderSizePixel = 0
+    Instance.new("UICorner", barBg).CornerRadius = UDim.new(1, 0)
+
+    local barFill = Instance.new("Frame", barBg)
+    barFill.Size = UDim2.new(0, 0, 1, 0)
+    barFill.BackgroundColor3 = Color3.fromRGB(80, 210, 140)
+    barFill.BorderSizePixel = 0
+    Instance.new("UICorner", barFill).CornerRadius = UDim.new(1, 0)
+
+    local statusLbl = Instance.new("TextLabel", body)
+    statusLbl.Size = UDim2.new(1, 0, 0, 48)
+    statusLbl.Position = UDim2.new(0, 0, 0, 198)
+    statusLbl.BackgroundTransparency = 1
+    statusLbl.Text = "Siap. Tekan SCAN untuk mencari file .rbxl/.rbxm."
+    statusLbl.TextColor3 = Color3.fromRGB(190, 195, 215)
+    statusLbl.Font = Enum.Font.Gotham
+    statusLbl.TextSize = 11
+    statusLbl.TextWrapped = true
+    statusLbl.TextXAlignment = Enum.TextXAlignment.Left
+    statusLbl.TextYAlignment = Enum.TextYAlignment.Top
+
+    local importBtn = Instance.new("TextButton", body)
+    importBtn.Size = UDim2.new(0.68, -4, 0, 30)
+    importBtn.Position = UDim2.new(0, 0, 1, -30)
+    importBtn.BackgroundColor3 = Color3.fromRGB(38, 165, 105)
+    importBtn.Text = "IMPORT TERPILIH"
+    importBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    importBtn.Font = Enum.Font.GothamBold
+    importBtn.TextSize = 12
+    Instance.new("UICorner", importBtn).CornerRadius = UDim.new(0, 8)
+
+    local cancelBtn = Instance.new("TextButton", body)
+    cancelBtn.Size = UDim2.new(0.32, -4, 0, 30)
+    cancelBtn.Position = UDim2.new(0.68, 4, 1, -30)
+    cancelBtn.BackgroundColor3 = Color3.fromRGB(70, 70, 85)
+    cancelBtn.Text = "BATAL"
+    cancelBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    cancelBtn.Font = Enum.Font.GothamBold
+    cancelBtn.TextSize = 12
+    Instance.new("UICorner", cancelBtn).CornerRadius = UDim.new(0, 8)
+
+    local allFiles, selectedFile = {}, nil
+    local busy, cancelled = false, false
+
+    local function renderList()
+        for _, ch in ipairs(listFrame:GetChildren()) do
+            if ch:IsA("TextButton") then ch:Destroy() end
+        end
+        local q = string.lower(searchBox.Text or "")
+        local count = 0
+        for _, f in ipairs(allFiles) do
+            if q == "" or string.find(string.lower(f.name), q, 1, true) then
+                count = count + 1
+                local row = Instance.new("TextButton", listFrame)
+                row.Size = UDim2.new(1, -8, 0, 28)
+                row.BackgroundColor3 = (selectedFile == f) and Color3.fromRGB(58, 82, 190) or Color3.fromRGB(30, 30, 38)
+                row.Text = string.format("[%s] %s", string.upper(f.ext), f.name)
+                row.TextColor3 = Color3.fromRGB(240, 240, 250)
+                row.Font = Enum.Font.Gotham
+                row.TextSize = 11
+                row.TextXAlignment = Enum.TextXAlignment.Left
+                Instance.new("UICorner", row).CornerRadius = UDim.new(0, 6)
+                row.MouseButton1Click:Connect(function()
+                    selectedFile = f
+                    statusLbl.Text = "Terpilih: " .. f.path
+                    renderList()
+                end)
+            end
+        end
+        listFrame.CanvasSize = UDim2.new(0, 0, 0, count * 32)
+    end
+
+    scanBtn.MouseButton1Click:Connect(function()
+        if busy then return end
+        allFiles = importer.scanFiles({
+            "ZADataStorage/Copy Map",
+            "ZADataStorage/RBXM",
+            "Delta/Workspace",
+            "workspace",
+        }, 2, importer.EXT)
+        selectedFile = allFiles[1]
+        renderList()
+        statusLbl.Text = "Ditemukan " .. tostring(#allFiles) .. " file (.rbxl/.rbxlx/.rbxm/.rbxmx)."
+    end)
+
+    searchBox:GetPropertyChangedSignal("Text"):Connect(renderList)
+
+    cancelBtn.MouseButton1Click:Connect(function()
+        if busy then
+            cancelled = true
+            statusLbl.Text = "Membatalkan import..."
+        end
+    end)
+
+    importBtn.MouseButton1Click:Connect(function()
+        if busy then return end
+        if not selectedFile then
+            statusLbl.Text = "Pilih file terlebih dahulu."
+            return
+        end
+        busy = true
+        cancelled = false
+        task.spawn(function()
+            local data, err = importer.readFile(selectedFile.path)
+            if not data then
+                statusLbl.Text = "Gagal baca file: " .. tostring(err)
+                busy = false
+                return
+            end
+            local res = importer.import(data, {
+                FileName = selectedFile.name,
+                Scripts = true,
+                Terrain = true,
+                StudioLite = true,
+                RepairAssets = true,
+                Cancel = function() return cancelled end,
+                OnProgress = function(stage, pct, detail)
+                    barFill.Size = UDim2.new(math.clamp((pct or 0) / 100, 0, 1), 0, 1, 0)
+                    statusLbl.Text = string.format("[%s] %.0f%% %s", tostring(stage), tonumber(pct) or 0, tostring(detail or ""))
+                end,
+            })
+            barFill.Size = UDim2.new(res.ok and 1 or 0, 0, 1, 0)
+            statusLbl.Text = res.report
+            busy = false
+        end)
+    end)
+
+    local minimized = false
+    minBtn.MouseButton1Click:Connect(function()
+        minimized = not minimized
+        body.Visible = not minimized
+        main.Size = minimized and UDim2.new(0, 390, 0, 42) or UDim2.new(0, 390, 0, 330)
+    end)
+
+    closeBtn.MouseButton1Click:Connect(function()
+        cancelled = true
+        gui:Destroy()
+    end)
+end
+
 ENV.RBXLImporter = RBXLImporter
+buildImporterPanel(RBXLImporter)
 return RBXLImporter
