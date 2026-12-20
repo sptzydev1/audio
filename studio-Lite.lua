@@ -1,5 +1,5 @@
 -- IKYY IMPORTER + UI PANEL (by ikyyXD / @sptzyy)
--- Mendukung import .rbxl, .rbxlx | Source Lua bersih | Input awal kosong
+-- Mode: Import .rbxl / .rbxlx TANPA import Source script | Input awal kosong
 
 if not game:IsLoaded() then
     game.Loaded:Wait()
@@ -917,7 +917,9 @@ local RBXLImporter = (function()
                     local want = ch.unc < 400 and ch.unc or 400; local b, o = S.binPrefix(bin, ch, want)
                     local cid = readu32(b, o); local nlen = readu32(b, o + 4); local pname = readstring(b, o + 8, nlen); local tid = readu8(b, o + 8 + nlen)
                     local cls = model.classes[cid]
-                    if cls then cls.props[#cls.props + 1] = {name = pname, tid = tid, chunk = ch, head = 8 + nlen + 1} end
+                    if cls and pname ~= "Source" then
+                        cls.props[#cls.props + 1] = {name = pname, tid = tid, chunk = ch, head = 8 + nlen + 1}
+                    end
                     S.pace()
                 end
             end
@@ -1065,6 +1067,9 @@ local RBXLImporter = (function()
                                     if byte(data, plt + 1) == 47 then p = find(data, ">", plt, true) + 1; break end
                                     local pgt = find(data, ">", plt, true); local _, _, ptag = find(data, "^([%w_]+)", plt + 1); local pname = attr(sub(data, plt, pgt), "name")
                                     if not ptag then p = pgt + 1
+                                    elseif pname == "Source" then
+                                        if byte(data, pgt - 1) == 47 then p = pgt + 1
+                                        else local _, after = readText(data, pgt + 1, ptag); p = after end
                                     elseif byte(data, pgt - 1) == 47 then local dec = XD[ptag]; if dec and pname then local ok, k, v = pcall(dec, ""); if ok and k then np = np + 1; pn[np], pk[np], pv[np] = unescape(pname), k, v end end; p = pgt + 1
                                     else local text, after, isCdata = readText(data, pgt + 1, ptag); local dec = XD[ptag]; if dec and pname then local ok, k, v = pcall(dec, text, isCdata); if ok and k then np = np + 1; pn[np], pk[np], pv[np] = unescape(pname), k, v end end; p = after end
                                 end
@@ -1101,6 +1106,7 @@ local RBXLImporter = (function()
         S.hset, S.hget = hset, hget
 
         local SKIP = {
+            Source = true,
             UniqueId = true, HistoryId = true, SourceAssetId = true, ScriptGuid = true,
             Capabilities = true, DefinesCapabilities = true, SecurityCapabilities = true,
             formFactorRaw = true, FormFactor = true, NeedsPivotMigration = true,
@@ -1171,10 +1177,9 @@ local RBXLImporter = (function()
         local function planFor(ci, pname)
             local p = ci.plans[pname]; if p then return p end
             p = {name = pname, prio = PRIO[pname] or 0}
-            if SKIP[pname] then p.skip = true
+            if SKIP[pname] or pname == "Source" then p.skip = true
             elseif pname == "Tags" then p.special = "tags"
             elseif pname == "AttributesSerialize" then p.special = "attrs"
-            elseif pname == "Source" and ci.script then p.special = "source"
             elseif (pname == "MeshId" or pname == "MeshContent") and ci.class == "MeshPart" then p.special = "meshid"
             elseif pname == "CollisionGroup" and ci.part then p.special = "collision"
             elseif ci.part and ALIAS_PART[pname] then p.name = ALIAS_PART[pname]
@@ -1203,95 +1208,6 @@ local RBXLImporter = (function()
             local key = className .. "." .. name; local t = ctx.typeCache[key]
             if t == nil then local ok, cur = currentValue(inst, name); t = ok and typeof(cur) or false; ctx.typeCache[key] = t end
             return t
-        end
-
-        local function srcFn(name)
-            local f = S.X[name]; if type(f) == "function" then return f end
-            return S.fn and S.fn(name) or nil
-        end
-
-        local function stripMarkup(s)
-            if type(s) ~= "string" then return "" end
-            local out = string.gsub(s, "\r\n", "\n")
-            out = string.gsub(out, "<%/?%a+[^>]*>", "")
-            local ents = { ["&lt;"] = "<", ["&gt;"] = ">", ["&amp;"] = "&", ["&quot;"] = '"', ["&apos;"] = "'" }
-            out = string.gsub(out, "&%a+;", function(e) return ents[e] or e end)
-            return out
-        end
-        S.stripMarkup = stripMarkup
-
-        local function srcReadBack(inst, src)
-            local okr, got = pcall(function() return inst.Source end)
-            if not okr then local gh = hget(); if gh then okr, got = pcall(gh, inst, "Source") end end
-            if not okr or type(got) ~= "string" then return nil end
-            return stripMarkup(got) == stripMarkup(src)
-        end
-
-        local function srcAssignOnce(inst, src)
-            if pcall(setter, inst, "Source", src) then return "langsung" end
-            local shs = hset(); if shs and pcall(shs, inst, "Source", src) then return "sethiddenproperty" end
-            local ssc = srcFn("setscriptable")
-            if ssc then
-                local okS, was = pcall(ssc, inst, "Source", true)
-                if okS then
-                    local okA = pcall(setter, inst, "Source", src)
-                    if was == false then pcall(ssc, inst, "Source", false) end
-                    if okA then return "setscriptable" end
-                end
-            end
-            return nil
-        end
-
-        local function forceSource(inst, src, memo)
-            local firstHow, how = nil, srcAssignOnce(inst, src)
-            if how then
-                local v = srcReadBack(inst, src)
-                if v ~= false then return how, v end
-                firstHow = how
-            end
-            if memo and memo.fails >= 8 then return firstHow, firstHow and false or nil end
-            local gi = srcFn("getthreadidentity") or srcFn("get_thread_identity") or srcFn("getidentity")
-            local si = srcFn("setthreadidentity") or srcFn("set_thread_identity") or srcFn("setidentity")
-            if si then
-                local okG, old = false, nil; if gi then okG, old = pcall(gi) end
-                local ids, seen = {}, {}
-                if memo and memo.id then ids[1] = memo.id; seen[memo.id] = true end
-                for _, id in ipairs({8, 7, 6, 5, 4}) do if not seen[id] then ids[#ids + 1] = id; seen[id] = true end end
-                local picked, pickedV, pickedId
-                for _, id in ipairs(ids) do
-                    if pcall(si, id) then
-                        local h = srcAssignOnce(inst, src)
-                        if h then
-                            local v = srcReadBack(inst, src)
-                            if v ~= false then picked, pickedV, pickedId = h .. "+identity" .. id, v, id; break end
-                            firstHow = firstHow or (h .. "+identity" .. id)
-                        end
-                    end
-                end
-                if okG and type(old) == "number" then pcall(si, old) end
-                if picked then if memo then memo.id = pickedId end; return picked, pickedV end
-            end
-            return firstHow, firstHow and false or nil
-        end
-
-        local function writeSource(ctx, inst, src)
-            local clean = stripMarkup(src)
-            local reg = S.store()
-            local prev = reg[inst]
-            if type(prev) ~= "string" or #clean >= #prev then
-                reg[inst] = clean
-            end
-            ctx.stats.srcBytes = (ctx.stats.srcBytes or 0) + #clean
-            ctx.srcMemo = ctx.srcMemo or {fails = 0}
-            local how, verified = forceSource(inst, clean, ctx.srcMemo)
-            ctx.srcMemo.fails = (how == nil or verified == false) and (ctx.srcMemo.fails + 1) or 0
-            local direct = how ~= nil
-            ctx.stats.scripts = ctx.stats.scripts + 1
-            if direct then ctx.stats.scriptsDirect = (ctx.stats.scriptsDirect or 0) + 1 end
-            ctx.scriptQ[#ctx.scriptQ + 1] = inst
-            if not direct and not ctx.sl then
-                S.noteFail(ctx, inst.ClassName, "Source", "tersimpan di ScriptStore")
-            end
         end
 
         local function setMeshId(ctx, inst, value)
@@ -1327,8 +1243,7 @@ local RBXLImporter = (function()
 
         local plansTmp = {}
         function S.applyProps(ctx, inst, ci, names, kinds, vals, n, isXml, skipName)
-            local className = ci.class; local skipScripts = (ctx.opts.Scripts == false)
-            if ci.script then ctx.stats.scriptNodes = (ctx.stats.scriptNodes or 0) + 1 end
+            local className = ci.class
             local anyPrio = false; for i = 1, n do local p = planFor(ci, names[i]); plansTmp[i] = p; if p.prio ~= 0 then anyPrio = true end end
             for stage = 1, (anyPrio and 3 or 1) do
                 for i = 1, n do
@@ -1340,7 +1255,6 @@ local RBXLImporter = (function()
                         elseif kind == "SharedString" and isXml then local k = ctx.nss + 1; ctx.nss = k; ctx.ssI[k], ctx.ssN[k], ctx.ssK[k] = inst, p.name, value
                         elseif special == "tags" then if type(value) == "string" then local tp, tlen = 1, #value; while tp <= tlen do local z = string.find(value, "\0", tp, true); local piece = z and string.sub(value, tp, z - 1) or string.sub(value, tp); tp = z and (z + 1) or (tlen + 1); if piece ~= "" and pcall(inst.AddTag, inst, piece) then ctx.stats.tags = ctx.stats.tags + 1 end end end
                         elseif special == "attrs" then if type(value) == "string" then for _, kv in ipairs(decodeAttributes(value)) do if pcall(inst.SetAttribute, inst, kv[1], kv[2]) then ctx.stats.attrs = ctx.stats.attrs + 1 end end end
-                        elseif special == "source" then if not skipScripts and type(value) == "string" then writeSource(ctx, inst, value) end
                         elseif special == "collision" then if type(value) == "string" then local ok = pcall(setter, inst, "CollisionGroup", value); if not ok and not ctx.groups[value] then ctx.groups[value] = true; pcall(function() game:GetService("PhysicsService"):RegisterCollisionGroup(value) end); ok = pcall(setter, inst, "CollisionGroup", value) end; if ok then ctx.stats.propsSet = ctx.stats.propsSet + 1 else S.noteFail(ctx, className, "CollisionGroup", "grup tidak terdaftar") end end
                         elseif special == "meshid" then local uri = value; if typeof(value) == "Content" then local okU, u = pcall(function() return value.Uri end); uri = okU and u or nil end; if type(uri) == "string" and uri ~= "" then if ctx.sl then S.collectAsset(ctx, "MeshPart", "MeshId", uri) end; inst = setMeshId(ctx, inst, uri) end
                         else
@@ -1363,30 +1277,6 @@ local RBXLImporter = (function()
     end
 
     do
-        local HOOK_VERSION = "9.9-ikyy"
-
-        function S.truncSet()
-            S._trunc = S._trunc or setmetatable({}, {__mode = "k"})
-            return S._trunc
-        end
-
-        function S.fn(name)
-            local f = S.X[name]; if type(f) == "function" then return f end
-            local okg, g = pcall(function() return getgenv and getgenv() end)
-            if okg and type(g) == "table" and type(g[name]) == "function" then return g[name] end
-            if type(_G[name]) == "function" then return _G[name] end
-            return nil
-        end
-
-        function S.store()
-            local host = (type(ENV) == "table" and ENV) or _G
-            local ok, cur = pcall(rawget, host, "ScriptStore")
-            if ok and type(cur) == "table" then return cur end
-            local t = setmetatable({}, {__mode = "k"})
-            pcall(rawset, host, "ScriptStore", t)
-            return t
-        end
-
         function S.slEnv()
             local ok, env = pcall(function()
                 local rs = game:GetService("ReplicatedStorage")
@@ -1397,200 +1287,9 @@ local RBXLImporter = (function()
             return ok and env or nil
         end
 
-        local function setCleanText(obj, text)
-            local clean = S.stripMarkup(text)
-            local ok = pcall(function()
-                if obj:IsA("TextBox") or obj:IsA("TextLabel") then
-                    obj.RichText = false
-                end
-                obj.Text = clean
-            end)
-            pcall(function() obj.ContentText = clean end)
-            return ok, clean
-        end
-
-        local function checkFull(obj, cleanText)
-            local got
-            pcall(function() got = obj.Text end)
-            if type(got) ~= "string" then return false end
-            return S.stripMarkup(got) == cleanText
-        end
-
-        local function injectOne(ctx, env, scr, text)
-            local clean = S.stripMarkup(text)
-            local isMod = false
-            pcall(function() isMod = scr:IsA("ModuleScript") end)
-
-            local existing = scr:FindFirstChild("SL_CodeTextBox")
-            if existing then
-                setCleanText(existing, clean)
-                if not checkFull(existing, clean) then S.truncSet()[scr] = true end
-                return "ok"
-            end
-
-            local tpl
-            if env and env.serverFuncs then
-                tpl = env.serverFuncs:FindFirstChild(isMod and "SL_1ReadOnly" or "SL_CodeTextBox")
-            end
-            if tpl and tpl.Clone then
-                local okC, clone = pcall(tpl.Clone, tpl)
-                if okC and clone then
-                    pcall(function()
-                        clone.Name = "SL_CodeTextBox"
-                        clone.Visible = false
-                        clone.Parent = scr
-                    end)
-                    setCleanText(clone, clean)
-                    if not checkFull(clone, clean) then S.truncSet()[scr] = true end
-                    return "ok"
-                end
-            end
-
-            local okc, tb = pcall(Instance.new, "TextBox")
-            if okc and tb then
-                pcall(function()
-                    tb.Name = "SL_CodeTextBox"; tb.Visible = false; tb.MultiLine = true; tb.ClearTextOnFocus = false; tb.RichText = false; tb.Text = clean; tb.Parent = scr
-                end)
-                if not checkFull(tb, clean) then S.truncSet()[scr] = true end
-                return "plain"
-            end
-            return "fail"
-        end
-        S.injectOne = injectOne
-
-        function S.phaseScripts(ctx, progressFn)
-            local q, n = ctx.scriptQ, #ctx.scriptQ
-            if n == 0 then return end
-            local reg, env = S.store(), ctx.sl
-            for i = 1, n do
-                local scr = q[i]; local text = reg[scr]
-                if scr and text then
-                    local clean = S.stripMarkup(text)
-                    reg[scr] = clean
-                    if env then
-                        local r = injectOne(ctx, env, scr, clean)
-                        if r == "ok" then ctx.stats.slInjected = (ctx.stats.slInjected or 0) + 1
-                        elseif r == "plain" then ctx.stats.slPlain = (ctx.stats.slPlain or 0) + 1 end
-                    end
-                end
-                if i % 5 == 0 then if progressFn then progressFn(i, n) end; S.pace() end
-            end
-            ctx.scriptQ = {}
-        end
-
-        local function ownerOf(reg, caller)
-            local cur = caller
-            for _ = 1, 8 do
-                if typeof(cur) ~= "Instance" then return nil end
-                local src = reg[cur]
-                if type(src) == "string" then return cur, src end
-                local okp, par = pcall(function() return cur.Parent end)
-                if not okp then return nil end
-                cur = par
-            end
-        end
-
-        local function candidates(reg, target)
-            local list = {}
-            for obj, src in pairs(reg) do
-                if typeof(obj) == "Instance" then
-                    local okk, key = pcall(function() return obj.ClassName .. obj.Name end)
-                    if okk and key == target and type(src) == "string" then list[#list + 1] = obj end
-                end
-            end
-            return list
-        end
-
-        function S.lookupSource(target, caller)
-            local reg = S.store()
-            local obj, src = ownerOf(reg, caller)
-            if obj then return S.stripMarkup(src) end
-            for _, o in ipairs(candidates(reg, target)) do
-                local s2 = reg[o]; if type(s2) == "string" and s2 ~= "" then return S.stripMarkup(s2) end
-            end
-        end
-
-        function S.saveSource(target, newSource, caller)
-            local reg = S.store()
-            local obj = ownerOf(reg, caller) or candidates(reg, target)[1]
-            if not obj then return false end
-            local clean = S.stripMarkup(newSource)
-            local trunc = S.truncSet()
-            local old = reg[obj]
-            if trunc[obj] and type(old) == "string" and #clean < #old then
-                return false
-            end
-            reg[obj] = clean
-            trunc[obj] = nil
-            return true
-        end
-
-        local moduleCache = setmetatable({}, {__mode = "k"})
-        function S.requireModule(module)
-            local raw = S.store()[module]
-            if type(raw) ~= "string" or raw == "" then return false end
-            local src = S.stripMarkup(raw)
-            local st = moduleCache[module]
-            if st then if st.loading then error("Requested module was required recursively", 2) end; return true, st.value end
-            local ls = loadstring
-            if not ls then return false end
-            local f = ls(src, "@" .. tostring(module.Name))
-            if not f then return false end
-            pcall(function()
-                local base = (getfenv and getfenv(f)) or _G
-                setfenv(f, setmetatable({script = module}, {__index = base}))
-            end)
-            st = {loading = true}; moduleCache[module] = st
-            local okR, res = pcall(f)
-            if not okR then moduleCache[module] = nil; error(tostring(res), 0) end
-            st.loading = false; st.value = res
-            return true, res
-        end
-
-        function S.installHooks()
-            local status = {namecall = false, require = false, skipped = false}
-            local okg, g = pcall(function() return getgenv and getgenv() end)
-            local genv = (okg and type(g) == "table") and g or nil
-            if genv and (genv.__RIZA_IMPORTER_HOOKED or genv.__RBXL_GEN_SL_HOOKED == HOOK_VERSION) then status.skipped = true; return status end
-            if genv then genv.__RBXL_GEN_SL_HOOKED = HOOK_VERSION end
-            local hookmeta, getnm, checkc, newcc, getcs = S.fn("hookmetamethod"), S.fn("getnamecallmethod"), S.fn("checkcaller"), S.fn("newcclosure"), S.fn("getcallingscript")
-            if hookmeta and getnm then
-                local old
-                local function handler(self, ...)
-                    if getnm() == "InvokeServer" and (not checkc or not checkc()) then
-                        local okn, nm = pcall(function() return self.Name end)
-                        if okn and (nm == "GetScriptSourceServerFunction" or nm == "SaveScriptSourceServerFunction") then
-                            local args = {...}
-                            local caller = getcs and select(2, pcall(getcs)) or nil
-                            if nm == "GetScriptSourceServerFunction" then
-                                local src = S.lookupSource(tostring(args[1]), caller); if src then return src end
-                            else S.saveSource(tostring(args[1]), tostring(args[2]), caller) end
-                        end
-                    end
-                    return old(self, ...)
-                end
-                local wrapped = handler
-                if newcc then local okw, w = pcall(newcc, handler); if okw and w then wrapped = w end end
-                local okh, res = pcall(hookmeta, game, "__namecall", wrapped)
-                if okh then old = res; status.namecall = true end
-            end
-            local hookfn = S.fn("hookfunction")
-            if hookfn then
-                local getrenv = S.fn("getrenv")
-                status.require = pcall(function()
-                    local target = (getrenv and getrenv() or {}).require or require
-                    local oldRequire
-                    oldRequire = hookfn(target, function(module, ...)
-                        if typeof(module) == "Instance" and module:IsA("ModuleScript") then
-                            local handled, result = S.requireModule(module)
-                            if handled then return result end
-                        end
-                        return oldRequire(module, ...)
-                    end)
-                end)
-            end
-            return status
-        end
+        -- Source import dinonaktifkan
+        function S.phaseScripts() end
+        function S.installHooks() return {namecall = false, require = false, skipped = true, sourceDisabled = true} end
 
         local ASSET_RULES = {
             MeshPart = {MeshId = true, TextureID = true, MeshContent = true, TextureContent = true},
@@ -1672,7 +1371,7 @@ local RBXLImporter = (function()
         end
 
         local function dropClass(opts, className, parentIsRootWorkspace)
-            if opts.Scripts == false and SCRIPT_CLASSES[className] then return true end
+            if opts.Scripts ~= true and SCRIPT_CLASSES[className] then return true end
             if opts.Terrain == false and className == "Terrain" then return true end
             if className == "Camera" and parentIsRootWorkspace and not opts.ImportCamera then return true end
             return false
@@ -1793,12 +1492,7 @@ local RBXLImporter = (function()
                 local refs, inc = cls.refs, {}; for i = 0, cls.count - 1 do if g.included[refs[i + 1] + 1] then inc[#inc + 1] = i end end
                 if #inc > 0 then
                     local cols, use = S.binColumns(model, cls), {}
-                    table.sort(cols, function(a, b)
-                        if a.name == "Source" and b.name ~= "Source" then return true end
-                        if b.name == "Source" and a.name ~= "Source" then return false end
-                        return false
-                    end)
-                    for _, c in ipairs(cols) do if c.get then c.kname = kindNames[c.tid]; use[#use + 1] = c end end
+                    for _, c in ipairs(cols) do if c.get and c.name ~= "Source" then c.kname = kindNames[c.tid]; use[#use + 1] = c end end
                     local nuse = #use
                     for p = 1, #inc do
                         local i, idx = inc[p], refs[inc[p] + 1] + 1; local n = 0
@@ -1844,17 +1538,17 @@ local RBXLImporter = (function()
                 "File: " .. tostring(res.fileName or "?"),
                 "Format: " .. tostring(res.format or "?") .. (res.compression and (" / " .. res.compression) or ""),
                 "Status: " .. (res.cancelled and "DIBATALKAN" or (res.ok and "SELESAI" or ("GAGAL - " .. tostring(res.err)))),
-                format("Durasi: %.1fs | Dibuat: %d | Terpasang: %d | Script: %d (%d direct)", res.seconds or 0, res.created or 0, res.attached or 0, res.scripts or 0, res.scriptsDirect or 0),
+                format("Durasi: %.1fs | Dibuat: %d | Terpasang: %d | Source: OFF", res.seconds or 0, res.created or 0, res.attached or 0),
             }
             return concat(L, "\n")
         end
 
         function S.runImport(data, opts)
-            opts = opts or {}; local t0, ctx = clock(), S.newCtx(opts); local result = {ok = false, fileName = opts.FileName}
+            opts = opts or {}; opts.Scripts = false
+            local t0, ctx = clock(), S.newCtx(opts); local result = {ok = false, fileName = opts.FileName}
             sess = {budget = opts.Budget or 0.012, cancel = opts.Cancel, yield = opts.Yield, sliceStart = clock(), stage = "BACA", pct = 0, detail = ""}
             sess.report = function() if opts.OnProgress then pcall(opts.OnProgress, sess.stage, sess.pct, sess.detail) end end
             if opts.StudioLite ~= false then ctx.sl = S.slEnv() end
-            if ctx.sl then local okh, hs = pcall(S.installHooks); ctx.hooks = okh and hs or nil end
             local ok, err = pcall(function()
                 progress("BACA", 0, ""); sess.report()
                 local fmt = S.detectFormat(sub(data, 1, 600)); if not fmt then error("Format tidak dikenali", 0) end
@@ -1864,8 +1558,6 @@ local RBXLImporter = (function()
                     local bin = S.binOpen(fb, flen); result.compression = bin.compression
                     runBinary(ctx, S.binLoad(bin))
                 else result.compression = "XML"; runXml(ctx, data) end
-                progress("SCRIPT", 93, ""); sess.report()
-                S.phaseScripts(ctx, function(i, n) progress("SCRIPT", 93 + 2 * (i / n), i .. "/" .. n) end)
                 progress("ASET", 96, ""); sess.report(); S.phaseAssets(ctx)
                 progress("PULIH", 98, ""); restoreAnchors(ctx); progress("SELESAI", 100, ""); sess.report()
             end)
@@ -1876,7 +1568,7 @@ local RBXLImporter = (function()
             result.seconds = clock() - t0
             result.created, result.merged, result.placeholders = st.created, st.merged, st.placeholders
             result.attached, result.propsSet, result.propsFailed = st.attached or 0, st.propsSet, st.propsFailed
-            result.scripts, result.scriptsDirect, result.srcBytes = st.scripts, st.scriptsDirect or 0, st.srcBytes or 0
+            result.scripts, result.scriptsDirect, result.srcBytes = 0, 0, 0
             result.tags, result.attrs = st.tags, st.attrs
             result.refsSet, result.refsMissing = st.refsSet or 0, st.refsMissing or 0
             result.report = S.buildReport(result)
@@ -1884,7 +1576,7 @@ local RBXLImporter = (function()
         end
     end
 
-    local M = {version = "1.3-ui-rbxl-clean-lua", EXT = {rbxl = true, rbxlx = true}, _S = S}
+    local M = {version = "1.4-ui-rbxl-no-source", EXT = {rbxl = true, rbxlx = true}}
     function M.import(data, opts) return S.runImport(data, opts) end
     function M.scanFiles(dirs, maxDepth, extSet)
         maxDepth = maxDepth or 2; local exts, out, seen = extSet or M.EXT, {}, {}
@@ -1920,17 +1612,11 @@ pcall(function()
     RBXLImporter.setEnv({
         listfiles = listfiles, isfolder = isfolder, readfile = readfile, writefile = writefile,
         sethiddenproperty = getFn("sethiddenproperty"), gethiddenproperty = getFn("gethiddenproperty"),
-        hookmetamethod = getFn("hookmetamethod"), getnamecallmethod = getFn("getnamecallmethod"),
-        checkcaller = getFn("checkcaller"), newcclosure = getFn("newcclosure"), hookfunction = getFn("hookfunction"),
-        getrenv = getFn("getrenv"), getgenv = getFn("getgenv"),
         getcustomasset = getFn("getcustomasset") or getFn("getsynasset"), delfile = getFn("delfile"),
-        setscriptable = getFn("setscriptable"), isscriptable = getFn("isscriptable"),
-        setthreadidentity = getFn("setthreadidentity") or getFn("set_thread_identity") or getFn("setidentity"),
-        getthreadidentity = getFn("getthreadidentity") or getFn("get_thread_identity") or getFn("getidentity"),
     })
 end)
 
--- UI PANEL IKYY (White & Soft Gray + Editor Lua Bersih Kosong di Awal)
+-- UI PANEL IKYY (White & Soft Gray + Input Awal Kosong + Tanpa Import Source)
 local function buildImporterPanel(importer)
     local Players = game:GetService("Players")
     local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -1944,10 +1630,9 @@ local function buildImporterPanel(importer)
     end
 
     local CoreDest = (pcall(function() return CoreGui.Name end) and CoreGui) or LocalPlayer:WaitForChild("PlayerGui")
-    local VERSION = "v20.1"
+    local VERSION = "v20.2-nosrc"
     local slFolder = ReplicatedStorage:FindFirstChild("StudioLiteFolder")
     local serverFuncs = slFolder and slFolder:FindFirstChild("ServerFunctions")
-    local S = importer._S
 
     local C = {
         bg0 = Color3.fromRGB(255, 255, 255), bg1 = Color3.fromRGB(250, 250, 252), bg2 = Color3.fromRGB(244, 244, 247),
@@ -1956,7 +1641,6 @@ local function buildImporterPanel(importer)
         btnWhite = Color3.fromRGB(242, 242, 246), btnWhiteH = Color3.fromRGB(228, 228, 235),
         txt0 = Color3.fromRGB(15, 15, 15), txt1 = Color3.fromRGB(25, 25, 25), txt2 = Color3.fromRGB(55, 55, 55),
         txt3 = Color3.fromRGB(90, 90, 90), ok = Color3.fromRGB(20, 120, 70), warn = Color3.fromRGB(140, 95, 10),
-        edBg = Color3.fromRGB(12, 12, 14), edTxt = Color3.fromRGB(232, 236, 242),
     }
 
     for _, name in ipairs({ "MA_Importer", "LANGZImporterUI", "VNY_Importer", "IKYY_Importer", "IKYY_Importer_Panel" }) do
@@ -2003,11 +1687,9 @@ local function buildImporterPanel(importer)
     local Panel = Instance.new("Frame"); Panel.Name = "MainPanel"; Panel.Size = UDim2.new(0, 360, 0, 360); Panel.Position = UDim2.new(0.5, -180, 0.5, -180); Panel.BackgroundColor3 = C.bg0; Panel.BorderSizePixel = 0; Panel.Visible = false; Panel.ZIndex = 15; Panel.Parent = ScreenGui
     corner(Panel, 12); glow(Panel, C.borderGlow, 1); stroke(Panel, C.border, 1.5)
     local mainCard = Instance.new("Frame"); mainCard.Size = UDim2.new(1, 0, 1, 0); mainCard.BackgroundColor3 = C.bg1; mainCard.BorderSizePixel = 0; mainCard.ZIndex = 16; mainCard.Parent = Panel; corner(mainCard, 12)
-    lbl(mainCard, "IKYY IMPORTER", UDim2.new(1, -90, 0, 18), UDim2.new(0, 12, 0, 10), C.txt0, 12, "GothamBold", "Left")
-    lbl(mainCard, "RBXL / RBXLX (" .. VERSION .. ")", UDim2.new(1, -90, 0, 11), UDim2.new(0, 12, 0, 27), C.txt2, 8, "Gotham", "Left")
+    lbl(mainCard, "IKYY IMPORTER", UDim2.new(1, -52, 0, 18), UDim2.new(0, 12, 0, 10), C.txt0, 12, "GothamBold", "Left")
+    lbl(mainCard, "RBXL / RBXLX (" .. VERSION .. ")", UDim2.new(1, -52, 0, 11), UDim2.new(0, 12, 0, 27), C.txt2, 8, "Gotham", "Left")
 
-    local EditorToggleBtn = mkBtn(Panel, "LUA", UDim2.new(0, 40, 0, 26), UDim2.new(1, -80, 0, 9), C.bg2, C.txt0, 9)
-    corner(EditorToggleBtn, 6); stroke(EditorToggleBtn, C.border, 1); addHover(EditorToggleBtn, C.bg2, C.bg4)
     local CloseBtn = mkBtn(Panel, "X", UDim2.new(0, 26, 0, 26), UDim2.new(1, -36, 0, 9), C.bg2, C.txt0, 11)
     corner(CloseBtn, 6); stroke(CloseBtn, C.border, 1); addHover(CloseBtn, C.bg2, C.bg4)
 
@@ -2037,47 +1719,19 @@ local function buildImporterPanel(importer)
     local selectedInfo = lbl(progContainer, "File: Belum dipilih", UDim2.new(1, -14, 0, 13), UDim2.new(0, 7, 0, 51), C.txt1, 8, "Gotham", "Left")
     local infoBar = Instance.new("Frame"); infoBar.Size = UDim2.new(1, -14, 0, 14); infoBar.Position = UDim2.new(0, 7, 0, 68); infoBar.BackgroundTransparency = 1; infoBar.ZIndex = 17; infoBar.Parent = progContainer
     local filesInfo = lbl(infoBar, "FILES 0", UDim2.new(0, 72, 1, 0), UDim2.new(0, 0, 0, 0), C.txt1, 8, "Gotham", "Left")
-    local mbInfo = lbl(infoBar, "SRC: 0KB", UDim2.new(0, 86, 1, 0), UDim2.new(0, 76, 0, 0), C.txt1, 8, "Gotham", "Left")
+    local mbInfo = lbl(infoBar, "SRC: OFF", UDim2.new(0, 86, 1, 0), UDim2.new(0, 76, 0, 0), C.txt1, 8, "Gotham", "Left")
     local statusInfo = lbl(infoBar, "LOADED: 0", UDim2.new(0, 92, 1, 0), UDim2.new(1, -92, 0, 0), C.txt1, 8, "Gotham", "Right")
 
-    -- Editor Lua Bersih (selalu kosong sebelum digunakan)
-    local EditorFrame = Instance.new("Frame"); EditorFrame.Name = "LuaEditor"; EditorFrame.Size = UDim2.new(0, 360, 0, 240); EditorFrame.Position = UDim2.new(0.5, 192, 0.5, -120); EditorFrame.BackgroundColor3 = C.edBg; EditorFrame.BorderSizePixel = 0; EditorFrame.Visible = false; EditorFrame.ZIndex = 25; EditorFrame.Parent = ScreenGui
-    corner(EditorFrame, 10); stroke(EditorFrame, C.border, 1.2)
-    local edTop = Instance.new("Frame"); edTop.Size = UDim2.new(1, 0, 0, 30); edTop.BackgroundColor3 = C.bg1; edTop.BorderSizePixel = 0; edTop.ZIndex = 26; edTop.Parent = EditorFrame; corner(edTop, 10)
-    lbl(edTop, "SL CLEAN LUA SOURCE", UDim2.new(1, -96, 1, 0), UDim2.new(0, 10, 0, 0), C.txt0, 9, "GothamBold", "Left")
-    local edClearBtn = mkBtn(edTop, "CLEAR", UDim2.new(0, 48, 0, 20), UDim2.new(1, -82, 0.5, -10), C.bg2, C.txt0, 8); corner(edClearBtn, 5); edClearBtn.ZIndex = 27
-    local edCloseBtn = mkBtn(edTop, "X", UDim2.new(0, 22, 0, 20), UDim2.new(1, -28, 0.5, -10), C.bg2, C.txt0, 9); corner(edCloseBtn, 5); edCloseBtn.ZIndex = 27
-
-    local edScroll = Instance.new("ScrollingFrame"); edScroll.Size = UDim2.new(1, -12, 1, -40); edScroll.Position = UDim2.new(0, 6, 0, 34); edScroll.BackgroundTransparency = 1; edScroll.ScrollBarThickness = 3; edScroll.CanvasSize = UDim2.new(0, 0, 0, 0); edScroll.ZIndex = 26; edScroll.Parent = EditorFrame
-    local edBox = Instance.new("TextBox"); edBox.Size = UDim2.new(1, -4, 1, 0); edBox.BackgroundTransparency = 1; edBox.MultiLine = true; edBox.ClearTextOnFocus = false; edBox.RichText = false; edBox.Text = ""; edBox.PlaceholderText = ""; edBox.TextColor3 = C.edTxt; edBox.Font = Enum.Font.Code; edBox.TextSize = 10; edBox.TextXAlignment = Enum.TextXAlignment.Left; edBox.TextYAlignment = Enum.TextYAlignment.Top; edBox.TextWrapped = true; edBox.ZIndex = 27; edBox.Parent = edScroll
-    edBox:GetPropertyChangedSignal("TextBounds"):Connect(function()
-        edScroll.CanvasSize = UDim2.new(0, 0, 0, math.max(edScroll.AbsoluteSize.Y, edBox.TextBounds.Y + 24))
-    end)
-
-    local function resetEditorInput()
-        pcall(function()
-            edBox.RichText = false
-            edBox.Text = ""
-            edBox.ContentText = ""
-            edScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
-        end)
-    end
-    resetEditorInput()
     leftSearchInput.Text = ""
-
-    edClearBtn.MouseButton1Click:Connect(resetEditorInput)
-    edCloseBtn.MouseButton1Click:Connect(function() EditorFrame.Visible = false end)
-    EditorToggleBtn.MouseButton1Click:Connect(function() EditorFrame.Visible = not EditorFrame.Visible end)
 
     local allFileCards, totalLoaded, busy, cancelled = {}, 0, false, false
 
-    local function setProgress(pct, text, filesCount, srcBytes)
+    local function setProgress(pct, text, filesCount)
         pct = math.clamp(pct or 0, 0, 1)
         TweenService:Create(progBarFill, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Size = UDim2.new(pct, 0, 1, 0)}):Play()
         progPercent.Text = math.floor(pct * 100) .. "%"
         if text then progText.Text = text end
         if filesCount ~= nil then filesInfo.Text = "FILES " .. tostring(filesCount) end
-        if srcBytes ~= nil then mbInfo.Text = string.format("SRC: %.1fKB", srcBytes / 1024) end
     end
 
     local function buildFileCard(fileInfo)
@@ -2097,7 +1751,6 @@ local function buildImporterPanel(importer)
         selBtn.MouseButton1Click:Connect(function()
             if busy then return end
             busy = true; cancelled = false
-            resetEditorInput()
             selBtn.Text = "LOADING..."; selBtn.TextColor3 = C.txt1
             selectedInfo.Text = "File: " .. fileInfo.name
             progText.TextColor3 = C.warn; setProgress(0.05, "MEMBACA FILE...")
@@ -2111,7 +1764,7 @@ local function buildImporterPanel(importer)
                 end
 
                 local res = importer.import(data, {
-                    FileName = fileInfo.name, Scripts = true, Terrain = true, StudioLite = true,
+                    FileName = fileInfo.name, Scripts = false, Terrain = true, StudioLite = true,
                     Cancel = function() return cancelled end,
                     OnProgress = function(stage, pct, detail)
                         setProgress((tonumber(pct) or 0) / 100, string.format("[%s] %s", tostring(stage), tostring(detail or "")))
@@ -2121,18 +1774,8 @@ local function buildImporterPanel(importer)
                 if res.ok then
                     selBtn.Text = "DONE"; selBtn.TextColor3 = C.ok; selBtn.BackgroundColor3 = Color3.fromRGB(225, 245, 235)
                     totalLoaded += 1; statusInfo.Text = "LOADED: " .. tostring(totalLoaded)
-                    setProgress(1, string.format("DONE — %d src (%d direct)", res.scripts or 0, res.scriptsDirect or 0), nil, res.srcBytes or 0)
+                    setProgress(1, string.format("DONE — %d inst (NO SOURCE)", res.created or 0))
                     progText.TextColor3 = C.ok
-
-                    if S and S.store then
-                        for obj, src in pairs(S.store()) do
-                            if type(src) == "string" and src ~= "" then
-                                edBox.RichText = false
-                                edBox.Text = S.stripMarkup(src)
-                                break
-                            end
-                        end
-                    end
                 elseif res.cancelled then
                     selBtn.Text = "CANCEL"; selBtn.TextColor3 = C.warn; selBtn.BackgroundColor3 = Color3.fromRGB(250, 238, 215)
                     setProgress(0, "DIBATALKAN"); progText.TextColor3 = C.warn
@@ -2164,7 +1807,7 @@ local function buildImporterPanel(importer)
     scanBtn.MouseButton1Click:Connect(function()
         if busy or not scanBtn.Active then return end
         busy = true; scanBtn.Text = "SCANNING..."; scanBtn.TextColor3 = C.txt1; scanBtn.Active = false
-        progText.TextColor3 = C.warn; setProgress(0.2, "SCANNING...", 0, 0)
+        progText.TextColor3 = C.warn; setProgress(0.2, "SCANNING...", 0)
 
         for _, c in ipairs(leftFileScroll:GetChildren()) do if c:IsA("Frame") then c:Destroy() end end
         allFileCards = {}; leftEmptyLbl.Visible = true; leftEmptyLbl.Text = "Memindai folder..."
@@ -2175,9 +1818,9 @@ local function buildImporterPanel(importer)
             for _, f in ipairs(found) do buildFileCard(f) end
             if #found == 0 then
                 leftEmptyLbl.Visible = true; leftEmptyLbl.Text = "Tidak ditemukan file .rbxl / .rbxlx"
-                setProgress(1, "NO FILES FOUND", 0, 0); progText.TextColor3 = C.warn
+                setProgress(1, "NO FILES FOUND", 0); progText.TextColor3 = C.warn
             else
-                setProgress(1, "DONE — " .. #found .. " FILE(S)", #found, 0); progText.TextColor3 = C.ok
+                setProgress(1, "DONE — " .. #found .. " FILE(S)", #found); progText.TextColor3 = C.ok
             end
             scanBtn.Text = "SCAN"; scanBtn.TextColor3 = C.txt0; scanBtn.Active = true; busy = false
         end)
@@ -2187,10 +1830,6 @@ local function buildImporterPanel(importer)
     local function togglePanel(f)
         panelOpen = (f ~= nil) and f or (not panelOpen)
         Panel.Visible = panelOpen; ActiveDot.BackgroundColor3 = panelOpen and C.ok or C.txt3
-        if not panelOpen then
-            EditorFrame.Visible = false
-            resetEditorInput()
-        end
     end
     ToolbarBtn.MouseButton1Click:Connect(function() togglePanel() end)
     CloseBtn.MouseButton1Click:Connect(function() togglePanel(false) end)
