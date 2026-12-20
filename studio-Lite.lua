@@ -622,14 +622,13 @@ local function loadFile(fileInfo)
 end
 
 -- ════════════════════════════════
---   RBXL ENGINE (Metode Terpisah)
+--   RBXL ENGINE (Metode Terpisah — Lengkap)
 -- ════════════════════════════════
 local RBXLCore = (function()
     if type(buffer) ~= "table" or type(buffer.create) ~= "function" or type(bit32) ~= "table" then
         return nil
     end
 
-    local S = { X = {}, pace = function() end }
     local floor = math.floor
     local band, rshift, lshift, rrotate = bit32.band, bit32.rshift, bit32.lshift, bit32.rrotate
     local readu8, readu16, readi16, readu32, readi32 = buffer.readu8, buffer.readu16, buffer.readi16, buffer.readu32, buffer.readi32
@@ -643,19 +642,22 @@ local RBXLCore = (function()
     MASK[32] = 4294967295
 
     local function copyMatch(dst, dp, off, ml)
-        if off >= ml then bcopy(dst, dp, dst, dp - off, ml)
-        elseif off == 1 then bfill(dst, dp, readu8(dst, dp - 1), ml)
+        if off >= ml then
+            bcopy(dst, dp, dst, dp - off, ml)
+        elseif off == 1 then
+            bfill(dst, dp, readu8(dst, dp - 1), ml)
         else
             local from, at, left = dp - off, dp, ml
             while left > 0 do
                 local n = (left < off) and left or off
                 bcopy(dst, at, dst, from, n)
-                at = at + n; left = left - n
+                at = at + n
+                left = left - n
             end
         end
     end
 
-    function S.lz4(src, sOff, sLen, dLen, stopAt)
+    local function lz4Decompress(src, sOff, sLen, dLen, stopAt)
         local cap = (stopAt and stopAt < dLen) and stopAt or dLen
         local dst = bcreate(cap > 0 and cap or 1)
         local sp, sEnd, dp = sOff, sOff + sLen, 0
@@ -663,27 +665,43 @@ local RBXLCore = (function()
             local token = readu8(src, sp); sp = sp + 1
             local lit = rshift(token, 4)
             if lit == 15 then
-                local b; repeat b = readu8(src, sp); sp = sp + 1; lit = lit + b until b ~= 255
+                local b
+                repeat b = readu8(src, sp); sp = sp + 1; lit = lit + b until b ~= 255
             end
             if lit > 0 then
-                if dp + lit >= cap and cap < dLen then bcopy(dst, dp, src, sp, cap - dp); return dst end
-                bcopy(dst, dp, src, sp, lit); sp = sp + lit; dp = dp + lit
+                if dp + lit >= cap and cap < dLen then
+                    bcopy(dst, dp, src, sp, cap - dp)
+                    return dst
+                end
+                bcopy(dst, dp, src, sp, lit)
+                sp = sp + lit
+                dp = dp + lit
             end
             if sp >= sEnd then break end
             local off = readu16(src, sp); sp = sp + 2
             if off == 0 or off > dp then error("LZ4 offset invalid", 0) end
             local ml = band(token, 15)
             if ml == 15 then
-                local b; repeat b = readu8(src, sp); sp = sp + 1; ml = ml + b until b ~= 255
+                local b
+                repeat b = readu8(src, sp); sp = sp + 1; ml = ml + b until b ~= 255
             end
             ml = ml + 4
-            if dp + ml >= cap and cap < dLen then copyMatch(dst, dp, off, cap - dp); return dst end
-            copyMatch(dst, dp, off, ml); dp = dp + ml
+            if dp + ml >= cap and cap < dLen then
+                copyMatch(dst, dp, off, cap - dp)
+                return dst
+            end
+            copyMatch(dst, dp, off, ml)
+            dp = dp + ml
         end
         return dst
     end
 
-    local function highbit(x) local n = 0; while x > 1 do x = rshift(x, 1); n = n + 1 end; return n end
+    local function highbit(x)
+        local n = 0
+        while x > 1 do x = rshift(x, 1); n = n + 1 end
+        return n
+    end
+
     local LL_BASE, LL_BITS, ML_BASE, ML_BITS = {}, {}, {}, {}
     for i = 0, 15 do LL_BASE[i] = i; LL_BITS[i] = 0 end
     local lb = {16,18,20,22,24,28,32,40,48,64,128,256,512,1024,2048,4096,8192,16384,32768,65536}
@@ -710,41 +728,61 @@ local RBXLCore = (function()
         local step, mask, pos = rshift(size, 1) + rshift(size, 3) + 3, size - 1, 0
         for s = 0, maxSym do
             for _ = 1, (norm[s] or 0) do
-                symAt[pos] = s; pos = band(pos + step, mask)
+                symAt[pos] = s
+                pos = band(pos + step, mask)
                 while pos > high do pos = band(pos + step, mask) end
             end
         end
         local sym, nb, base = {}, {}, {}
         for u = 0, size - 1 do
-            local s = symAt[u]; local ns = nextState[s]; nextState[s] = ns + 1
+            local s = symAt[u]
+            local ns = nextState[s]; nextState[s] = ns + 1
             local bits = al - highbit(ns)
             sym[u + 1], nb[u + 1], base[u + 1] = s, bits, lshift(ns, bits) - size
         end
         return {al = al, sym = sym, nb = nb, base = base}
     end
+
     local PREDEF = {}
     local function predefined(k)
         if PREDEF[k] then return PREDEF[k] end
-        PREDEF[k] = (k == "ll") and buildFSE(LL_DEFAULT, 35, 6) or ((k == "of") and buildFSE(OF_DEFAULT, 28, 5) or buildFSE(ML_DEFAULT, 52, 6))
+        if k == "ll" then PREDEF[k] = buildFSE(LL_DEFAULT, 35, 6)
+        elseif k == "of" then PREDEF[k] = buildFSE(OF_DEFAULT, 28, 5)
+        else PREDEF[k] = buildFSE(ML_DEFAULT, 52, 6) end
         return PREDEF[k]
     end
+
     local function rleTable(sym) return {al = 0, sym = {sym}, nb = {0}, base = {0}} end
+
     local function fwdBits(src, pos, bitPos, n, limit)
         local p, sh = pos + rshift(bitPos, 3), band(bitPos, 7)
-        local v = (p < limit and readu8(src, p) or 0) + (p + 1 < limit and readu8(src, p + 1) or 0) * 256 + (p + 2 < limit and readu8(src, p + 2) or 0) * 65536
-        return band(rshift(v, sh), MASK[n])
+        local b0 = (p < limit) and readu8(src, p) or 0
+        local b1 = (p + 1 < limit) and readu8(src, p + 1) or 0
+        local b2 = (p + 2 < limit) and readu8(src, p + 2) or 0
+        return band(rshift(b0 + b1 * 256 + b2 * 65536, sh), MASK[n])
     end
+
     local function readFSE(src, pos, limit, maxSym, maxAL)
         local al = fwdBits(src, pos, 0, 4, limit) + 5
+        if al > maxAL then error("ZSTD FSE AL too large", 0) end
         local bitPos, remaining, threshold, nbBits = 4, lshift(1, al) + 1, lshift(1, al), al + 1
         local norm, sym, prev0 = {}, 0, false
         while remaining > 1 and sym <= maxSym do
             if prev0 then
-                local rep; repeat rep = fwdBits(src, pos, bitPos, 2, limit); bitPos = bitPos + 2; sym = sym + rep until rep ~= 3
+                local rep
+                repeat rep = fwdBits(src, pos, bitPos, 2, limit); bitPos = bitPos + 2; sym = sym + rep until rep ~= 3
             end
             local mx = (2 * threshold - 1) - remaining
             local v = fwdBits(src, pos, bitPos, nbBits, limit)
-            local count = (band(v, threshold - 1) < mx) and (bitPos = bitPos + nbBits - 1; band(v, threshold - 1)) or (bitPos = bitPos + nbBits; v >= threshold and v - mx or v)
+            local count
+            if band(v, threshold - 1) < mx then
+                count = band(v, threshold - 1)
+                bitPos = bitPos + nbBits - 1
+            else
+                count = v
+                if count >= threshold then count = count - mx end
+                bitPos = bitPos + nbBits
+            end
             count = count - 1
             if count < 0 then remaining = remaining - 1 else remaining = remaining - count end
             norm[sym] = count; sym = sym + 1; prev0 = (count == 0)
@@ -752,45 +790,62 @@ local RBXLCore = (function()
         end
         return buildFSE(norm, sym - 1, al), pos + rshift(bitPos + 7, 3)
     end
+
     local function initBack(buf, start, size)
         local last = readu8(buf, start + size - 1); local hb = 7
         while band(rshift(last, hb), 1) == 0 do hb = hb - 1 end
         return (size - 1) * 8 + hb
     end
+
     local function readBack(buf, start, bp, n)
         if n == 0 then return 0, bp end
         local lo = bp - n
         if lo >= 0 then
             local p, sh = start + rshift(lo, 3), band(lo, 7)
             local need = sh + n
-            local v = readu8(buf, p) + (need > 8 and readu8(buf, p + 1) * 256 or 0) + (need > 16 and readu8(buf, p + 2) * 65536 or 0) + (need > 24 and readu8(buf, p + 3) * 16777216 or 0)
+            local v = readu8(buf, p)
+            if need > 8 then v = v + readu8(buf, p + 1) * 256 end
+            if need > 16 then v = v + readu8(buf, p + 2) * 65536 end
+            if need > 24 then v = v + readu8(buf, p + 3) * 16777216 end
             if need <= 32 then return band(rshift(v, sh), MASK[n]), lo end
             v = v + readu8(buf, p + 4) * 4294967296
             return floor(v / POW2[sh]) % POW2[n], lo
         end
         if bp <= 0 then return 0, lo end
-        local v = readu8(buf, start) + (bp > 8 and readu8(buf, start + 1) * 256 or 0) + (bp > 16 and readu8(buf, start + 2) * 65536 or 0) + (bp > 24 and readu8(buf, start + 3) * 16777216 or 0)
+        local v = readu8(buf, start)
+        if bp > 8 then v = v + readu8(buf, start + 1) * 256 end
+        if bp > 16 then v = v + readu8(buf, start + 2) * 65536 end
+        if bp > 24 then v = v + readu8(buf, start + 3) * 16777216 end
         return band(v, MASK[bp]) * POW2[-lo], lo
     end
+
     local function decodeFSEWeights(buf, pos, compSize)
         local limit = pos + compSize
         local tab, p2 = readFSE(buf, pos, limit, 255, 6)
         local sStart, sSize = p2, limit - p2
         local bp = initBack(buf, sStart, sSize)
         local al, sym, nbA, baseA = tab.al, tab.sym, tab.nb, tab.base
-        local s1, bp = readBack(buf, sStart, bp, al); local s2, bp = readBack(buf, sStart, bp, al)
+        local s1, s2
+        s1, bp = readBack(buf, sStart, bp, al)
+        s2, bp = readBack(buf, sStart, bp, al)
         local weights, nw, v = {}, 0
         while true do
-            weights[nw] = sym[s1 + 1]; nw = nw + 1; v, bp = readBack(buf, sStart, bp, nbA[s1 + 1]); s1 = baseA[s1 + 1] + v
+            weights[nw] = sym[s1 + 1]; nw = nw + 1
+            v, bp = readBack(buf, sStart, bp, nbA[s1 + 1]); s1 = baseA[s1 + 1] + v
             if bp < 0 then weights[nw] = sym[s2 + 1]; nw = nw + 1; break end
-            weights[nw] = sym[s2 + 1]; nw = nw + 1; v, bp = readBack(buf, sStart, bp, nbA[s2 + 1]); s2 = baseA[s2 + 1] + v
+            weights[nw] = sym[s2 + 1]; nw = nw + 1
+            v, bp = readBack(buf, sStart, bp, nbA[s2 + 1]); s2 = baseA[s2 + 1] + v
             if bp < 0 then weights[nw] = sym[s1 + 1]; nw = nw + 1; break end
         end
         return weights, nw
     end
+
     local function huffFromWeights(weights, nw)
         local total = 0
-        for i = 0, nw - 1 do local w = weights[i]; if w > 0 then total = total + lshift(1, w - 1) end end
+        for i = 0, nw - 1 do
+            local w = weights[i]
+            if w > 0 then total = total + lshift(1, w - 1) end
+        end
         local maxBits = highbit(total) + 1
         local left = lshift(1, maxBits) - total
         weights[nw] = highbit(left) + 1
@@ -811,6 +866,7 @@ local RBXLCore = (function()
         end
         return {maxBits = maxBits, sym = hsym, nb = hnb}
     end
+
     local function readHuffTree(buf, pos)
         local hb = readu8(buf, pos)
         if hb >= 128 then
@@ -824,6 +880,7 @@ local RBXLCore = (function()
         local weights, nw = decodeFSEWeights(buf, pos + 1, hb)
         return huffFromWeights(weights, nw), 1 + hb
     end
+
     local function decodeHuffStream(buf, start, size, huff, out, outOff, count)
         local bp, maxBits, hsym, hnb = initBack(buf, start, size), huff.maxBits, huff.sym, huff.nb
         local mask = MASK[maxBits]
@@ -831,51 +888,96 @@ local RBXLCore = (function()
             local lo = bp - maxBits; local v
             if lo >= 0 then
                 local p = start + rshift(lo, 3)
-                v = band(rshift(readu8(buf, p) + readu8(buf, p + 1) * 256 + readu8(buf, p + 2) * 65536, band(lo, 7)), mask)
-            elseif bp > 0 then v = band(readu8(buf, start) + readu8(buf, start + 1) * 256, MASK[bp]) * POW2[-lo]
-            else v = 0 end
-            local idx = v + 1; writeu8(out, outOff + i, hsym[idx]); bp = bp - hnb[idx]
+                local x = readu8(buf, p) + readu8(buf, p + 1) * 256 + readu8(buf, p + 2) * 65536
+                v = band(rshift(x, band(lo, 7)), mask)
+            elseif bp > 0 then
+                local x = readu8(buf, start) + readu8(buf, start + 1) * 256
+                v = band(x, MASK[bp]) * POW2[-lo]
+            else
+                v = 0
+            end
+            local idx = v + 1
+            writeu8(out, outOff + i, hsym[idx])
+            bp = bp - hnb[idx]
         end
     end
+
     local function decodeLiterals(buf, pos, ctx)
-        local b0 = readu8(buf, pos); local ltype, sf = band(b0, 3), band(rshift(b0, 2), 3)
+        local b0 = readu8(buf, pos)
+        local ltype = band(b0, 3)
+        local sf = band(rshift(b0, 2), 3)
         if ltype <= 1 then
-            local regen, hdr = (sf == 0 or sf == 2) and (rshift(b0, 3); 1) or (sf == 1 and (rshift(b0, 4) + readu8(buf, pos + 1) * 16; 2) or (rshift(b0, 4) + readu8(buf, pos + 1) * 16 + readu8(buf, pos + 2) * 4096; 3))
+            local regen, hdr
+            if sf == 0 or sf == 2 then
+                regen = rshift(b0, 3); hdr = 1
+            elseif sf == 1 then
+                regen = rshift(b0, 4) + readu8(buf, pos + 1) * 16; hdr = 2
+            else
+                regen = rshift(b0, 4) + readu8(buf, pos + 1) * 16 + readu8(buf, pos + 2) * 4096; hdr = 3
+            end
             if ltype == 0 then return buf, pos + hdr, regen, pos + hdr + regen end
-            local tmp = bcreate(regen > 0 and regen or 1); if regen > 0 then bfill(tmp, 0, readu8(buf, pos + hdr), regen) end
+            local tmp = bcreate(regen > 0 and regen or 1)
+            if regen > 0 then bfill(tmp, 0, readu8(buf, pos + hdr), regen) end
             return tmp, 0, regen, pos + hdr + 1
         end
         local hdr, regen, comp, nstreams
-        if sf <= 1 then local v = b0 + readu8(buf, pos + 1) * 256 + readu8(buf, pos + 2) * 65536; hdr, regen, comp, nstreams = 3, band(rshift(v, 4), 1023), band(rshift(v, 14), 1023), sf == 0 and 1 or 4
-        elseif sf == 2 then local v = readu32(buf, pos); hdr, regen, comp, nstreams = 4, band(rshift(v, 4), 16383), band(rshift(v, 18), 16383), 4
-        else local v0, v1 = readu32(buf, pos), readu8(buf, pos + 4); hdr, regen, comp, nstreams = 5, band(rshift(v0, 4), 262143), rshift(v0, 22) + v1 * 1024, 4 end
+        if sf <= 1 then
+            local v = b0 + readu8(buf, pos + 1) * 256 + readu8(buf, pos + 2) * 65536
+            hdr = 3; regen = band(rshift(v, 4), 1023); comp = band(rshift(v, 14), 1023); nstreams = (sf == 0) and 1 or 4
+        elseif sf == 2 then
+            local v = readu32(buf, pos)
+            hdr = 4; regen = band(rshift(v, 4), 16383); comp = band(rshift(v, 18), 16383); nstreams = 4
+        else
+            local v0, v1 = readu32(buf, pos), readu8(buf, pos + 4)
+            hdr = 5; regen = band(rshift(v0, 4), 262143); comp = rshift(v0, 22) + v1 * 1024; nstreams = 4
+        end
         local sStart, sSize = pos + hdr, comp
         local huff = ctx.huff
-        if ltype == 2 then local used; huff, used = readHuffTree(buf, sStart); sStart = sStart + used; sSize = comp - used; ctx.huff = huff end
+        if ltype == 2 then
+            local used
+            huff, used = readHuffTree(buf, sStart)
+            sStart = sStart + used; sSize = comp - used; ctx.huff = huff
+        end
         local out = ctx.lit
-        if not out or buffer.len(out) < regen then out = bcreate(regen < 131072 and 131072 or regen); ctx.lit = out end
-        if nstreams == 1 then decodeHuffStream(buf, sStart, sSize, huff, out, 0, regen)
+        if not out or buffer.len(out) < regen then
+            out = bcreate(regen < 131072 and 131072 or regen)
+            ctx.lit = out
+        end
+        if nstreams == 1 then
+            decodeHuffStream(buf, sStart, sSize, huff, out, 0, regen)
         else
-            local s1, s2, s3 = readu16(buf, sStart), readu16(buf, sStart + 2), readu16(buf, sStart + 4)
-            local s4, seg, p = sSize - 6 - s1 - s2 - s3, floor((regen + 3) / 4), sStart + 6
-            decodeHuffStream(buf, p, s1, huff, out, 0, seg); decodeHuffStream(buf, p + s1, s2, huff, out, seg, seg)
-            decodeHuffStream(buf, p + s1 + s2, s3, huff, out, seg * 2, seg); decodeHuffStream(buf, p + s1 + s2 + s3, s4, huff, out, seg * 3, regen - seg * 3)
+            local s1 = readu16(buf, sStart)
+            local s2 = readu16(buf, sStart + 2)
+            local s3 = readu16(buf, sStart + 4)
+            local s4 = sSize - 6 - s1 - s2 - s3
+            local seg = floor((regen + 3) / 4)
+            local p = sStart + 6
+            decodeHuffStream(buf, p, s1, huff, out, 0, seg)
+            decodeHuffStream(buf, p + s1, s2, huff, out, seg, seg)
+            decodeHuffStream(buf, p + s1 + s2, s3, huff, out, seg * 2, seg)
+            decodeHuffStream(buf, p + s1 + s2 + s3, s4, huff, out, seg * 3, regen - seg * 3)
         end
         return out, 0, regen, pos + hdr + comp
     end
+
     local function pickTable(mode, kind, buf, pos, limit, maxSym, maxAL, ctx)
         local t = ctx[kind]
         if mode == 0 then t = predefined(kind)
         elseif mode == 1 then t = rleTable(readu8(buf, pos)); pos = pos + 1
         elseif mode == 2 then t, pos = readFSE(buf, pos, limit, maxSym, maxAL) end
-        ctx[kind] = t; return t, pos
+        ctx[kind] = t
+        return t, pos
     end
+
     local function decodeBlock(buf, pos, blockEnd, dst, dp, dLen, ctx)
         local litBuf, litOff, litLen
         litBuf, litOff, litLen, pos = decodeLiterals(buf, pos, ctx)
         local b0 = readu8(buf, pos); pos = pos + 1
-        local nbSeq = (b0 == 0) and 0 or (b0 < 128 and b0 or (b0 < 255 and ((b0 - 128) * 256 + readu8(buf, pos)) or (readu8(buf, pos) + readu8(buf, pos + 1) * 256 + 32512)))
-        if b0 >= 128 and b0 < 255 then pos = pos + 1 elseif b0 == 255 then pos = pos + 2 end
+        local nbSeq
+        if b0 == 0 then nbSeq = 0
+        elseif b0 < 128 then nbSeq = b0
+        elseif b0 < 255 then nbSeq = (b0 - 128) * 256 + readu8(buf, pos); pos = pos + 1
+        else nbSeq = readu8(buf, pos) + readu8(buf, pos + 1) * 256 + 32512; pos = pos + 2 end
         local lp = 0
         if nbSeq > 0 then
             local modes = readu8(buf, pos); pos = pos + 1
@@ -885,21 +987,42 @@ local RBXLCore = (function()
             ml, pos = pickTable(band(rshift(modes, 2), 3), "ml", buf, pos, blockEnd, 52, 9, ctx)
             local sStart, sSize = pos, blockEnd - pos
             local bp = initBack(buf, sStart, sSize)
-            local sLL, bp = readBack(buf, sStart, bp, ll.al); local sOF, bp = readBack(buf, sStart, bp, of.al); local sML, bp = readBack(buf, sStart, bp, ml.al)
+            local sLL, sOF, sML
+            sLL, bp = readBack(buf, sStart, bp, ll.al)
+            sOF, bp = readBack(buf, sStart, bp, of.al)
+            sML, bp = readBack(buf, sStart, bp, ml.al)
             local rep1, rep2, rep3 = ctx.rep1, ctx.rep2, ctx.rep3
             for i = 1, nbSeq do
                 local ofCode, mlCode, llCode = of.sym[sOF + 1], ml.sym[sML + 1], ll.sym[sLL + 1]
-                local v, bp = readBack(buf, sStart, bp, ofCode); local ofv = POW2[ofCode] + v
-                local v2, bp2 = readBack(buf, sStart, bp, ML_BITS[mlCode]); bp = bp2; local mlen = ML_BASE[mlCode] + v2
-                local v3, bp3 = readBack(buf, sStart, bp, LL_BITS[llCode]); bp = bp3; local llen = LL_BASE[llCode] + v3
-                local off = (ofv > 3) and (ofv - 3) or (llen == 0 and (ofv == 1 and rep2 or (ofv == 2 and rep3 or rep1 - 1)) or (ofv == 1 and rep1 or (ofv == 2 and rep2 or rep3)))
-                if ofv > 3 or llen == 0 then rep3, rep2, rep1 = rep2, rep1, off end
-                if llen > 0 then bcopy(dst, dp, litBuf, litOff + lp, llen); lp = lp + llen; dp = dp + llen end
-                copyMatch(dst, dp, off, mlen); dp = dp + mlen
+                local v, ofv
+                v, bp = readBack(buf, sStart, bp, ofCode); ofv = POW2[ofCode] + v
+                local mlen
+                v, bp = readBack(buf, sStart, bp, ML_BITS[mlCode]); mlen = ML_BASE[mlCode] + v
+                local llen
+                v, bp = readBack(buf, sStart, bp, LL_BITS[llCode]); llen = LL_BASE[llCode] + v
+                local off
+                if ofv > 3 then
+                    off = ofv - 3
+                    rep3, rep2, rep1 = rep2, rep1, off
+                elseif llen == 0 then
+                    if ofv == 1 then off = rep2; rep3, rep2, rep1 = rep2, rep1, off
+                    elseif ofv == 2 then off = rep3; rep3, rep2, rep1 = rep2, rep1, off
+                    else off = rep1 - 1; rep3, rep2, rep1 = rep2, rep1, off end
+                else
+                    if ofv == 1 then off = rep1
+                    elseif ofv == 2 then off = rep2; rep3, rep2, rep1 = rep2, rep1, off
+                    else off = rep3; rep3, rep2, rep1 = rep2, rep1, off end
+                end
+                if llen > 0 then
+                    bcopy(dst, dp, litBuf, litOff + lp, llen)
+                    lp = lp + llen; dp = dp + llen
+                end
+                copyMatch(dst, dp, off, mlen)
+                dp = dp + mlen
                 if i < nbSeq then
-                    local vn, bpn = readBack(buf, sStart, bp, ll.nb[sLL + 1]); sLL = ll.base[sLL + 1] + vn
-                    local vm, bpm = readBack(buf, sStart, bpn, ml.nb[sML + 1]); sML = ml.base[sML + 1] + vm
-                    local vo, bpo = readBack(buf, sStart, bpm, of.nb[sOF + 1]); sOF = of.base[sOF + 1] + vo; bp = bpo
+                    v, bp = readBack(buf, sStart, bp, ll.nb[sLL + 1]); sLL = ll.base[sLL + 1] + v
+                    v, bp = readBack(buf, sStart, bp, ml.nb[sML + 1]); sML = ml.base[sML + 1] + v
+                    v, bp = readBack(buf, sStart, bp, of.nb[sOF + 1]); sOF = of.base[sOF + 1] + v
                 end
             end
             ctx.rep1, ctx.rep2, ctx.rep3 = rep1, rep2, rep3
@@ -908,7 +1031,8 @@ local RBXLCore = (function()
         if rest > 0 then bcopy(dst, dp, litBuf, litOff + lp, rest); dp = dp + rest end
         return dp
     end
-    function S.zstd(src, sOff, sLen, dLen, stopAt)
+
+    local function zstdDecompress(src, sOff, sLen, dLen, stopAt)
         local buf = bcreate(sLen + 8); bcopy(buf, 0, src, sOff, sLen)
         if stopAt and stopAt + 131072 < dLen then dLen = stopAt + 131072 end
         local dst = bcreate(dLen > 0 and dLen or 1); local pos, dp = 0, 0
@@ -919,7 +1043,10 @@ local RBXLCore = (function()
                 local fcsFlag, single, hasSum, didFlag = rshift(fhd, 6), band(rshift(fhd, 5), 1), band(rshift(fhd, 2), 1), band(fhd, 3)
                 if single == 0 then pos = pos + 1 end
                 if didFlag == 1 then pos = pos + 1 elseif didFlag == 2 then pos = pos + 2 elseif didFlag == 3 then pos = pos + 4 end
-                if fcsFlag == 0 then if single == 1 then pos = pos + 1 end elseif fcsFlag == 1 then pos = pos + 2 elseif fcsFlag == 2 then pos = pos + 4 else pos = pos + 8 end
+                if fcsFlag == 0 then if single == 1 then pos = pos + 1 end
+                elseif fcsFlag == 1 then pos = pos + 2
+                elseif fcsFlag == 2 then pos = pos + 4
+                else pos = pos + 8 end
                 local ctx = {rep1 = 1, rep2 = 4, rep3 = 8}
                 while true do
                     local h = readu8(buf, pos) + readu8(buf, pos + 1) * 256 + readu8(buf, pos + 2) * 65536; pos = pos + 3
@@ -934,20 +1061,25 @@ local RBXLCore = (function()
         end
         return dst
     end
-    function S.decompress(src, sOff, sLen, dLen, stopAt)
-        if sLen >= 4 and readu32(src, sOff) == 4247762216 then return S.zstd(src, sOff, sLen, dLen, stopAt) end
-        return S.lz4(src, sOff, sLen, dLen, stopAt)
+
+    local function decompressChunk(src, sOff, sLen, dLen, stopAt)
+        if sLen >= 4 and readu32(src, sOff) == 4247762216 then
+            return zstdDecompress(src, sOff, sLen, dLen, stopAt)
+        end
+        return lz4Decompress(src, sOff, sLen, dLen, stopAt)
     end
 
     local SIG = "<roblox!\137\255\r\n\26\n"
     local F32 = bcreate(8)
-    local function be32(cb, base, n, i) return ((readu8(cb, base + i) * 256 + readu8(cb, base + n + i)) * 256 + readu8(cb, base + 2 * n + i)) * 256 + readu8(cb, base + 3 * n + i) end
+    local function be32(cb, base, n, i)
+        return ((readu8(cb, base + i) * 256 + readu8(cb, base + n + i)) * 256 + readu8(cb, base + 2 * n + i)) * 256 + readu8(cb, base + 3 * n + i)
+    end
     local function rfloat(cb, base, n, i) wu32(F32, 0, rrotate(be32(cb, base, n, i), 1)); return readf32(F32, 0) end
     local function rint(cb, base, n, i) local v = be32(cb, base, n, i); local h = rshift(v, 1); return band(v, 1) == 1 and (-h - 1) or h end
     local function readRefs(buf, p, n) local arr, acc = {}, 0; for i = 0, n - 1 do acc = acc + rint(buf, p, n, i); arr[i + 1] = acc end; return arr end
 
     local G = {
-        [0x01] = function(cb, p0, pEnd, n) local offs, lens, p = {}, {}, p0; for i = 1, n do local l = readu32(cb, p); offs[i], lens[i], p = p + 4, l, p + 4 + l end; return function(i) return readstring(cb, offs[i + 1], lens[i + 1]) end end,
+        [0x01] = function(cb, p0, _, n) local offs, lens, p = {}, {}, p0; for i = 1, n do local l = readu32(cb, p); offs[i], lens[i], p = p + 4, l, p + 4 + l end; return function(i) return readstring(cb, offs[i + 1], lens[i + 1]) end end,
         [0x02] = function(cb, p0) return function(i) return readu8(cb, p0 + i) ~= 0 end end,
         [0x03] = function(cb, p0, _, n) return function(i) return rint(cb, p0, n, i) end end,
         [0x04] = function(cb, p0, _, n) return function(i) return rfloat(cb, p0, n, i) end end,
@@ -975,7 +1107,6 @@ local RBXLCore = (function()
         [0x13] = function(cb, p0, _, n) local arr, acc = {}, 0; for i = 0, n - 1 do acc = acc + rint(cb, p0, n, i); arr[i + 1] = acc end; return function(i) return arr[i + 1] end end,
         [0x1a] = function(cb, p0, _, n) return function(i) return Color3.fromRGB(readu8(cb, p0 + i), readu8(cb, p0 + n + i), readu8(cb, p0 + 2 * n + i)) end end,
     }
-    local KIND_NAMES = {[1]="String",[2]="Bool",[3]="Int32",[4]="Float32",[5]="Float64",[6]="UDim",[7]="UDim2",[11]="BrickColor",[12]="Color3",[13]="Vector2",[14]="Vector3",[16]="CFrame",[18]="Enum",[19]="Referent",[26]="Color3uint8"}
 
     local function importBinary(data, onProgress)
         local fb, flen = buffer.fromstring(data), #data
@@ -995,7 +1126,7 @@ local RBXLCore = (function()
         local prntChunk, propChunks = nil, {}
         for _, ch in ipairs(chunks) do
             if ch.name == "INST" then
-                local b = ch.comp == 0 and fb or S.decompress(fb, ch.off, ch.len, ch.unc)
+                local b = ch.comp == 0 and fb or decompressChunk(fb, ch.off, ch.len, ch.unc)
                 local o = ch.comp == 0 and ch.off or 0
                 local cid = readu32(b, o); local nlen = readu32(b, o + 4); local cname = readstring(b, o + 8, nlen)
                 local fmt = readu8(b, o + 8 + nlen); local count = readu32(b, o + 9 + nlen)
@@ -1007,7 +1138,7 @@ local RBXLCore = (function()
             elseif ch.name == "PROP" then propChunks[#propChunks + 1] = ch end
         end
         if prntChunk then
-            local b = prntChunk.comp == 0 and fb or S.decompress(fb, prntChunk.off, prntChunk.len, prntChunk.unc)
+            local b = prntChunk.comp == 0 and fb or decompressChunk(fb, prntChunk.off, prntChunk.len, prntChunk.unc)
             local o = prntChunk.comp == 0 and prntChunk.off or 0
             local count = readu32(b, o + 1)
             local cr = readRefs(b, o + 5, count); local pr = readRefs(b, o + 5 + 4 * count, count)
@@ -1020,7 +1151,7 @@ local RBXLCore = (function()
 
         local propsByCid = {}
         for _, ch in ipairs(propChunks) do
-            local b = ch.comp == 0 and fb or S.decompress(fb, ch.off, ch.len, ch.unc)
+            local b = ch.comp == 0 and fb or decompressChunk(fb, ch.off, ch.len, ch.unc)
             local o = ch.comp == 0 and ch.off or 0
             local cid = readu32(b, o); local nlen = readu32(b, o + 4); local pname = readstring(b, o + 8, nlen); local tid = readu8(b, o + 8 + nlen)
             local cls = classes[cid]
@@ -1080,7 +1211,7 @@ local RBXLCore = (function()
             end
         end
 
-        for refIdx, inst in pairs(instMap) do
+        for _, inst in pairs(instMap) do
             if inst:IsA("LuaSourceContainer") then
                 pcall(injectStudioLiteUI, inst, {})
             end
@@ -1340,7 +1471,6 @@ local function addHover(btn, n, h)
     end)
 end
 
--- Letak icon tetap seperti sebelumnya
 local ToolbarBtn = mkBtn(ScreenGui, "IKYY", UDim2.new(0, 52, 0, 30), UDim2.new(0, 710, 0, 38), C.bg0, C.txt0, 10)
 corner(ToolbarBtn, 7)
 glow(ToolbarBtn, C.borderGlow, 0.5)
@@ -1356,7 +1486,6 @@ ActiveDot.ZIndex = 21
 ActiveDot.Parent = ToolbarBtn
 corner(ActiveDot, 10)
 
--- Panel utama persegi empat lebih kecil & rapi di tengah layar (360 x 386 untuk menampung tab pisah)
 local Panel = Instance.new("Frame")
 Panel.Name = "MainPanel"
 Panel.Size = UDim2.new(0, 360, 0, 386)
@@ -1388,7 +1517,6 @@ corner(CloseBtn, 6)
 stroke(CloseBtn, C.border, 1)
 addHover(CloseBtn, C.bg2, C.bg4)
 
--- Tab pisah: RBXM (metode asli) vs RBXL (metode buffer/parser RBXL)
 local tabBar = Instance.new("Frame")
 tabBar.Size = UDim2.new(1, -24, 0, 24)
 tabBar.Position = UDim2.new(0, 12, 0, 42)
@@ -1404,7 +1532,6 @@ corner(tabRBXM, 5)
 local tabRBXL = mkBtn(tabBar, "RBXL", UDim2.new(0.5, -2, 1, -4), UDim2.new(0.5, 0, 0, 2), C.bg2, C.txt2, 9)
 corner(tabRBXL, 5)
 
--- Kolom pencarian
 local leftSearchRow = Instance.new("Frame")
 leftSearchRow.Size = UDim2.new(1, -24, 0, 28)
 leftSearchRow.Position = UDim2.new(0, 12, 0, 72)
@@ -1430,7 +1557,6 @@ leftSearchInput.ClearTextOnFocus = false
 leftSearchInput.ZIndex = 18
 leftSearchInput.Parent = leftSearchRow
 
--- Daftar file
 local leftFileScroll = Instance.new("ScrollingFrame")
 leftFileScroll.Size = UDim2.new(1, -24, 0, 132)
 leftFileScroll.Position = UDim2.new(0, 12, 0, 106)
@@ -1474,14 +1600,12 @@ leftEmptyLbl.TextYAlignment = Enum.TextYAlignment.Center
 leftEmptyLbl.ZIndex = 18
 leftEmptyLbl.Parent = leftFileScroll
 
--- Tombol SCAN
 local scanBtn = mkBtn(mainCard, "SCAN", UDim2.new(1, -24, 0, 36), UDim2.new(0, 12, 0, 244), C.btnWhite, C.txt0, 11)
 corner(scanBtn, 7)
 stroke(scanBtn, C.border, 1.2)
 shimmerBtn(scanBtn)
 addHover(scanBtn, C.btnWhite, C.btnWhiteH)
 
--- Progress & status box
 local progContainer = Instance.new("Frame")
 progContainer.Size = UDim2.new(1, -24, 0, 88)
 progContainer.Position = UDim2.new(0, 12, 0, 286)
