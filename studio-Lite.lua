@@ -1,5 +1,5 @@
 -- IKYY IMPORTER + UI PANEL (by ikyyXD / @sptzyy)
--- Mode: Import .rbxl / .rbxlx TANPA import Source script | Input awal kosong
+-- Mode: Import .rbxl / .rbxlx TANPA import Source script | Tanpa ikon LUA | Input awal kosong
 
 if not game:IsLoaded() then
     game.Loaded:Wait()
@@ -1287,7 +1287,6 @@ local RBXLImporter = (function()
             return ok and env or nil
         end
 
-        -- Source import dinonaktifkan
         function S.phaseScripts() end
         function S.installHooks() return {namecall = false, require = false, skipped = true, sourceDisabled = true} end
 
@@ -1616,7 +1615,7 @@ pcall(function()
     })
 end)
 
--- UI PANEL IKYY (White & Soft Gray + Input Awal Kosong + Tanpa Import Source)
+-- UI PANEL IKYY (White & Soft Gray + Tanpa Ikon LUA + Input Awal Kosong + Tanpa Import Source)
 local function buildImporterPanel(importer)
     local Players = game:GetService("Players")
     local ReplicatedStorage = game:GetService("ReplicatedStorage")
