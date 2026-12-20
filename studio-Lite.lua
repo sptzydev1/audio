@@ -1,4 +1,4 @@
--- PlaceKit + IKYY UI (No Firebase, Unlimited, by ikyy)
+-- PlaceKit + IKYY UI (No Firebase, Unlimited, Native saveinstance only, by ikyy)
 if not game:IsLoaded() then
     game.Loaded:Wait()
 end
@@ -37,6 +37,10 @@ end)
 
 local function getFn(name)
     local f
+    pcall(function()
+        if type(ENV) == "table" then f = rawget(ENV, name) end
+    end)
+    if type(f) == "function" then return f end
     pcall(function() f = ENV[name] end)
     if type(f) == "function" then return f end
     pcall(function() f = _G[name] end)
@@ -49,6 +53,29 @@ local isfolder   = getFn("isfolder")
 local isfile     = getFn("isfile")
 local writefile  = getFn("writefile")
 local listfiles  = getFn("listfiles")
+
+local function getExecutorInfo()
+    local execName = "unknown"
+    for _, idFn in ipairs({ "identifyexecutor", "getexecutorname" }) do
+        local fn = getFn(idFn)
+        if type(fn) == "function" then
+            local ok, n, v = pcall(fn)
+            if ok and n then
+                execName = tostring(n) .. (v and (" " .. tostring(v)) or "")
+                break
+            end
+        end
+    end
+    local caps = {
+        saveinstance = type(getFn("saveinstance")) == "function",
+        writefile    = type(writefile) == "function",
+        isfile       = type(isfile) == "function",
+        isfolder     = type(isfolder) == "function",
+        makefolder   = type(makefolder) == "function",
+        listfiles    = type(listfiles) == "function",
+    }
+    return execName, caps
+end
 
 -- ════════════════════════════════
 --   PALETTE (White & Soft Gray — IKYY Style)
@@ -564,19 +591,16 @@ function PlaceKit.resolveFileName(custom)
 end
 
 function PlaceKit.writeDiagnostics(dir, failures)
+    local execName, caps = getExecutorInfo()
     local lines = { "COPY MAP BY RIZA r2.1.10 - DIAGNOSTIK EXPORT (NATIVE ONLY)" }
     pcall(function() lines[#lines + 1] = "waktu: " .. os.date("%Y-%m-%d %H:%M:%S") end)
     lines[#lines + 1] = "embedded_engine: disabled"
-    local exName, exVer = "?", ""
-    pcall(function()
-        local idf = getFn("identifyexecutor") or getFn("getexecutorname")
-        if idf then
-            local n, v = idf()
-            exName = tostring(n or "?")
-            exVer = v and (" " .. tostring(v)) or ""
-        end
-    end)
-    lines[#lines + 1] = "executor: " .. exName .. exVer
+    lines[#lines + 1] = "executor: " .. execName
+    lines[#lines + 1] = string.format(
+        "caps: saveinstance=%s writefile=%s isfile=%s isfolder=%s makefolder=%s listfiles=%s",
+        tostring(caps.saveinstance), tostring(caps.writefile), tostring(caps.isfile),
+        tostring(caps.isfolder), tostring(caps.makefolder), tostring(caps.listfiles)
+    )
     pcall(function() lines[#lines + 1] = "roblox: " .. tostring(version()) end)
     pcall(function()
         lines[#lines + 1] = "perangkat: touch=" .. tostring(UserInputService.TouchEnabled) .. " keyboard=" .. tostring(UserInputService.KeyboardEnabled)
@@ -1067,4 +1091,8 @@ Panel.InputEnded:Connect(function(i)
 end)
 
 togglePanel(false)
-print("[IKYY Studio] PlaceKit UI " .. VERSION .. " loaded!")
+local execName, caps = getExecutorInfo()
+print(string.format(
+    "[IKYY Studio] PlaceKit UI %s loaded! exec=%s | saveinstance=%s writefile=%s isfile=%s listfiles=%s",
+    VERSION, execName, tostring(caps.saveinstance), tostring(caps.writefile), tostring(caps.isfile), tostring(caps.listfiles)
+))
