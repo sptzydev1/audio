@@ -1,5 +1,5 @@
--- IKYY PANEL (version 2.3) | by ikyyXD / @sptzyy
--- Full Modes: V1 Throw | V2 Lock Spin | V3 Overhead Carry (SELF) | V4 Glitch Drop | V5 Vanish | V6 Sticky Bug + CLR
+-- IKYY PANEL (version 2.4) | by ikyyXD / @sptzyy
+-- No visual-only masking: V1 Throw | V2 Lock Spin | V3 Overhead Carry (SELF) | V4 Glitch Drop | V5 Physics Void Yeet | V6 Sticky Bug + CLR
 
 if not game:IsLoaded() then
     game.Loaded:Wait()
@@ -109,7 +109,7 @@ local VerLbl = Instance.new("TextLabel")
 VerLbl.Size = UDim2.new(1, -64, 0, 12)
 VerLbl.Position = UDim2.new(0, 10, 0, 24)
 VerLbl.BackgroundTransparency = 1
-VerLbl.Text = "version 2.3 • idle"
+VerLbl.Text = "version 2.4 • phys-only"
 VerLbl.TextColor3 = C.txt1
 VerLbl.Font = Enum.Font.Gotham
 VerLbl.TextSize = 9
@@ -128,7 +128,6 @@ CloseBtn.Parent = Panel
 corner(CloseBtn, 5)
 stroke(CloseBtn, C.border, 1)
 
--- Baris V1..V6 + CLR
 local CtrlRow = Instance.new("Frame")
 CtrlRow.Size = UDim2.new(1, -20, 0, 30)
 CtrlRow.Position = UDim2.new(0, 10, 0, 42)
@@ -286,7 +285,6 @@ local lastScanTime = 0
 local lastRopeScanTime = 0
 local partConstraints = {}
 local rootAttachments = {}
-local hiddenCache = {}
 local activeChar = nil
 
 local function setSpeedAlpha(alpha)
@@ -346,28 +344,6 @@ end
 local function isAttachmentOnPart(att, part)
     if not att then return false end
     return att.Parent == part or att:IsDescendantOf(part)
-end
-
-local function hidePartLocally(part)
-    if not hiddenCache[part] then
-        local origMod = 0
-        pcall(function() origMod = part.LocalTransparencyModifier end)
-        hiddenCache[part] = { mod = origMod, collide = part.CanCollide }
-    end
-    pcall(function() part.LocalTransparencyModifier = 1 end)
-    pcall(function() part.CanCollide = false end)
-end
-
-local function restoreHiddenParts()
-    for part, info in pairs(hiddenCache) do
-        if part and part.Parent then
-            pcall(function()
-                part.LocalTransparencyModifier = info.mod or 0
-                part.CanCollide = info.collide
-            end)
-        end
-        hiddenCache[part] = nil
-    end
 end
 
 local function scheduleRopeScan(now, force)
@@ -526,7 +502,6 @@ local function cleanupConstraints(keepV6Sticky)
             rootAttachments[root] = nil
         end
     end
-    restoreHiddenParts()
 end
 
 local function ensurePartConstraints(part)
@@ -684,13 +659,12 @@ end
 local function onModeChanged(prevMode)
     syncSliderColor()
     if anyModeActive() then
-        if not v5Enabled then restoreHiddenParts() end
         claimSimulationRadius()
         schedulePartScan(os.clock(), true)
         scheduleRopeScan(os.clock(), true)
     else
         cleanupConstraints(prevMode == "V6")
-        VerLbl.Text = (prevMode == "V6") and "version 2.3 • V6 sticky bug left" or "version 2.3 • idle"
+        VerLbl.Text = (prevMode == "V6") and "version 2.4 • V6 sticky bug left" or "version 2.4 • idle"
     end
 end
 
@@ -730,7 +704,7 @@ ClearBtn.MouseButton1Click:Connect(function()
     resetModeButtons(nil)
     syncSliderColor()
     cleanupConstraints(false)
-    VerLbl.Text = "version 2.3 • cleared"
+    VerLbl.Text = "version 2.4 • cleared"
 end)
 
 SearchBox:GetPropertyChangedSignal("Text"):Connect(refreshPlayerList)
@@ -814,11 +788,11 @@ RunService.Heartbeat:Connect(function(dt)
     if statusTick >= 0.35 then
         statusTick = 0
         local modeName = v6Enabled and "V6(STICKY)"
-            or (v5Enabled and "V5(VANISH)"
+            or (v5Enabled and "V5(YEET)"
             or (v4Enabled and "V4(DROP)"
             or (v3Enabled and "V3(SELF)"
             or (v2Enabled and "V2" or "V1"))))
-        VerLbl.Text = string.format("v2.3 • %s | tgt:%d part:%d", modeName, numTargets, totalParts)
+        VerLbl.Text = string.format("v2.4 • %s | tgt:%d part:%d", modeName, numTargets, totalParts)
     end
 
     if totalParts == 0 or numTargets == 0 then return end
@@ -914,7 +888,6 @@ RunService.Heartbeat:Connect(function(dt)
 
         elseif v5Enabled then
             breakRopesConnectedToPart(part, pack, now)
-            hidePartLocally(part)
             local rootAtt = getPooledRootAttachment(targetRoot)
             rootAtt.Position = Vector3.new(0, -VOID_DROP_DEPTH, 0)
 
