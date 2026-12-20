@@ -1,6 +1,6 @@
--- IKYY PANEL (version 1.1) | by ikyyXD / @sptzyy
+-- IKYY PANEL (version 1.2) | by ikyyXD / @sptzyy
 -- Mode: Physics-Only Unanchored Part Access (V1) + Exact Location Physics Spin (V2)
--- Update: Incremental scan, pooled target attachments, per-tick budget, lower CPU/frame spikes
+-- Update: Manual speed slider (V1 throw/spin & V2 lock/spin), incremental scan, low-CPU
 
 if not game:IsLoaded() then
     game.Loaded:Wait()
@@ -10,6 +10,7 @@ local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
 local CoreGui = game:GetService("CoreGui")
 
 local LocalPlayer = Players.LocalPlayer
@@ -84,7 +85,7 @@ ToggleBtn.Parent = ScreenGui
 corner(ToggleBtn, 7)
 stroke(ToggleBtn, C.border, 1.2)
 
--- Panel utama ringkas (support scroll list player)
+-- Panel utama ringkas
 local Panel = Instance.new("Frame")
 Panel.Size = UDim2.new(0, 265, 0, 310)
 Panel.Position = UDim2.new(0.5, -132, 0.5, -155)
@@ -110,7 +111,7 @@ local VerLbl = Instance.new("TextLabel")
 VerLbl.Size = UDim2.new(1, -64, 0, 12)
 VerLbl.Position = UDim2.new(0, 10, 0, 24)
 VerLbl.BackgroundTransparency = 1
-VerLbl.Text = "version 1.1 • low-cpu"
+VerLbl.Text = "version 1.2 • manual speed"
 VerLbl.TextColor3 = C.txt1
 VerLbl.Font = Enum.Font.Gotham
 VerLbl.TextSize = 9
@@ -182,7 +183,7 @@ V2Btn.Parent = CtrlRow
 corner(V2Btn, 6)
 stroke(V2Btn, C.border, 1)
 
--- Loop progress speed
+-- Slider speed manual (lemparan V1 / putaran & lock V2)
 local LoopBox = Instance.new("Frame")
 LoopBox.Size = UDim2.new(1, -20, 0, 26)
 LoopBox.Position = UDim2.new(0, 10, 0, 78)
@@ -195,20 +196,22 @@ local LoopPctLbl = Instance.new("TextLabel")
 LoopPctLbl.Size = UDim2.new(0, 38, 1, 0)
 LoopPctLbl.Position = UDim2.new(1, -42, 0, 0)
 LoopPctLbl.BackgroundTransparency = 1
-LoopPctLbl.Text = "0%"
+LoopPctLbl.Text = "28%"
 LoopPctLbl.TextColor3 = C.txt0
 LoopPctLbl.Font = Enum.Font.GothamBold
 LoopPctLbl.TextSize = 9
 LoopPctLbl.TextXAlignment = Enum.TextXAlignment.Right
 LoopPctLbl.Parent = LoopBox
 
-local LoopTrack = Instance.new("Frame")
-LoopTrack.Size = UDim2.new(1, -54, 0, 10)
-LoopTrack.Position = UDim2.new(0, 6, 0.5, -5)
+local LoopTrack = Instance.new("TextButton")
+LoopTrack.Size = UDim2.new(1, -54, 0, 12)
+LoopTrack.Position = UDim2.new(0, 6, 0.5, -6)
 LoopTrack.BackgroundColor3 = C.bg3
 LoopTrack.BorderSizePixel = 0
+LoopTrack.Text = ""
+LoopTrack.AutoButtonColor = false
 LoopTrack.Parent = LoopBox
-corner(LoopTrack, 5)
+corner(LoopTrack, 6)
 
 local LoopBar = Instance.new("Frame")
 LoopBar.Size = UDim2.new(0.28, 0, 1, 0)
@@ -216,7 +219,17 @@ LoopBar.Position = UDim2.new(0, 0, 0, 0)
 LoopBar.BackgroundColor3 = C.txt0
 LoopBar.BorderSizePixel = 0
 LoopBar.Parent = LoopTrack
-corner(LoopBar, 5)
+corner(LoopBar, 6)
+
+local LoopKnob = Instance.new("Frame")
+LoopKnob.Size = UDim2.new(0, 14, 0, 14)
+LoopKnob.AnchorPoint = Vector2.new(0.5, 0.5)
+LoopKnob.Position = UDim2.new(0.28, 0, 0.5, 0)
+LoopKnob.BackgroundColor3 = C.bg0
+LoopKnob.BorderSizePixel = 0
+LoopKnob.Parent = LoopTrack
+corner(LoopKnob, 7)
+stroke(LoopKnob, C.txt0, 1.5)
 
 -- Search player
 local SearchBox = Instance.new("TextBox")
@@ -277,6 +290,8 @@ local MAX_DISTANCE = 450
 -- State
 local v1Enabled = false
 local v2Enabled = false
+local speedAlpha = 0.28 -- 0.0 .. 1.0 (dikontrol manual oleh user)
+local slidingSpeed = false
 local selectedPlayers = {}
 local playerRows = {}
 local cachedParts = {}
@@ -286,6 +301,28 @@ local lastScanTime = 0
 local partConstraints = {} -- [BasePart] = { att, ap, lv, av, mode }
 local rootAttachments = {} -- [BasePart] = Attachment (di-pool per root)
 local activeChar = nil
+
+local function setSpeedAlpha(alpha)
+    speedAlpha = math.clamp(alpha, 0, 1)
+    LoopBar.Size = UDim2.new(speedAlpha, 0, 1, 0)
+    LoopKnob.Position = UDim2.new(speedAlpha, 0, 0.5, 0)
+    LoopPctLbl.Text = math.floor(speedAlpha * 100 + 0.5) .. "%"
+end
+
+local function updateSliderFromX(posX)
+    local absPos = LoopTrack.AbsolutePosition.X
+    local absSize = LoopTrack.AbsoluteSize.X
+    if absSize <= 0 then return end
+    setSpeedAlpha((posX - absPos) / absSize)
+end
+
+local function syncSliderColor()
+    local active = v1Enabled or v2Enabled
+    LoopBar.BackgroundColor3 = active and C.ok or C.txt0
+    stroke(LoopKnob, active and C.ok or C.txt0, 1.5)
+end
+
+setSpeedAlpha(speedAlpha)
 
 local function updateCharRef()
     activeChar = LocalPlayer.Character
@@ -306,7 +343,6 @@ local function isOwnCharacterPart(part)
     return activeChar ~= nil and part:IsDescendantOf(activeChar)
 end
 
--- Scan non-blocking agar tidak memicu frame drop
 local function schedulePartScan(now)
     if isScanning or (now - lastScanTime < SCAN_INTERVAL and #cachedParts > 0) then
         return
@@ -514,6 +550,7 @@ local function setV1(state)
     TweenService:Create(V1Knob, TweenInfo.new(0.14), {
         Position = v1Enabled and UDim2.new(1, -17, 0.5, -7) or UDim2.new(0, 3, 0.5, -7)
     }):Play()
+    syncSliderColor()
     if v1Enabled then
         claimSimulationRadius()
         schedulePartScan(os.clock())
@@ -527,6 +564,7 @@ local function setV2(state)
     V2Btn.Text = v2Enabled and "V2: ON" or "V2: OFF"
     V2Btn.BackgroundColor3 = v2Enabled and C.ok or C.bg0
     V2Btn.TextColor3 = v2Enabled and C.bg0 or C.txt1
+    syncSliderColor()
     if v2Enabled then
         claimSimulationRadius()
         schedulePartScan(os.clock())
@@ -545,23 +583,41 @@ Players.PlayerRemoving:Connect(function(plr)
     refreshPlayerList()
 end)
 
+-- Slider manual drag (prioritas di atas drag panel)
+LoopTrack.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        slidingSpeed = true
+        updateSliderFromX(input.Position.X)
+    end
+end)
+
 -- Drag panel
 local dragging = false
 local dragStart, startPos
 Panel.InputBegan:Connect(function(input)
+    if slidingSpeed then return end
     if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
         dragging = true
         dragStart = input.Position
         startPos = Panel.Position
-        input.Changed:Connect(function()
-            if input.UserInputState == Enum.UserInputState.End then dragging = false end
-        end)
     end
 end)
-Panel.InputChanged:Connect(function(input)
-    if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-        local delta = input.Position - dragStart
-        Panel.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+
+UserInputService.InputChanged:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+        if slidingSpeed then
+            updateSliderFromX(input.Position.X)
+        elseif dragging then
+            local delta = input.Position - dragStart
+            Panel.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+        end
+    end
+end)
+
+UserInputService.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        slidingSpeed = false
+        dragging = false
     end
 end)
 
@@ -573,31 +629,15 @@ CloseBtn.MouseButton1Click:Connect(function()
     Panel.Visible = false
 end)
 
--- Loop utama hemat CPU
-local loopClock = 0
+-- Loop utama hemat CPU (mengikuti slider manual + status V1/V2)
 local radiusTick = 0
-local uiTick = 0
-local maxBarOffset = 1 - LoopBar.Size.X.Scale
 
 RunService.Heartbeat:Connect(function(dt)
-    local clampedDt = math.min(dt, 0.05)
-    loopClock += clampedDt * 2.4
-    local wave = (math.sin(loopClock) + 1) * 0.5
-
-    -- Update UI hanya saat panel terlihat & di-throttle ~20Hz
-    if Panel.Visible then
-        uiTick += clampedDt
-        if uiTick >= 0.05 then
-            uiTick = 0
-            local pct = math.floor(wave * 100)
-            LoopBar.Position = UDim2.new(wave * maxBarOffset, 0, 0, 0)
-            LoopPctLbl.Text = pct .. "%"
-        end
-    end
-
     if not v1Enabled and not v2Enabled then return end
 
+    local clampedDt = math.min(dt, 0.05)
     local now = os.clock()
+
     radiusTick += clampedDt
     if radiusTick >= RADIUS_INTERVAL then
         radiusTick = 0
@@ -613,8 +653,12 @@ RunService.Heartbeat:Connect(function(dt)
     local numTargets = #targets
     if numTargets == 0 then return end
 
-    local spinVec = Vector3.new(0, 12 + wave * 24, 0)
-    local lvSpeed = 85 + wave * 135
+    local v2Spin = Vector3.new(0, 10 + speedAlpha * 60, 0)
+    local v1Spin = Vector3.new(0, 6 + speedAlpha * 48, 0)
+    local v1ThrowSpeed = 40 + speedAlpha * 280
+    local v2MaxVel = 80 + speedAlpha * 520
+    local v2Resp = 60 + speedAlpha * 240
+
     local processed = 0
     local checked = 0
 
@@ -633,30 +677,30 @@ RunService.Heartbeat:Connect(function(dt)
 
             if distSq <= MAX_DISTANCE * MAX_DISTANCE then
                 local pack = ensurePartConstraints(part)
-                pack.av.Enabled = true
-                pack.av.AngularVelocity = spinVec
 
                 if v2Enabled then
                     local rootAtt = getPooledRootAttachment(targetRoot)
                     if pack.mode ~= "V2" then
                         pack.mode = "V2"
                         pack.lv.Enabled = false
-                        pack.ap.Responsiveness = 160
-                        pack.ap.MaxVelocity = 300
                         pack.ap.Enabled = true
                     end
-                    if pack.ap.Attachment1 ~= rootAtt then
-                        pack.ap.Attachment1 = rootAtt
-                    end
+                    pack.ap.Responsiveness = v2Resp
+                    pack.ap.MaxVelocity = v2MaxVel
+                    pack.ap.Attachment1 = rootAtt
+                    pack.av.Enabled = true
+                    pack.av.AngularVelocity = v2Spin
                 else
                     if pack.mode ~= "V1" then
                         pack.mode = "V1"
                         pack.ap.Enabled = false
                         pack.lv.Enabled = true
                     end
+                    pack.av.Enabled = true
+                    pack.av.AngularVelocity = v1Spin
                     if distSq > 0.04 then
                         local dist = math.sqrt(distSq)
-                        pack.lv.VectorVelocity = (delta / dist) * lvSpeed
+                        pack.lv.VectorVelocity = (delta / dist) * v1ThrowSpeed
                     else
                         pack.lv.VectorVelocity = Vector3.zero
                     end
