@@ -1,4 +1,4 @@
--- ==== IKYY PANEL version 1.0 (JAIL V1 & JAIL V2)
+-- ==== IKYY PANEL version 1.0 (JAIL V1 & JAIL V2) by ikyy
 
 if not game:IsLoaded() then
     game.Loaded:Wait()
@@ -6,6 +6,7 @@ end
 
 local Players           = game:GetService("Players")
 local RunService        = game:GetService("RunService")
+local UserInputService  = game:GetService("UserInputService")
 local TweenService      = game:GetService("TweenService")
 local CoreGui           = game:GetService("CoreGui")
 
@@ -21,21 +22,28 @@ local CoreDest = (pcall(function() return CoreGui.Name end) and CoreGui)
 local VERSION = "version 1.0"
 
 -- ════════════════════════════════
---   PALETTE (White & Soft Gray)
+--   PALETTE (White & Soft Gray — IKYY Style)
 -- ════════════════════════════════
 local C = {
-    bg0       = Color3.fromRGB(255, 255, 255),
-    bg1       = Color3.fromRGB(250, 250, 252),
-    bg2       = Color3.fromRGB(244, 244, 247),
-    bg3       = Color3.fromRGB(238, 238, 242),
-    border    = Color3.fromRGB(212, 212, 220),
-    txt0      = Color3.fromRGB(15,  15,  15),
-    txt2      = Color3.fromRGB(95,  95,  95),
-    ok        = Color3.fromRGB(24,  135, 84),
-    v2        = Color3.fromRGB(35,  95,  175),
-    off       = Color3.fromRGB(185, 185, 195),
+    bg0        = Color3.fromRGB(255, 255, 255),
+    bg1        = Color3.fromRGB(250, 250, 252),
+    bg2        = Color3.fromRGB(244, 244, 247),
+    bg3        = Color3.fromRGB(238, 238, 242),
+    bg4        = Color3.fromRGB(228, 228, 235),
+    border     = Color3.fromRGB(215, 215, 222),
+    borderGlow = Color3.fromRGB(220, 220, 228),
+    btnWhite   = Color3.fromRGB(242, 242, 246),
+    btnWhiteH  = Color3.fromRGB(228, 228, 235),
+    txt0       = Color3.fromRGB(15,  15,  15),
+    txt1       = Color3.fromRGB(25,  25,  25),
+    txt2       = Color3.fromRGB(55,  55,  55),
+    txt3       = Color3.fromRGB(90,  90,  90),
+    ok         = Color3.fromRGB(20,  120, 70),
+    v2         = Color3.fromRGB(35,  95,  175),
+    off        = Color3.fromRGB(185, 185, 195),
 }
 
+-- Bersihkan UI lama
 for _, name in ipairs({ "MA_Importer", "LANGZImporterUI", "VNY_Importer", "IKYY_Importer", "IKYY_PANEL" }) do
     local old = CoreDest:FindFirstChild(name)
     if old then old:Destroy() end
@@ -56,29 +64,100 @@ local function corner(p, r)
     return c
 end
 
-local function stroke(p, col, th)
+local function glow(p, col, th)
     local s = Instance.new("UIStroke")
-    s.Color = col or C.border
-    s.Thickness = th or 1
+    s.Color = col or C.borderGlow
+    s.Thickness = (th or 1) + 1
     s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    s.Transparency = 0.35
     s.Parent = p
     return s
 end
 
--- Toggle Icon
+local function stroke(p, col, th)
+    local s = Instance.new("UIStroke")
+    s.Color = col or C.border
+    s.Thickness = th or 1.2
+    s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    s.Parent = p
+
+    local gradient = Instance.new("UIGradient")
+    gradient.Name = "IKYYShimmer"
+    gradient.Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0,   Color3.fromRGB(225, 225, 232)),
+        ColorSequenceKeypoint.new(0.4, Color3.fromRGB(245, 245, 250)),
+        ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 255, 255)),
+        ColorSequenceKeypoint.new(0.6, Color3.fromRGB(245, 245, 250)),
+        ColorSequenceKeypoint.new(1,   Color3.fromRGB(225, 225, 232)),
+    })
+    gradient.Rotation = 120
+    gradient.Parent = s
+
+    task.spawn(function()
+        gradient.Offset = Vector2.new(-1, 0)
+        local tween = TweenService:Create(
+            gradient,
+            TweenInfo.new(2.5, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1),
+            { Offset = Vector2.new(1, 0) }
+        )
+        tween:Play()
+    end)
+
+    return s
+end
+
+local function shimmerBtn(btn)
+    local gradient = Instance.new("UIGradient")
+    gradient.Name = "IKYYBtnShimmer"
+    gradient.Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0,    Color3.fromRGB(236, 236, 242)),
+        ColorSequenceKeypoint.new(0.35, Color3.fromRGB(246, 246, 250)),
+        ColorSequenceKeypoint.new(0.5,  Color3.fromRGB(255, 255, 255)),
+        ColorSequenceKeypoint.new(0.65, Color3.fromRGB(246, 246, 250)),
+        ColorSequenceKeypoint.new(1,    Color3.fromRGB(236, 236, 242)),
+    })
+    gradient.Rotation = 45
+    gradient.Parent = btn
+
+    task.spawn(function()
+        gradient.Offset = Vector2.new(-1.2, 0)
+        local tween = TweenService:Create(
+            gradient,
+            TweenInfo.new(2.8, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1),
+            { Offset = Vector2.new(1.2, 0) }
+        )
+        tween:Play()
+    end)
+
+    return gradient
+end
+
+local function addHover(btn, n, h)
+    btn.MouseEnter:Connect(function()
+        TweenService:Create(btn, TweenInfo.new(0.12), { BackgroundColor3 = h }):Play()
+    end)
+    btn.MouseLeave:Connect(function()
+        TweenService:Create(btn, TweenInfo.new(0.12), { BackgroundColor3 = n }):Play()
+    end)
+end
+
+-- Letak & ukuran icon dipertahankan seperti sebelumnya
 local ToolbarBtn = Instance.new("TextButton")
-ToolbarBtn.Size = UDim2.new(0, 56, 0, 30)
+ToolbarBtn.Size = UDim2.new(0, 52, 0, 30)
 ToolbarBtn.Position = UDim2.new(0, 710, 0, 38)
 ToolbarBtn.BackgroundColor3 = C.bg0
+ToolbarBtn.BorderSizePixel = 0
 ToolbarBtn.Text = "IKYY"
 ToolbarBtn.TextColor3 = C.txt0
-ToolbarBtn.Font = Enum.Font.GothamBold
 ToolbarBtn.TextSize = 10
+ToolbarBtn.Font = Enum.Font.GothamBold
 ToolbarBtn.AutoButtonColor = false
 ToolbarBtn.ZIndex = 20
 ToolbarBtn.Parent = ScreenGui
 corner(ToolbarBtn, 7)
+glow(ToolbarBtn, C.borderGlow, 0.5)
 stroke(ToolbarBtn, C.border, 1.2)
+addHover(ToolbarBtn, C.bg0, C.bg2)
 
 local ActiveDot = Instance.new("Frame")
 ActiveDot.Size = UDim2.new(0, 6, 0, 6)
@@ -89,87 +168,112 @@ ActiveDot.ZIndex = 21
 ActiveDot.Parent = ToolbarBtn
 corner(ActiveDot, 10)
 
--- Main Panel (360 x 436)
+-- Panel utama (360 x 446)
 local Panel = Instance.new("Frame")
 Panel.Name = "MainPanel"
-Panel.Size = UDim2.new(0, 360, 0, 436)
-Panel.Position = UDim2.new(0.5, -180, 0.5, -218)
-Panel.BackgroundColor3 = C.bg1
+Panel.Size = UDim2.new(0, 360, 0, 446)
+Panel.Position = UDim2.new(0.5, -180, 0.5, -223)
+Panel.BackgroundColor3 = C.bg0
 Panel.BorderSizePixel = 0
 Panel.Visible = false
+Panel.ClipsDescendants = false
 Panel.ZIndex = 15
 Panel.Parent = ScreenGui
 corner(Panel, 12)
-stroke(Panel, C.border, 1.4)
+glow(Panel, C.borderGlow, 1)
+stroke(Panel, C.border, 1.5)
+
+local mainCard = Instance.new("Frame")
+mainCard.Size = UDim2.new(1, 0, 1, 0)
+mainCard.BackgroundColor3 = C.bg1
+mainCard.BorderSizePixel = 0
+mainCard.ZIndex = 16
+mainCard.Parent = Panel
+corner(mainCard, 12)
 
 local titleLbl = Instance.new("TextLabel")
-titleLbl.Size = UDim2.new(1, -54, 0, 20)
-titleLbl.Position = UDim2.new(0, 14, 0, 10)
+titleLbl.Size = UDim2.new(1, -54, 0, 18)
+titleLbl.Position = UDim2.new(0, 12, 0, 10)
 titleLbl.BackgroundTransparency = 1
 titleLbl.Text = "IKYY PANEL"
 titleLbl.TextColor3 = C.txt0
 titleLbl.Font = Enum.Font.GothamBold
-titleLbl.TextSize = 13
+titleLbl.TextSize = 12
 titleLbl.TextXAlignment = Enum.TextXAlignment.Left
-titleLbl.ZIndex = 16
-titleLbl.Parent = Panel
+titleLbl.ZIndex = 17
+titleLbl.Parent = mainCard
 
 local verLbl = Instance.new("TextLabel")
 verLbl.Size = UDim2.new(1, -54, 0, 12)
-verLbl.Position = UDim2.new(0, 14, 0, 29)
+verLbl.Position = UDim2.new(0, 12, 0, 27)
 verLbl.BackgroundTransparency = 1
 verLbl.Text = VERSION
 verLbl.TextColor3 = C.txt2
 verLbl.Font = Enum.Font.Gotham
-verLbl.TextSize = 9
+verLbl.TextSize = 8
 verLbl.TextXAlignment = Enum.TextXAlignment.Left
-verLbl.ZIndex = 16
-verLbl.Parent = Panel
+verLbl.ZIndex = 17
+verLbl.Parent = mainCard
 
 local CloseBtn = Instance.new("TextButton")
 CloseBtn.Size = UDim2.new(0, 26, 0, 26)
-CloseBtn.Position = UDim2.new(1, -38, 0, 11)
+CloseBtn.Position = UDim2.new(1, -36, 0, 9)
 CloseBtn.BackgroundColor3 = C.bg2
+CloseBtn.BorderSizePixel = 0
 CloseBtn.Text = "X"
 CloseBtn.TextColor3 = C.txt0
 CloseBtn.Font = Enum.Font.GothamBold
 CloseBtn.TextSize = 11
 CloseBtn.AutoButtonColor = false
-CloseBtn.ZIndex = 17
+CloseBtn.ZIndex = 18
 CloseBtn.Parent = Panel
 corner(CloseBtn, 6)
 stroke(CloseBtn, C.border, 1)
+addHover(CloseBtn, C.bg2, C.bg4)
 
-local function makeSwitchCard(yPos, labelText, activeColor)
+local function makeSwitchCard(yPos, labelText, subText, activeColor)
     local card = Instance.new("Frame")
-    card.Size = UDim2.new(1, -24, 0, 40)
+    card.Size = UDim2.new(1, -24, 0, 42)
     card.Position = UDim2.new(0, 12, 0, yPos)
     card.BackgroundColor3 = C.bg2
     card.BorderSizePixel = 0
-    card.ZIndex = 16
-    card.Parent = Panel
+    card.ZIndex = 17
+    card.Parent = mainCard
     corner(card, 8)
     stroke(card, C.border, 1)
 
     local lbl = Instance.new("TextLabel")
-    lbl.Size = UDim2.new(1, -80, 1, 0)
-    lbl.Position = UDim2.new(0, 12, 0, 0)
+    lbl.Size = UDim2.new(1, -82, 0, 16)
+    lbl.Position = UDim2.new(0, 11, 0, 5)
     lbl.BackgroundTransparency = 1
     lbl.Text = labelText
     lbl.TextColor3 = C.txt0
     lbl.Font = Enum.Font.GothamBold
-    lbl.TextSize = 11
+    lbl.TextSize = 10
     lbl.TextXAlignment = Enum.TextXAlignment.Left
-    lbl.ZIndex = 17
+    lbl.ZIndex = 18
     lbl.Parent = card
+
+    local sub = Instance.new("TextLabel")
+    sub.Size = UDim2.new(1, -82, 0, 12)
+    sub.Position = UDim2.new(0, 11, 0, 22)
+    sub.BackgroundTransparency = 1
+    sub.Text = subText
+    sub.TextColor3 = C.txt2
+    sub.Font = Enum.Font.Gotham
+    sub.TextSize = 8
+    sub.TextXAlignment = Enum.TextXAlignment.Left
+    sub.ZIndex = 18
+    sub.Parent = card
 
     local switchBg = Instance.new("TextButton")
     switchBg.Size = UDim2.new(0, 50, 0, 24)
     switchBg.Position = UDim2.new(1, -60, 0.5, -12)
     switchBg.BackgroundColor3 = C.off
+    switchBg.BorderSizePixel = 0
     switchBg.Text = ""
     switchBg.AutoButtonColor = false
-    switchBg.ZIndex = 17
+    switchBg.ZIndex = 18
     switchBg.Parent = card
     corner(switchBg, 12)
 
@@ -178,7 +282,7 @@ local function makeSwitchCard(yPos, labelText, activeColor)
     switchKnob.Position = UDim2.new(0, 3, 0.5, -9)
     switchKnob.BackgroundColor3 = C.bg0
     switchKnob.BorderSizePixel = 0
-    switchKnob.ZIndex = 18
+    switchKnob.ZIndex = 19
     switchKnob.Parent = switchBg
     corner(switchKnob, 9)
 
@@ -197,7 +301,7 @@ local function makeSwitchCard(yPos, labelText, activeColor)
 end
 
 -- ════════════════════════════════
---   TOGGLE SWITCHES: JAIL V1 & JAIL V2
+--   TOGGLE SWITCH: JAIL V1 & JAIL V2
 -- ════════════════════════════════
 local jailV1Enabled = false
 local jailV2Enabled = false
@@ -212,8 +316,8 @@ local function refreshDot()
     end
 end
 
-local switchV1, setV1Visual = makeSwitchCard(48, "JAIL V1", C.ok)
-local switchV2, setV2Visual = makeSwitchCard(94, "JAIL V2", C.v2)
+local switchV1, setV1Visual = makeSwitchCard(46, "JAIL V1", "Gravity orbit lock tepat di titik target", C.ok)
+local switchV2, setV2Visual = makeSwitchCard(94, "JAIL V2", "Gravity lempar & putar ulang berulang", C.v2)
 
 switchV1.MouseButton1Click:Connect(function()
     jailV1Enabled = not jailV1Enabled
@@ -231,45 +335,45 @@ end)
 --   LOOP PROGRESS SPEED (KANAN-KIRI + %)
 -- ════════════════════════════════
 local speedCard = Instance.new("Frame")
-speedCard.Size = UDim2.new(1, -24, 0, 54)
+speedCard.Size = UDim2.new(1, -24, 0, 56)
 speedCard.Position = UDim2.new(0, 12, 0, 142)
 speedCard.BackgroundColor3 = C.bg2
 speedCard.BorderSizePixel = 0
-speedCard.ZIndex = 16
-speedCard.Parent = Panel
+speedCard.ZIndex = 17
+speedCard.Parent = mainCard
 corner(speedCard, 8)
 stroke(speedCard, C.border, 1)
 
 local speedTitle = Instance.new("TextLabel")
-speedTitle.Size = UDim2.new(1, -70, 0, 16)
-speedTitle.Position = UDim2.new(0, 12, 0, 6)
+speedTitle.Size = UDim2.new(1, -72, 0, 16)
+speedTitle.Position = UDim2.new(0, 11, 0, 6)
 speedTitle.BackgroundTransparency = 1
 speedTitle.Text = "Loop Progress Speed"
 speedTitle.TextColor3 = C.txt0
 speedTitle.Font = Enum.Font.GothamBold
 speedTitle.TextSize = 10
 speedTitle.TextXAlignment = Enum.TextXAlignment.Left
-speedTitle.ZIndex = 17
+speedTitle.ZIndex = 18
 speedTitle.Parent = speedCard
 
 local speedPctLbl = Instance.new("TextLabel")
 speedPctLbl.Size = UDim2.new(0, 56, 0, 16)
-speedPctLbl.Position = UDim2.new(1, -68, 0, 6)
+speedPctLbl.Position = UDim2.new(1, -67, 0, 6)
 speedPctLbl.BackgroundTransparency = 1
 speedPctLbl.Text = "50%"
 speedPctLbl.TextColor3 = C.txt0
 speedPctLbl.Font = Enum.Font.GothamBold
 speedPctLbl.TextSize = 10
 speedPctLbl.TextXAlignment = Enum.TextXAlignment.Right
-speedPctLbl.ZIndex = 17
+speedPctLbl.ZIndex = 18
 speedPctLbl.Parent = speedCard
 
 local sliderTrack = Instance.new("Frame")
-sliderTrack.Size = UDim2.new(1, -24, 0, 12)
-sliderTrack.Position = UDim2.new(0, 12, 0, 30)
+sliderTrack.Size = UDim2.new(1, -22, 0, 13)
+sliderTrack.Position = UDim2.new(0, 11, 0, 31)
 sliderTrack.BackgroundColor3 = C.bg3
 sliderTrack.BorderSizePixel = 0
-sliderTrack.ZIndex = 17
+sliderTrack.ZIndex = 18
 sliderTrack.Parent = speedCard
 corner(sliderTrack, 6)
 stroke(sliderTrack, C.border, 1)
@@ -278,20 +382,22 @@ local sliderFill = Instance.new("Frame")
 sliderFill.Size = UDim2.new(0.5, 0, 1, 0)
 sliderFill.BackgroundColor3 = C.txt0
 sliderFill.BorderSizePixel = 0
-sliderFill.ZIndex = 18
+sliderFill.ZIndex = 19
 sliderFill.Parent = sliderTrack
 corner(sliderFill, 6)
+shimmerBtn(sliderFill)
 
 local sliderKnob = Instance.new("TextButton")
-sliderKnob.Size = UDim2.new(0, 16, 0, 16)
-sliderKnob.Position = UDim2.new(0.5, -8, 0.5, -8)
+sliderKnob.Size = UDim2.new(0, 17, 0, 17)
+sliderKnob.Position = UDim2.new(0.5, -8.5, 0.5, -8.5)
 sliderKnob.BackgroundColor3 = C.bg0
+sliderKnob.BorderSizePixel = 0
 sliderKnob.Text = ""
 sliderKnob.AutoButtonColor = false
-sliderKnob.ZIndex = 19
+sliderKnob.ZIndex = 20
 sliderKnob.Parent = sliderTrack
-corner(sliderKnob, 8)
-stroke(sliderKnob, C.txt0, 1.5)
+corner(sliderKnob, 9)
+stroke(sliderKnob, C.txt0, 1.4)
 
 -- ════════════════════════════════
 --   INPUT SEARCH PLAYER
@@ -301,41 +407,41 @@ searchBoxFrame.Size = UDim2.new(1, -24, 0, 30)
 searchBoxFrame.Position = UDim2.new(0, 12, 0, 204)
 searchBoxFrame.BackgroundColor3 = C.bg2
 searchBoxFrame.BorderSizePixel = 0
-searchBoxFrame.ZIndex = 16
-searchBoxFrame.Parent = Panel
+searchBoxFrame.ZIndex = 17
+searchBoxFrame.Parent = mainCard
 corner(searchBoxFrame, 8)
-stroke(searchBoxFrame, C.border, 1)
+stroke(searchBoxFrame, C.border, 1.1)
 
 local searchInput = Instance.new("TextBox")
 searchInput.Size = UDim2.new(1, -16, 1, 0)
 searchInput.Position = UDim2.new(0, 8, 0, 0)
 searchInput.BackgroundTransparency = 1
 searchInput.PlaceholderText = "Search player..."
-searchInput.PlaceholderColor3 = C.txt2
+searchInput.PlaceholderColor3 = C.txt3
 searchInput.Text = ""
 searchInput.TextColor3 = C.txt0
 searchInput.Font = Enum.Font.Gotham
 searchInput.TextSize = 10
 searchInput.TextXAlignment = Enum.TextXAlignment.Left
 searchInput.ClearTextOnFocus = false
-searchInput.ZIndex = 17
+searchInput.ZIndex = 18
 searchInput.Parent = searchBoxFrame
 
 -- ════════════════════════════════
 --   LIST PLAYER (icon - name - button box)
 -- ════════════════════════════════
 local listScroll = Instance.new("ScrollingFrame")
-listScroll.Size = UDim2.new(1, -24, 0, 182)
+listScroll.Size = UDim2.new(1, -24, 0, 192)
 listScroll.Position = UDim2.new(0, 12, 0, 242)
 listScroll.BackgroundColor3 = C.bg2
 listScroll.BorderSizePixel = 0
 listScroll.ScrollBarThickness = 3
 listScroll.ScrollBarImageColor3 = C.border
 listScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
-listScroll.ZIndex = 16
-listScroll.Parent = Panel
+listScroll.ZIndex = 17
+listScroll.Parent = mainCard
 corner(listScroll, 8)
-stroke(listScroll, C.border, 1)
+stroke(listScroll, C.border, 1.1)
 
 local listLayout = Instance.new("UIListLayout")
 listLayout.Padding = UDim.new(0, 5)
@@ -357,8 +463,8 @@ end)
 --   STATE & CONTROLS
 -- ════════════════════════════════
 local loopSpeedPct = 50
-local selectedTargets = {}
-local playerRows = {}
+local selectedTargets = {} -- [Player] = true
+local playerRows = {}    -- [Player] = Frame
 
 local draggingSlider = false
 local function updateSliderFromX(xPos)
@@ -366,7 +472,7 @@ local function updateSliderFromX(xPos)
     loopSpeedPct = math.floor(rel * 100 + 0.5)
     local norm = loopSpeedPct / 100
     sliderFill.Size = UDim2.new(norm, 0, 1, 0)
-    sliderKnob.Position = UDim2.new(norm, -8, 0.5, -8)
+    sliderKnob.Position = UDim2.new(norm, -8.5, 0.5, -8.5)
     speedPctLbl.Text = loopSpeedPct .. "%"
 end
 
@@ -383,13 +489,13 @@ sliderKnob.InputBegan:Connect(function(input)
     end
 end)
 
-RunService.InputChanged:Connect(function(input)
+UserInputService.InputChanged:Connect(function(input)
     if draggingSlider and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
         updateSliderFromX(input.Position.X)
     end
 end)
 
-RunService.InputEnded:Connect(function(input)
+UserInputService.InputEnded:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
         draggingSlider = false
     end
@@ -413,17 +519,18 @@ local function createPlayerRow(plr)
     row.Size = UDim2.new(1, 0, 0, 38)
     row.BackgroundColor3 = C.bg3
     row.BorderSizePixel = 0
-    row.ZIndex = 17
+    row.ZIndex = 18
     row.Parent = listScroll
     corner(row, 7)
     stroke(row, C.border, 1)
 
+    -- Icon
     local icon = Instance.new("ImageLabel")
     icon.Size = UDim2.new(0, 28, 0, 28)
     icon.Position = UDim2.new(0, 5, 0.5, -14)
     icon.BackgroundColor3 = C.bg0
     icon.BorderSizePixel = 0
-    icon.ZIndex = 18
+    icon.ZIndex = 19
     icon.Parent = row
     corner(icon, 14)
 
@@ -436,6 +543,7 @@ local function createPlayerRow(plr)
         end
     end)
 
+    -- Name
     local nameLbl = Instance.new("TextLabel")
     nameLbl.Size = UDim2.new(1, -110, 1, 0)
     nameLbl.Position = UDim2.new(0, 40, 0, 0)
@@ -446,19 +554,21 @@ local function createPlayerRow(plr)
     nameLbl.TextSize = 9
     nameLbl.TextXAlignment = Enum.TextXAlignment.Left
     nameLbl.TextTruncate = Enum.TextTruncate.AtEnd
-    nameLbl.ZIndex = 18
+    nameLbl.ZIndex = 19
     nameLbl.Parent = row
 
+    -- Button Box (Pilih / Unpilih)
     local boxBtn = Instance.new("TextButton")
     boxBtn.Size = UDim2.new(0, 62, 0, 26)
     boxBtn.Position = UDim2.new(1, -67, 0.5, -13)
     boxBtn.BackgroundColor3 = C.bg0
+    boxBtn.BorderSizePixel = 0
     boxBtn.Text = "PILIH"
     boxBtn.TextColor3 = C.txt0
     boxBtn.Font = Enum.Font.GothamBold
     boxBtn.TextSize = 8
     boxBtn.AutoButtonColor = false
-    boxBtn.ZIndex = 18
+    boxBtn.ZIndex = 19
     boxBtn.Parent = row
     corner(boxBtn, 6)
     stroke(boxBtn, C.border, 1)
@@ -635,7 +745,6 @@ RunService.Heartbeat:Connect(function(dt)
             local lp, av = ensureGravityForces(part)
 
             if jailV2Enabled then
-                -- JAIL V2: lempar & tarik ulang berulang tepat di titik player + putar kencang
                 if doThrowCycle then
                     part.CFrame = CFrame.new(center) * CFrame.Angles(theta, theta * 1.6, theta * 0.7)
                     part.AssemblyLinearVelocity = Vector3.new(math.cos(theta), 0.25, math.sin(theta)) * (25 + speedFactor * 75)
@@ -647,7 +756,6 @@ RunService.Heartbeat:Connect(function(dt)
                 lp.VectorVelocity = toTarget * (16 + speedFactor * 36)
                 av.AngularVelocity = Vector3.new(0, 32 + speedFactor * 75, 0)
             else
-                -- JAIL V1: tarikan gravitasi & orbit halus tepat di titik player
                 part.CFrame = CFrame.new(center) * CFrame.Angles(0, theta, 0)
                 part.AssemblyLinearVelocity = toTarget * (5 + speedFactor * 16)
                 part.AssemblyAngularVelocity = Vector3.new(0, 8 + speedFactor * 26, 0)
@@ -669,31 +777,36 @@ local function togglePanel(force)
         panelOpen = not panelOpen
     end
     Panel.Visible = panelOpen
+    if not panelOpen then
+        refreshDot()
+    end
 end
 
 ToolbarBtn.MouseButton1Click:Connect(function() togglePanel() end)
 CloseBtn.MouseButton1Click:Connect(function() togglePanel(false) end)
 
-local dragging, dragStart, startPos
+local drag, dragStart, startPos
 Panel.InputBegan:Connect(function(i)
     if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
-        dragging = true
+        drag = true
         dragStart = i.Position
         startPos = Panel.Position
     end
 end)
 
 Panel.InputChanged:Connect(function(i)
-    if dragging and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
-        local delta = i.Position - dragStart
-        Panel.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+    if drag and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
+        local d = i.Position - dragStart
+        Panel.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
     end
 end)
 
 Panel.InputEnded:Connect(function(i)
     if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
-        dragging = false
+        drag = false
     end
 end)
 
+togglePanel(false)
 print("[IKYY PANEL] " .. VERSION .. " (JAIL V1 & JAIL V2) loaded.")
+-- ====by ikyy
