@@ -1,5 +1,5 @@
 -- IKYY IMPORTER + UI PANEL (by ikyyXD / @sptzyy)
--- Mode: Import .rbxl / .rbxlx TANPA import Source script | Tanpa ikon LUA | Input awal kosong | Anchored asli
+-- Mode: Import .rbxl / .rbxlx TANPA import Source script | Tanpa ikon LUA | Input awal kosong | Force Anchored ON | Shadow OFF
 
 if not game:IsLoaded() then
     game.Loaded:Wait()
@@ -1178,6 +1178,8 @@ local RBXLImporter = (function()
             local p = ci.plans[pname]; if p then return p end
             p = {name = pname, prio = PRIO[pname] or 0}
             if SKIP[pname] or pname == "Source" then p.skip = true
+            elseif pname == "Anchored" and ci.part then p.special = "force_anchor"
+            elseif pname == "CastShadow" and ci.part then p.special = "force_shadow_off"
             elseif pname == "Tags" then p.special = "tags"
             elseif pname == "AttributesSerialize" then p.special = "attrs"
             elseif (pname == "MeshId" or pname == "MeshContent") and ci.class == "MeshPart" then p.special = "meshid"
@@ -1251,7 +1253,11 @@ local RBXLImporter = (function()
                     local run = (not anyPrio) or (stage == 1 and pr < 0) or (stage == 2 and pr == 0) or (stage == 3 and pr > 0)
                     if run and not p.skip and not (skipName and p.name == "Name") then
                         local kind, value, special = kinds[i], vals[i], p.special
-                        if kind == "Referent" then if value ~= nil and value ~= -1 and value ~= "null" and value ~= "" then local k = ctx.nref + 1; ctx.nref = k; ctx.refI[k], ctx.refN[k], ctx.refK[k] = inst, p.name, value end
+                        if special == "force_anchor" then
+                            if pcall(setter, inst, "Anchored", true) then ctx.stats.propsSet = ctx.stats.propsSet + 1 end
+                        elseif special == "force_shadow_off" then
+                            if pcall(setter, inst, "CastShadow", false) then ctx.stats.propsSet = ctx.stats.propsSet + 1 end
+                        elseif kind == "Referent" then if value ~= nil and value ~= -1 and value ~= "null" and value ~= "" then local k = ctx.nref + 1; ctx.nref = k; ctx.refI[k], ctx.refN[k], ctx.refK[k] = inst, p.name, value end
                         elseif kind == "SharedString" and isXml then local k = ctx.nss + 1; ctx.nss = k; ctx.ssI[k], ctx.ssN[k], ctx.ssK[k] = inst, p.name, value
                         elseif special == "tags" then if type(value) == "string" then local tp, tlen = 1, #value; while tp <= tlen do local z = string.find(value, "\0", tp, true); local piece = z and string.sub(value, tp, z - 1) or string.sub(value, tp); tp = z and (z + 1) or (tlen + 1); if piece ~= "" and pcall(inst.AddTag, inst, piece) then ctx.stats.tags = ctx.stats.tags + 1 end end end
                         elseif special == "attrs" then if type(value) == "string" then for _, kv in ipairs(decodeAttributes(value)) do if pcall(inst.SetAttribute, inst, kv[1], kv[2]) then ctx.stats.attrs = ctx.stats.attrs + 1 end end end
@@ -1270,6 +1276,10 @@ local RBXLImporter = (function()
                         end
                     end
                 end
+            end
+            if ci.part then
+                pcall(setter, inst, "Anchored", true)
+                pcall(setter, inst, "CastShadow", false)
             end
             return inst
         end
@@ -1390,6 +1400,10 @@ local RBXLImporter = (function()
             local ci = S.classInfo(ctx, className, inst)
             local newInst = S.applyProps(ctx, inst, ci, names, kinds, vals, n, isXml, mode == "mapped" or mode == "merged")
             if newInst ~= inst then inst = newInst; g.inst[idx] = inst end
+            if ci.part then
+                pcall(setterP, inst, "Anchored", true)
+                pcall(setterP, inst, "CastShadow", false)
+            end
             ctx.classCounts[className] = (ctx.classCounts[className] or 0) + 1
         end
 
@@ -1522,7 +1536,7 @@ local RBXLImporter = (function()
                 "File: " .. tostring(res.fileName or "?"),
                 "Format: " .. tostring(res.format or "?") .. (res.compression and (" / " .. res.compression) or ""),
                 "Status: " .. (res.cancelled and "DIBATALKAN" or (res.ok and "SELESAI" or ("GAGAL - " .. tostring(res.err)))),
-                format("Durasi: %.1fs | Dibuat: %d | Terpasang: %d | Source: OFF", res.seconds or 0, res.created or 0, res.attached or 0),
+                format("Durasi: %.1fs | Dibuat: %d | Terpasang: %d | Source: OFF | Anchored: ON | Shadow: OFF", res.seconds or 0, res.created or 0, res.attached or 0),
             }
             return concat(L, "\n")
         end
@@ -1559,7 +1573,7 @@ local RBXLImporter = (function()
         end
     end
 
-    local M = {version = "1.4-ui-rbxl-no-source", EXT = {rbxl = true, rbxlx = true}}
+    local M = {version = "1.5-ui-rbxl-no-source-noshadow", EXT = {rbxl = true, rbxlx = true}}
     function M.import(data, opts) return S.runImport(data, opts) end
     function M.scanFiles(dirs, maxDepth, extSet)
         maxDepth = maxDepth or 2; local exts, out, seen = extSet or M.EXT, {}, {}
@@ -1599,7 +1613,7 @@ pcall(function()
     })
 end)
 
--- UI PANEL IKYY (White & Soft Gray + Tanpa Ikon LUA + Input Awal Kosong + Tanpa Import Source)
+-- UI PANEL IKYY (White & Soft Gray + Tanpa Ikon LUA + Input Awal Kosong + Tanpa Import Source + Force Anchored ON + Shadow OFF)
 local function buildImporterPanel(importer)
     local Players = game:GetService("Players")
     local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -1613,7 +1627,7 @@ local function buildImporterPanel(importer)
     end
 
     local CoreDest = (pcall(function() return CoreGui.Name end) and CoreGui) or LocalPlayer:WaitForChild("PlayerGui")
-    local VERSION = "v20.2-nosrc"
+    local VERSION = "v20.3-nosrc-anc-noshadow"
     local slFolder = ReplicatedStorage:FindFirstChild("StudioLiteFolder")
     local serverFuncs = slFolder and slFolder:FindFirstChild("ServerFunctions")
 
@@ -1701,9 +1715,9 @@ local function buildImporterPanel(importer)
     local progPercent = lbl(progContainer, "0%", UDim2.new(1, -14, 0, 11), UDim2.new(0, 7, 0, 39), C.txt1, 8, "GothamBold", "Right")
     local selectedInfo = lbl(progContainer, "File: Belum dipilih", UDim2.new(1, -14, 0, 13), UDim2.new(0, 7, 0, 51), C.txt1, 8, "Gotham", "Left")
     local infoBar = Instance.new("Frame"); infoBar.Size = UDim2.new(1, -14, 0, 14); infoBar.Position = UDim2.new(0, 7, 0, 68); infoBar.BackgroundTransparency = 1; infoBar.ZIndex = 17; infoBar.Parent = progContainer
-    local filesInfo = lbl(infoBar, "FILES 0", UDim2.new(0, 72, 1, 0), UDim2.new(0, 0, 0, 0), C.txt1, 8, "Gotham", "Left")
-    local mbInfo = lbl(infoBar, "SRC: OFF", UDim2.new(0, 86, 1, 0), UDim2.new(0, 76, 0, 0), C.txt1, 8, "Gotham", "Left")
-    local statusInfo = lbl(infoBar, "LOADED: 0", UDim2.new(0, 92, 1, 0), UDim2.new(1, -92, 0, 0), C.txt1, 8, "Gotham", "Right")
+    local filesInfo = lbl(infoBar, "FILES 0", UDim2.new(0, 68, 1, 0), UDim2.new(0, 0, 0, 0), C.txt1, 8, "Gotham", "Left")
+    local mbInfo = lbl(infoBar, "ANC: ON | SHD: OFF", UDim2.new(0, 112, 1, 0), UDim2.new(0, 70, 0, 0), C.txt1, 8, "Gotham", "Left")
+    local statusInfo = lbl(infoBar, "LOADED: 0", UDim2.new(0, 88, 1, 0), UDim2.new(1, -88, 0, 0), C.txt1, 8, "Gotham", "Right")
 
     leftSearchInput.Text = ""
 
@@ -1758,7 +1772,7 @@ local function buildImporterPanel(importer)
                 if res.ok then
                     selBtn.Text = "DONE"; selBtn.TextColor3 = C.ok; selBtn.BackgroundColor3 = Color3.fromRGB(225, 245, 235)
                     totalLoaded += 1; statusInfo.Text = "LOADED: " .. tostring(totalLoaded)
-                    setProgress(1, string.format("DONE — %d inst (NO SOURCE)", res.created or 0))
+                    setProgress(1, string.format("DONE — %d inst (NO SHADOW)", res.created or 0))
                     progText.TextColor3 = C.ok
                 elseif res.cancelled then
                     selBtn.Text = "CANCEL"; selBtn.TextColor3 = C.warn; selBtn.BackgroundColor3 = Color3.fromRGB(250, 238, 215)
