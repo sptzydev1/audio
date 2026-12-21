@@ -1,15 +1,18 @@
--- ==== IKYY MUSIC SYSTEM BUILDER (EXACT DARK GLASS UI -> STARTERGUI / SL, v22.1)
+-- ==== IKYY MUSIC SYSTEM FULL TREE BUILDER (v27.0-GUI-READY)
 
 if not game:IsLoaded() then
 	game.Loaded:Wait()
 end
 
-local Players           = game:GetService("Players")
-local StarterGui        = game:GetService("StarterGui")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local CoreGui           = game:GetService("CoreGui")
-local RunService        = game:GetService("RunService")
-local UserInputService  = game:GetService("UserInputService")
+local Players             = game:GetService("Players")
+local StarterGui          = game:GetService("StarterGui")
+local StarterPlayer       = game:GetService("StarterPlayer")
+local ReplicatedStorage   = game:GetService("ReplicatedStorage")
+local ServerScriptService = game:GetService("ServerScriptService")
+local ServerStorage       = game:GetService("ServerStorage")
+local CoreGui             = game:GetService("CoreGui")
+local RunService          = game:GetService("RunService")
+local UserInputService    = game:GetService("UserInputService")
 
 local LocalPlayer = Players.LocalPlayer
 while not LocalPlayer do
@@ -19,7 +22,6 @@ end
 
 local CoreDest = (pcall(function() return CoreGui.Name end) and CoreGui)
 	or LocalPlayer:WaitForChild("PlayerGui")
-local slFolder = ReplicatedStorage:FindFirstChild("StudioLiteFolder")
 
 local UI = {
 	bg0    = Color3.fromRGB(255, 255, 255),
@@ -35,7 +37,6 @@ local P = {
 	window     = Color3.fromRGB(12, 15, 18),
 	surface    = Color3.fromRGB(18, 22, 26),
 	card       = Color3.fromRGB(22, 27, 32),
-	cardHover  = Color3.fromRGB(28, 34, 40),
 	pillOff    = Color3.fromRGB(16, 20, 24),
 	stroke     = Color3.fromRGB(44, 52, 60),
 	strokeSoft = Color3.fromRGB(32, 38, 44),
@@ -47,27 +48,78 @@ local P = {
 }
 
 local COLLECTIONS = {
-	"NEW SONG", "MUSIK 1", "MUSIK 2", "BKB BARAT", "BKB INDONESIA",
+	"ALL", "NEW SONG", "MUSIK 1", "MUSIK 2", "BKB BARAT", "BKB INDONESIA",
 	"BALE FUNK", "EDM", "AMBYAR", "DJ JAVA", "DJ INA",
 	"INDOBOUNCE", "SABLING BOLER", "THAILAND BEAT",
 }
 
 local TRACKS = {
-	{ title = "SISITIPSI - ALKOHOL", duration = 214, col = "AMAPIANO", by = "Server" },
-	{ title = "SELAMAT MALAM DUNIA BB", duration = 265, col = "NEW SONG", by = "You" },
-	{ title = "2HD - BY YOUR SIDE BB", duration = 188, col = "NEW SONG", by = "You" },
-	{ title = "DJ MAROON 5 - ANIMALS BBMC", duration = 203, col = "NEW SONG", by = "You" },
-	{ title = "IS IT YOU X FALLS X BE AS ONE BBSTADIUM", duration = 244, col = "NEW SONG", by = "You" },
+	{ title = "SISITIPSI - ALKOHOL", duration = 214, col = "AMBYAR", plays = 1280, soundId = "" },
+	{ title = "SELAMAT MALAM DUNIA BB", duration = 265, col = "NEW SONG", plays = 940, soundId = "" },
+	{ title = "2HD - BY YOUR SIDE BB", duration = 188, col = "NEW SONG", plays = 710, soundId = "" },
+	{ title = "DJ MAROON 5 - ANIMALS BBMC", duration = 203, col = "EDM", plays = 1120, soundId = "" },
+	{ title = "IS IT YOU X FALLS X BE AS ONE BBSTADIUM", duration = 244, col = "BKB BARAT", plays = 860, soundId = "" },
 }
 
-local function corner(p, r)
+local MUSIC_CLIENT_SOURCE = [[
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+local musicGui = playerGui:WaitForChild("MusicSystem")
+local mainWin = musicGui:WaitForChild("MainWindow")
+
+local function setPanelOpen(state)
+	musicGui.Enabled = true
+	mainWin.Visible = state
+	_G.CenzMusicPlayerToggle = state
+end
+
+local function findTopbarIconModule()
+	local direct = ReplicatedStorage:FindFirstChild("Icon") or ReplicatedStorage:FindFirstChild("Ikon")
+	if direct and direct:IsA("ModuleScript") then
+		return direct
+	end
+	local tb = ReplicatedStorage:FindFirstChild("TopbarPlus")
+	if tb then
+		if tb:IsA("ModuleScript") then return tb end
+		local child = tb:FindFirstChild("Icon") or tb:FindFirstChild("Ikon")
+		if child and child:IsA("ModuleScript") then return child end
+	end
+	return nil
+end
+
+local iconModule = findTopbarIconModule()
+if iconModule then
+	local ok, Icon = pcall(require, iconModule)
+	if ok and type(Icon) == "table" and Icon.new then
+		local musicIcon = Icon.new()
+			:setName("MusicSystemIcon")
+			:setLabel("MUSIC")
+			:setImage("rbxassetid://476273349")
+			:bindToggleKey(Enum.KeyCode.M)
+
+		musicIcon.selected:Connect(function() setPanelOpen(true) end)
+		musicIcon.deselected:Connect(function() setPanelOpen(false) end)
+	end
+end
+
+mainWin:GetPropertyChangedSignal("Visible"):Connect(function()
+	_G.CenzMusicPlayerToggle = mainWin.Visible
+end)
+
+setPanelOpen(mainWin.Visible)
+]]
+
+local function addCorner(p, r)
 	local c = Instance.new("UICorner")
 	c.CornerRadius = UDim.new(0, r)
 	c.Parent = p
 	return c
 end
 
-local function stroke(p, col, th)
+local function addStroke(p, col, th)
 	local s = Instance.new("UIStroke")
 	s.Color = col or P.stroke
 	s.Thickness = th or 1
@@ -76,29 +128,69 @@ local function stroke(p, col, th)
 	return s
 end
 
+local function ensureFolder(parent, name)
+	local f = parent:FindFirstChild(name)
+	if not f then
+		f = Instance.new("Folder")
+		f.Name = name
+		f.Parent = parent
+	end
+	return f
+end
+
+local function ensureInstance(parent, className, name)
+	local inst = parent:FindFirstChild(name)
+	if not inst then
+		inst = Instance.new(className)
+		inst.Name = name
+		inst.Parent = parent
+	end
+	return inst
+end
+
+local function trySetSource(scriptObj, src)
+	pcall(function() scriptObj.Source = src end)
+end
+
+local function safeSetParent(inst, target, fallbackParent)
+	local ok = pcall(function()
+		local old = target:FindFirstChild(inst.Name)
+		if old and old ~= inst then old:Destroy() end
+		inst.Parent = target
+	end)
+	if ok and inst.Parent == target then
+		return target:GetFullName()
+	end
+	if fallbackParent then
+		local fbFolder = ensureFolder(fallbackParent, "IKYY_MusicFallback")
+		local cloneOk, clone = pcall(function() return inst:Clone() end)
+		if cloneOk and clone then
+			local old = fbFolder:FindFirstChild(clone.Name)
+			if old then old:Destroy() end
+			clone.Parent = fbFolder
+		end
+		return fbFolder:GetFullName() .. "/" .. inst.Name
+	end
+	return "FAILED"
+end
+
 local function fmtTime(sec)
 	sec = math.max(0, math.floor(sec))
 	return string.format("%d:%02d", math.floor(sec / 60), sec % 60)
 end
 
-local function makeCover(parent, sizePx, radiusPx)
+local function makeCover(parent, name, sizePx, radiusPx)
 	local box = Instance.new("Frame")
+	box.Name = name
 	box.Size = UDim2.fromOffset(sizePx, sizePx)
 	box.BackgroundColor3 = Color3.fromRGB(16, 19, 23)
 	box.BorderSizePixel = 0
 	box.Parent = parent
-	corner(box, radiusPx or 8)
-	stroke(box, P.strokeSoft, 1)
-
-	local grad = Instance.new("UIGradient")
-	grad.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, Color3.fromRGB(28, 32, 37)),
-		ColorSequenceKeypoint.new(1, Color3.fromRGB(12, 14, 17)),
-	})
-	grad.Rotation = 135
-	grad.Parent = box
+	addCorner(box, radiusPx or 8)
+	addStroke(box, P.strokeSoft, 1)
 
 	local tv = Instance.new("TextLabel")
+	tv.Name = "LogoText"
 	tv.Size = UDim2.fromScale(1, 1)
 	tv.BackgroundTransparency = 1
 	tv.Text = "TV"
@@ -109,40 +201,49 @@ local function makeCover(parent, sizePx, radiusPx)
 	return box
 end
 
-local function buildMusicSystemGui(name)
+local function buildMusicSystemGui()
 	local gui = Instance.new("ScreenGui")
-	gui.Name = name or "MusicSystem"
+	gui.Name = "MusicSystem"
 	gui.ResetOnSpawn = false
 	gui.IgnoreGuiInset = true
 	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	gui.DisplayOrder = 50
 	gui.Enabled = true
 
-	-- Toast stack
-	local toastHolder = Instance.new("Frame")
-	toastHolder.Name = "ToastHolder"
-	toastHolder.AnchorPoint = Vector2.new(1, 0.5)
-	toastHolder.Position = UDim2.new(1, -18, 0.5, 0)
-	toastHolder.Size = UDim2.fromOffset(235, 220)
-	toastHolder.BackgroundTransparency = 1
-	toastHolder.ZIndex = 50
-	toastHolder.Parent = gui
+	local audio = Instance.new("Sound")
+	audio.Name = "MusicAudio"
+	audio.Volume = 1
+	audio.Looped = false
+	audio.Parent = gui
+
+	local toastLayer = Instance.new("Frame")
+	toastLayer.Name = "ToastLayer"
+	toastLayer.AnchorPoint = Vector2.new(1, 0.5)
+	toastLayer.Position = UDim2.new(1, -18, 0.5, 0)
+	toastLayer.Size = UDim2.fromOffset(235, 220)
+	toastLayer.BackgroundTransparency = 1
+	toastLayer.ZIndex = 60
+	toastLayer.Parent = gui
 
 	local toastLayout = Instance.new("UIListLayout")
+	toastLayout.Name = "Layout"
 	toastLayout.VerticalAlignment = Enum.VerticalAlignment.Center
 	toastLayout.Padding = UDim.new(0, 7)
-	toastLayout.Parent = toastHolder
+	toastLayout.Parent = toastLayer
 
 	local function pushToast(title, sub, isWarn)
-		local t = Instance.new("Frame")
-		t.Size = UDim2.new(1, 0, 0, 48)
-		t.BackgroundColor3 = P.surface
-		t.BorderSizePixel = 0
-		t.ZIndex = 51
-		t.Parent = toastHolder
-		corner(t, 8)
-		stroke(t, isWarn and P.danger or P.barGreen, 1)
+		local card = Instance.new("Frame")
+		card.Name = "Toast_" .. title:gsub("%W+", "")
+		card.Size = UDim2.new(1, 0, 0, 48)
+		card.BackgroundColor3 = P.surface
+		card.BorderSizePixel = 0
+		card.ZIndex = 61
+		card.Parent = toastLayer
+		addCorner(card, 8)
+		addStroke(card, isWarn and P.danger or P.barGreen, 1)
 
 		local l1 = Instance.new("TextLabel")
+		l1.Name = "Title"
 		l1.Position = UDim2.fromOffset(12, 6)
 		l1.Size = UDim2.new(1, -20, 0, 16)
 		l1.BackgroundTransparency = 1
@@ -151,10 +252,11 @@ local function buildMusicSystemGui(name)
 		l1.Font = Enum.Font.GothamBold
 		l1.TextSize = 10
 		l1.TextXAlignment = Enum.TextXAlignment.Left
-		l1.ZIndex = 52
-		l1.Parent = t
+		l1.ZIndex = 62
+		l1.Parent = card
 
 		local l2 = Instance.new("TextLabel")
+		l2.Name = "Message"
 		l2.Position = UDim2.fromOffset(12, 24)
 		l2.Size = UDim2.new(1, -20, 0, 16)
 		l2.BackgroundTransparency = 1
@@ -164,15 +266,14 @@ local function buildMusicSystemGui(name)
 		l2.TextSize = 9
 		l2.TextXAlignment = Enum.TextXAlignment.Left
 		l2.TextTruncate = Enum.TextTruncate.AtEnd
-		l2.ZIndex = 52
-		l2.Parent = t
+		l2.ZIndex = 62
+		l2.Parent = card
 
 		task.delay(2.2, function()
-			if t and t.Parent then t:Destroy() end
+			if card and card.Parent then card:Destroy() end
 		end)
 	end
 
-	-- Main Window
 	local win = Instance.new("Frame")
 	win.Name = "MainWindow"
 	win.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -180,20 +281,24 @@ local function buildMusicSystemGui(name)
 	win.Size = UDim2.fromOffset(780, 415)
 	win.BackgroundColor3 = P.window
 	win.BorderSizePixel = 0
+	win.Visible = true
 	win.Parent = gui
-	corner(win, 12)
-	stroke(win, P.stroke, 1.2)
+	addCorner(win, 12)
+	addStroke(win, P.stroke, 1.2)
 
-	local winGrad = Instance.new("UIGradient")
-	winGrad.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, Color3.fromRGB(22, 28, 30)),
-		ColorSequenceKeypoint.new(0.5, Color3.fromRGB(12, 15, 18)),
-		ColorSequenceKeypoint.new(1, Color3.fromRGB(16, 22, 20)),
-	})
-	winGrad.Rotation = 28
-	winGrad.Parent = win
+	local uiScale = Instance.new("UIScale")
+	uiScale.Parent = win
+	local function updateScale()
+		local vp = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(1280, 720)
+		local sx = (vp.X - 32) / 780
+		local sy = (vp.Y - 64) / 415
+		uiScale.Scale = math.clamp(math.min(sx, sy, 1), 0.58, 1)
+	end
+	updateScale()
+	if workspace.CurrentCamera then
+		workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(updateScale)
+	end
 
-	-- Top Header
 	local header = Instance.new("Frame")
 	header.Name = "Header"
 	header.Size = UDim2.new(1, 0, 0, 56)
@@ -201,43 +306,51 @@ local function buildMusicSystemGui(name)
 	header.BackgroundTransparency = 0.25
 	header.BorderSizePixel = 0
 	header.Parent = win
-	corner(header, 12)
+	addCorner(header, 12)
+
+	local titleGroup = Instance.new("Frame")
+	titleGroup.Name = "TitleGroup"
+	titleGroup.Position = UDim2.fromOffset(18, 8)
+	titleGroup.Size = UDim2.fromOffset(220, 40)
+	titleGroup.BackgroundTransparency = 1
+	titleGroup.Parent = header
 
 	local titleLbl = Instance.new("TextLabel")
-	titleLbl.Position = UDim2.fromOffset(18, 8)
-	titleLbl.Size = UDim2.fromOffset(220, 20)
+	titleLbl.Name = "Title"
+	titleLbl.Size = UDim2.new(1, 0, 0, 20)
 	titleLbl.BackgroundTransparency = 1
 	titleLbl.Text = "MUSIC SYSTEM"
 	titleLbl.TextColor3 = P.text
 	titleLbl.Font = Enum.Font.GothamBold
 	titleLbl.TextSize = 14
 	titleLbl.TextXAlignment = Enum.TextXAlignment.Left
-	titleLbl.Parent = header
+	titleLbl.Parent = titleGroup
 
 	local modeBtn = Instance.new("TextButton")
 	modeBtn.Name = "ModeButton"
-	modeBtn.Position = UDim2.fromOffset(18, 30)
-	modeBtn.Size = UDim2.fromOffset(112, 18)
+	modeBtn.Position = UDim2.fromOffset(0, 22)
+	modeBtn.Size = UDim2.fromOffset(118, 18)
 	modeBtn.BackgroundTransparency = 1
 	modeBtn.Text = "●  SERVER  ▾"
 	modeBtn.TextColor3 = P.muted
 	modeBtn.Font = Enum.Font.GothamBold
 	modeBtn.TextSize = 9
 	modeBtn.TextXAlignment = Enum.TextXAlignment.Left
-	modeBtn.Parent = header
+	modeBtn.Parent = titleGroup
 
-	-- Center Pill Tabs (Home / Library)
-	local pillWrap = Instance.new("Frame")
-	pillWrap.AnchorPoint = Vector2.new(0.5, 0.5)
-	pillWrap.Position = UDim2.new(0.5, 0, 0.5, 0)
-	pillWrap.Size = UDim2.fromOffset(172, 32)
-	pillWrap.BackgroundColor3 = P.pillOff
-	pillWrap.BorderSizePixel = 0
-	pillWrap.Parent = header
-	corner(pillWrap, 16)
-	stroke(pillWrap, P.strokeSoft, 1)
+	local tabBar = Instance.new("Frame")
+	tabBar.Name = "TabBar"
+	tabBar.AnchorPoint = Vector2.new(0.5, 0.5)
+	tabBar.Position = UDim2.new(0.5, 0, 0.5, 0)
+	tabBar.Size = UDim2.fromOffset(172, 32)
+	tabBar.BackgroundColor3 = P.pillOff
+	tabBar.BorderSizePixel = 0
+	tabBar.Parent = header
+	addCorner(tabBar, 16)
+	addStroke(tabBar, P.strokeSoft, 1)
 
 	local homeTab = Instance.new("TextButton")
+	homeTab.Name = "HomeTab"
 	homeTab.Size = UDim2.new(0.5, -2, 1, -4)
 	homeTab.Position = UDim2.fromOffset(2, 2)
 	homeTab.BackgroundColor3 = P.emerald
@@ -246,10 +359,11 @@ local function buildMusicSystemGui(name)
 	homeTab.Font = Enum.Font.GothamBold
 	homeTab.TextSize = 10
 	homeTab.BorderSizePixel = 0
-	homeTab.Parent = pillWrap
-	corner(homeTab, 14)
+	homeTab.Parent = tabBar
+	addCorner(homeTab, 14)
 
 	local libTab = Instance.new("TextButton")
+	libTab.Name = "LibraryTab"
 	libTab.Size = UDim2.new(0.5, -2, 1, -4)
 	libTab.Position = UDim2.new(0.5, 0, 0, 2)
 	libTab.BackgroundColor3 = P.pillOff
@@ -259,10 +373,26 @@ local function buildMusicSystemGui(name)
 	libTab.Font = Enum.Font.GothamBold
 	libTab.TextSize = 10
 	libTab.BorderSizePixel = 0
-	libTab.Parent = pillWrap
-	corner(libTab, 14)
+	libTab.Parent = tabBar
+	addCorner(libTab, 14)
+
+	local minBtn = Instance.new("TextButton")
+	minBtn.Name = "MinimizeButton"
+	minBtn.AnchorPoint = Vector2.new(1, 0.5)
+	minBtn.Position = UDim2.new(1, -48, 0.5, 0)
+	minBtn.Size = UDim2.fromOffset(26, 26)
+	minBtn.BackgroundColor3 = P.card
+	minBtn.Text = "—"
+	minBtn.TextColor3 = P.muted
+	minBtn.Font = Enum.Font.GothamBold
+	minBtn.TextSize = 11
+	minBtn.BorderSizePixel = 0
+	minBtn.Parent = header
+	addCorner(minBtn, 7)
+	addStroke(minBtn, P.strokeSoft, 1)
 
 	local closeBtn = Instance.new("TextButton")
+	closeBtn.Name = "CloseButton"
 	closeBtn.AnchorPoint = Vector2.new(1, 0.5)
 	closeBtn.Position = UDim2.new(1, -16, 0.5, 0)
 	closeBtn.Size = UDim2.fromOffset(26, 26)
@@ -273,28 +403,22 @@ local function buildMusicSystemGui(name)
 	closeBtn.TextSize = 11
 	closeBtn.BorderSizePixel = 0
 	closeBtn.Parent = header
-	corner(closeBtn, 7)
-	stroke(closeBtn, P.strokeSoft, 1)
+	addCorner(closeBtn, 7)
+	addStroke(closeBtn, P.strokeSoft, 1)
 
-	local divider = Instance.new("Frame")
-	divider.Position = UDim2.new(0, 0, 0, 56)
-	divider.Size = UDim2.new(1, 0, 0, 1)
-	divider.BackgroundColor3 = P.strokeSoft
-	divider.BorderSizePixel = 0
-	divider.Parent = win
-
-	-- Mode Dropdown
 	local modeMenu = Instance.new("Frame")
+	modeMenu.Name = "ModeDropdown"
 	modeMenu.Position = UDim2.fromOffset(18, 54)
 	modeMenu.Size = UDim2.fromOffset(128, 66)
 	modeMenu.BackgroundColor3 = P.card
 	modeMenu.Visible = false
 	modeMenu.ZIndex = 30
 	modeMenu.Parent = win
-	corner(modeMenu, 8)
-	stroke(modeMenu, P.stroke, 1)
+	addCorner(modeMenu, 8)
+	addStroke(modeMenu, P.stroke, 1)
 
 	local srvOpt = Instance.new("TextButton")
+	srvOpt.Name = "ServerOption"
 	srvOpt.Position = UDim2.fromOffset(5, 5)
 	srvOpt.Size = UDim2.new(1, -10, 0, 26)
 	srvOpt.BackgroundColor3 = P.emerald
@@ -305,9 +429,10 @@ local function buildMusicSystemGui(name)
 	srvOpt.BorderSizePixel = 0
 	srvOpt.ZIndex = 31
 	srvOpt.Parent = modeMenu
-	corner(srvOpt, 6)
+	addCorner(srvOpt, 6)
 
 	local prsOpt = Instance.new("TextButton")
+	prsOpt.Name = "PersonalOption"
 	prsOpt.Position = UDim2.fromOffset(5, 35)
 	prsOpt.Size = UDim2.new(1, -10, 0, 26)
 	prsOpt.BackgroundColor3 = P.surface
@@ -318,47 +443,55 @@ local function buildMusicSystemGui(name)
 	prsOpt.BorderSizePixel = 0
 	prsOpt.ZIndex = 31
 	prsOpt.Parent = modeMenu
-	corner(prsOpt, 6)
+	addCorner(prsOpt, 6)
 
-	-- Content Body
 	local body = Instance.new("Frame")
+	body.Name = "Body"
 	body.Position = UDim2.fromOffset(14, 68)
 	body.Size = UDim2.new(1, -28, 1, -82)
 	body.BackgroundTransparency = 1
 	body.Parent = win
 
-	-- HOME VIEW (Split 2 kolom seperti screenshot)
 	local homeView = Instance.new("Frame")
+	homeView.Name = "HomeView"
 	homeView.Size = UDim2.fromScale(1, 1)
 	homeView.BackgroundTransparency = 1
 	homeView.Parent = body
 
-	local leftCard = Instance.new("Frame")
-	leftCard.Size = UDim2.new(0.56, -7, 1, 0)
-	leftCard.BackgroundColor3 = P.card
-	leftCard.BackgroundTransparency = 0.25
-	leftCard.BorderSizePixel = 0
-	leftCard.Parent = homeView
-	corner(leftCard, 11)
-	stroke(leftCard, P.strokeSoft, 1)
+	local leftCol = Instance.new("Frame")
+	leftCol.Name = "LeftColumn"
+	leftCol.Size = UDim2.new(0.56, -7, 1, 0)
+	leftCol.BackgroundColor3 = P.card
+	leftCol.BackgroundTransparency = 0.25
+	leftCol.BorderSizePixel = 0
+	leftCol.Parent = homeView
+	addCorner(leftCol, 11)
+	addStroke(leftCol, P.strokeSoft, 1)
 
-	local cover = makeCover(leftCard, 84, 9)
-	cover.Position = UDim2.fromOffset(16, 16)
+	local trackHeader = Instance.new("Frame")
+	trackHeader.Name = "TrackHeader"
+	trackHeader.Position = UDim2.fromOffset(16, 16)
+	trackHeader.Size = UDim2.new(1, -32, 0, 84)
+	trackHeader.BackgroundTransparency = 1
+	trackHeader.Parent = leftCol
+	makeCover(trackHeader, "Cover", 84, 9)
 
-	local nowLabel = Instance.new("TextLabel")
-	nowLabel.Position = UDim2.fromOffset(112, 14)
-	nowLabel.Size = UDim2.fromOffset(140, 14)
-	nowLabel.BackgroundTransparency = 1
-	nowLabel.Text = "NOW PLAYING"
-	nowLabel.TextColor3 = P.barGreen
-	nowLabel.Font = Enum.Font.GothamBold
-	nowLabel.TextSize = 9
-	nowLabel.TextXAlignment = Enum.TextXAlignment.Left
-	nowLabel.Parent = leftCard
+	local nowBadge = Instance.new("TextLabel")
+	nowBadge.Name = "Badge"
+	nowBadge.Position = UDim2.fromOffset(96, 0)
+	nowBadge.Size = UDim2.fromOffset(140, 14)
+	nowBadge.BackgroundTransparency = 1
+	nowBadge.Text = "NOW PLAYING"
+	nowBadge.TextColor3 = P.barGreen
+	nowBadge.Font = Enum.Font.GothamBold
+	nowBadge.TextSize = 9
+	nowBadge.TextXAlignment = Enum.TextXAlignment.Left
+	nowBadge.Parent = trackHeader
 
 	local trackTitle = Instance.new("TextLabel")
-	trackTitle.Position = UDim2.fromOffset(112, 30)
-	trackTitle.Size = UDim2.new(1, -126, 0, 22)
+	trackTitle.Name = "TrackTitle"
+	trackTitle.Position = UDim2.fromOffset(96, 16)
+	trackTitle.Size = UDim2.new(1, -98, 0, 22)
 	trackTitle.BackgroundTransparency = 1
 	trackTitle.Text = TRACKS[1].title
 	trackTitle.TextColor3 = P.text
@@ -366,10 +499,11 @@ local function buildMusicSystemGui(name)
 	trackTitle.TextSize = 14
 	trackTitle.TextXAlignment = Enum.TextXAlignment.Left
 	trackTitle.TextTruncate = Enum.TextTruncate.AtEnd
-	trackTitle.Parent = leftCard
+	trackTitle.Parent = trackHeader
 
 	local likeBtn = Instance.new("TextButton")
-	likeBtn.Position = UDim2.fromOffset(112, 58)
+	likeBtn.Name = "LikeButton"
+	likeBtn.Position = UDim2.fromOffset(96, 44)
 	likeBtn.Size = UDim2.fromOffset(66, 26)
 	likeBtn.BackgroundColor3 = P.surface
 	likeBtn.Text = "♡  Like"
@@ -377,18 +511,19 @@ local function buildMusicSystemGui(name)
 	likeBtn.Font = Enum.Font.GothamMedium
 	likeBtn.TextSize = 10
 	likeBtn.BorderSizePixel = 0
-	likeBtn.Parent = leftCard
-	corner(likeBtn, 7)
-	stroke(likeBtn, P.stroke, 1)
+	likeBtn.Parent = trackHeader
+	addCorner(likeBtn, 7)
+	addStroke(likeBtn, P.stroke, 1)
 
-	-- Equalizer bars
 	local eqBox = Instance.new("Frame")
+	eqBox.Name = "Equalizer"
 	eqBox.Position = UDim2.fromOffset(16, 114)
 	eqBox.Size = UDim2.new(1, -32, 0, 74)
 	eqBox.BackgroundTransparency = 1
-	eqBox.Parent = leftCard
+	eqBox.Parent = leftCol
 
 	local eqLayout = Instance.new("UIListLayout")
+	eqLayout.Name = "Layout"
 	eqLayout.FillDirection = Enum.FillDirection.Horizontal
 	eqLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 	eqLayout.VerticalAlignment = Enum.VerticalAlignment.Bottom
@@ -398,35 +533,39 @@ local function buildMusicSystemGui(name)
 	local bars = {}
 	for i = 1, 34 do
 		local b = Instance.new("Frame")
+		b.Name = string.format("Bar%02d", i)
 		b.Size = UDim2.fromOffset(7, 10 + ((i * 19) % 52))
 		b.BackgroundColor3 = P.barGreen
 		b.BorderSizePixel = 0
 		b.Parent = eqBox
-		corner(b, 2)
+		addCorner(b, 2)
 		table.insert(bars, b)
 	end
 
-	-- 2 Meta boxes (PLAYLIST / QUEUED BY)
 	local metaRow = Instance.new("Frame")
+	metaRow.Name = "MetaRow"
 	metaRow.Position = UDim2.fromOffset(16, 196)
 	metaRow.Size = UDim2.new(1, -32, 0, 44)
 	metaRow.BackgroundTransparency = 1
-	metaRow.Parent = leftCard
+	metaRow.Parent = leftCol
 
 	local metaGrid = Instance.new("UIGridLayout")
+	metaGrid.Name = "Layout"
 	metaGrid.CellSize = UDim2.new(0.5, -5, 1, 0)
 	metaGrid.CellPadding = UDim2.fromOffset(10, 0)
 	metaGrid.Parent = metaRow
 
-	local function makeMetaBox(k, v)
+	local function makeMetaBox(name, k, v)
 		local f = Instance.new("Frame")
+		f.Name = name
 		f.BackgroundColor3 = P.surface
 		f.BorderSizePixel = 0
 		f.Parent = metaRow
-		corner(f, 7)
-		stroke(f, P.strokeSoft, 1)
+		addCorner(f, 7)
+		addStroke(f, P.strokeSoft, 1)
 
 		local kl = Instance.new("TextLabel")
+		kl.Name = "Label"
 		kl.Position = UDim2.fromOffset(10, 5)
 		kl.Size = UDim2.new(1, -20, 0, 12)
 		kl.BackgroundTransparency = 1
@@ -438,6 +577,7 @@ local function buildMusicSystemGui(name)
 		kl.Parent = f
 
 		local vl = Instance.new("TextLabel")
+		vl.Name = "Value"
 		vl.Position = UDim2.fromOffset(10, 20)
 		vl.Size = UDim2.new(1, -20, 0, 18)
 		vl.BackgroundTransparency = 1
@@ -450,12 +590,18 @@ local function buildMusicSystemGui(name)
 		return vl
 	end
 
-	local playlistVal = makeMetaBox("PLAYLIST", "AMAPIANO")
-	local queuedByVal = makeMetaBox("QUEUED BY", "Server")
+	local playlistVal = makeMetaBox("PlaylistBox", "PLAYLIST", "AMBYAR")
+	local queuedByVal = makeMetaBox("QueuedByBox", "QUEUED BY", "Server")
 
-	-- Timeline & Volume
+	local progSec = Instance.new("Frame")
+	progSec.Name = "ProgressSection"
+	progSec.Position = UDim2.fromOffset(16, 246)
+	progSec.Size = UDim2.new(1, -32, 0, 24)
+	progSec.BackgroundTransparency = 1
+	progSec.Parent = leftCol
+
 	local tLeft = Instance.new("TextLabel")
-	tLeft.Position = UDim2.fromOffset(16, 246)
+	tLeft.Name = "TimeElapsed"
 	tLeft.Size = UDim2.fromOffset(40, 14)
 	tLeft.BackgroundTransparency = 1
 	tLeft.Text = "0:00"
@@ -463,126 +609,154 @@ local function buildMusicSystemGui(name)
 	tLeft.Font = Enum.Font.Gotham
 	tLeft.TextSize = 9
 	tLeft.TextXAlignment = Enum.TextXAlignment.Left
-	tLeft.Parent = leftCard
+	tLeft.Parent = progSec
 
 	local tRight = Instance.new("TextLabel")
+	tRight.Name = "TimeTotal"
 	tRight.AnchorPoint = Vector2.new(1, 0)
-	tRight.Position = UDim2.new(1, -16, 0, 246)
+	tRight.Position = UDim2.new(1, 0, 0, 0)
 	tRight.Size = UDim2.fromOffset(40, 14)
 	tRight.BackgroundTransparency = 1
-	tRight.Text = "4:25"
+	tRight.Text = "3:34"
 	tRight.TextColor3 = P.muted
 	tRight.Font = Enum.Font.Gotham
 	tRight.TextSize = 9
 	tRight.TextXAlignment = Enum.TextXAlignment.Right
-	tRight.Parent = leftCard
+	tRight.Parent = progSec
 
 	local progTrack = Instance.new("Frame")
-	progTrack.Position = UDim2.fromOffset(16, 263)
-	progTrack.Size = UDim2.new(1, -32, 0, 4)
+	progTrack.Name = "ProgressTrack"
+	progTrack.Position = UDim2.fromOffset(0, 17)
+	progTrack.Size = UDim2.new(1, 0, 0, 4)
 	progTrack.BackgroundColor3 = P.surface
 	progTrack.BorderSizePixel = 0
-	progTrack.Parent = leftCard
-	corner(progTrack, 2)
+	progTrack.Parent = progSec
+	addCorner(progTrack, 2)
 
 	local progFill = Instance.new("Frame")
-	progFill.Size = UDim2.new(0.28, 0, 1, 0)
+	progFill.Name = "ProgressFill"
+	progFill.Size = UDim2.new(0, 0, 1, 0)
 	progFill.BackgroundColor3 = P.text
 	progFill.BorderSizePixel = 0
 	progFill.Parent = progTrack
-	corner(progFill, 2)
+	addCorner(progFill, 2)
+
+	local volSec = Instance.new("Frame")
+	volSec.Name = "VolumeSection"
+	volSec.Position = UDim2.fromOffset(16, 274)
+	volSec.Size = UDim2.new(1, -32, 0, 20)
+	volSec.BackgroundTransparency = 1
+	volSec.Parent = leftCol
 
 	local volLabel = Instance.new("TextLabel")
-	volLabel.Position = UDim2.fromOffset(16, 276)
-	volLabel.Size = UDim2.fromOffset(90, 16)
+	volLabel.Name = "VolumeLabel"
+	volLabel.Size = UDim2.fromOffset(80, 18)
 	volLabel.BackgroundTransparency = 1
 	volLabel.Text = "🔊  Volume"
 	volLabel.TextColor3 = P.muted
 	volLabel.Font = Enum.Font.GothamMedium
 	volLabel.TextSize = 9
 	volLabel.TextXAlignment = Enum.TextXAlignment.Left
-	volLabel.Parent = leftCard
+	volLabel.Parent = volSec
+
+	local volSliderBg = Instance.new("TextButton")
+	volSliderBg.Name = "VolumeSlider"
+	volSliderBg.Position = UDim2.new(0, 86, 0.5, -2)
+	volSliderBg.Size = UDim2.new(1, -138, 0, 4)
+	volSliderBg.BackgroundColor3 = P.surface
+	volSliderBg.Text = ""
+	volSliderBg.BorderSizePixel = 0
+	volSliderBg.Parent = volSec
+	addCorner(volSliderBg, 2)
+
+	local volFill = Instance.new("Frame")
+	volFill.Name = "VolumeFill"
+	volFill.Size = UDim2.new(1, 0, 1, 0)
+	volFill.BackgroundColor3 = P.text
+	volFill.BorderSizePixel = 0
+	volFill.Parent = volSliderBg
+	addCorner(volFill, 2)
 
 	local volPctLbl = Instance.new("TextLabel")
+	volPctLbl.Name = "VolumeValue"
 	volPctLbl.AnchorPoint = Vector2.new(1, 0)
-	volPctLbl.Position = UDim2.new(1, -16, 0, 276)
-	volPctLbl.Size = UDim2.fromOffset(44, 16)
+	volPctLbl.Position = UDim2.new(1, 0, 0, 0)
+	volPctLbl.Size = UDim2.fromOffset(44, 18)
 	volPctLbl.BackgroundTransparency = 1
 	volPctLbl.Text = "100%"
 	volPctLbl.TextColor3 = P.text
 	volPctLbl.Font = Enum.Font.GothamBold
 	volPctLbl.TextSize = 9
 	volPctLbl.TextXAlignment = Enum.TextXAlignment.Right
-	volPctLbl.Parent = leftCard
+	volPctLbl.Parent = volSec
 
-	local volSliderBg = Instance.new("TextButton")
-	volSliderBg.Position = UDim2.fromOffset(110, 282)
-	volSliderBg.Size = UDim2.new(1, -168, 0, 4)
-	volSliderBg.BackgroundColor3 = P.surface
-	volSliderBg.Text = ""
-	volSliderBg.BorderSizePixel = 0
-	volSliderBg.Parent = leftCard
-	corner(volSliderBg, 2)
+	local ctrlRow = Instance.new("Frame")
+	ctrlRow.Name = "ControlsRow"
+	ctrlRow.Position = UDim2.new(0, 16, 1, -46)
+	ctrlRow.Size = UDim2.new(1, -32, 0, 32)
+	ctrlRow.BackgroundTransparency = 1
+	ctrlRow.Parent = leftCol
 
-	local volFill = Instance.new("Frame")
-	volFill.Size = UDim2.new(1, 0, 1, 0)
-	volFill.BackgroundColor3 = P.text
-	volFill.BorderSizePixel = 0
-	volFill.Parent = volSliderBg
-	corner(volFill, 2)
-
-	-- Bottom buttons
 	local reloadBtn = Instance.new("TextButton")
-	reloadBtn.Position = UDim2.new(0, 16, 1, -46)
-	reloadBtn.Size = UDim2.new(0.5, -22, 0, 32)
+	reloadBtn.Name = "ReloadButton"
+	reloadBtn.Size = UDim2.new(0.5, -6, 1, 0)
 	reloadBtn.BackgroundColor3 = P.surface
 	reloadBtn.Text = "↻  Reload Song"
 	reloadBtn.TextColor3 = P.text
 	reloadBtn.Font = Enum.Font.GothamMedium
 	reloadBtn.TextSize = 10
 	reloadBtn.BorderSizePixel = 0
-	reloadBtn.Parent = leftCard
-	corner(reloadBtn, 8)
-	stroke(reloadBtn, P.stroke, 1)
+	reloadBtn.Parent = ctrlRow
+	addCorner(reloadBtn, 8)
+	addStroke(reloadBtn, P.stroke, 1)
 
 	local skipBtn = Instance.new("TextButton")
-	skipBtn.Position = UDim2.new(0.5, 6, 1, -46)
-	skipBtn.Size = UDim2.new(0.5, -22, 0, 32)
+	skipBtn.Name = "SkipButton"
+	skipBtn.Position = UDim2.new(0.5, 6, 0, 0)
+	skipBtn.Size = UDim2.new(0.5, -6, 1, 0)
 	skipBtn.BackgroundColor3 = P.surface
 	skipBtn.Text = "▷|  Skip"
 	skipBtn.TextColor3 = P.text
 	skipBtn.Font = Enum.Font.GothamMedium
 	skipBtn.TextSize = 10
 	skipBtn.BorderSizePixel = 0
-	skipBtn.Parent = leftCard
-	corner(skipBtn, 8)
-	stroke(skipBtn, P.stroke, 1)
+	skipBtn.Parent = ctrlRow
+	addCorner(skipBtn, 8)
+	addStroke(skipBtn, P.stroke, 1)
 
-	-- Right Card (QUEUE)
-	local rightCard = Instance.new("Frame")
-	rightCard.Position = UDim2.new(0.56, 7, 0, 0)
-	rightCard.Size = UDim2.new(0.44, -7, 1, 0)
-	rightCard.BackgroundColor3 = P.card
-	rightCard.BackgroundTransparency = 0.25
-	rightCard.BorderSizePixel = 0
-	rightCard.Parent = homeView
-	corner(rightCard, 11)
-	stroke(rightCard, P.strokeSoft, 1)
+	local rightCol = Instance.new("Frame")
+	rightCol.Name = "RightColumn"
+	rightCol.Position = UDim2.new(0.56, 7, 0, 0)
+	rightCol.Size = UDim2.new(0.44, -7, 1, 0)
+	rightCol.BackgroundColor3 = P.card
+	rightCol.BackgroundTransparency = 0.25
+	rightCol.BorderSizePixel = 0
+	rightCol.Parent = homeView
+	addCorner(rightCol, 11)
+	addStroke(rightCol, P.strokeSoft, 1)
 
-	local qHead = Instance.new("TextLabel")
-	qHead.Position = UDim2.fromOffset(16, 14)
-	qHead.Size = UDim2.new(0.6, 0, 0, 18)
-	qHead.BackgroundTransparency = 1
-	qHead.Text = "QUEUE   3"
-	qHead.TextColor3 = P.text
-	qHead.Font = Enum.Font.GothamBold
-	qHead.TextSize = 11
-	qHead.TextXAlignment = Enum.TextXAlignment.Left
-	qHead.Parent = rightCard
+	local qHeader = Instance.new("Frame")
+	qHeader.Name = "QueueHeader"
+	qHeader.Position = UDim2.fromOffset(16, 14)
+	qHeader.Size = UDim2.new(1, -32, 0, 20)
+	qHeader.BackgroundTransparency = 1
+	qHeader.Parent = rightCol
+
+	local qTitle = Instance.new("TextLabel")
+	qTitle.Name = "QueueTitle"
+	qTitle.Size = UDim2.new(0.6, 0, 1, 0)
+	qTitle.BackgroundTransparency = 1
+	qTitle.Text = "QUEUE   0"
+	qTitle.TextColor3 = P.text
+	qTitle.Font = Enum.Font.GothamBold
+	qTitle.TextSize = 11
+	qTitle.TextXAlignment = Enum.TextXAlignment.Left
+	qTitle.Parent = qHeader
 
 	local upNext = Instance.new("TextLabel")
+	upNext.Name = "UpNextLabel"
 	upNext.AnchorPoint = Vector2.new(1, 0)
-	upNext.Position = UDim2.new(1, -16, 0, 15)
+	upNext.Position = UDim2.new(1, 0, 0, 1)
 	upNext.Size = UDim2.fromOffset(70, 16)
 	upNext.BackgroundTransparency = 1
 	upNext.Text = "UP NEXT"
@@ -590,38 +764,32 @@ local function buildMusicSystemGui(name)
 	upNext.Font = Enum.Font.GothamBold
 	upNext.TextSize = 8
 	upNext.TextXAlignment = Enum.TextXAlignment.Right
-	upNext.Parent = rightCard
+	upNext.Parent = qHeader
 
-	local qScroll = Instance.new("ScrollingFrame")
-	qScroll.Position = UDim2.fromOffset(14, 42)
-	qScroll.Size = UDim2.new(1, -28, 1, -56)
-	qScroll.BackgroundTransparency = 1
-	qScroll.ScrollBarThickness = 2
-	qScroll.CanvasSize = UDim2.fromOffset(0, 0)
-	qScroll.Parent = rightCard
+	local qList = Instance.new("ScrollingFrame")
+	qList.Name = "QueueList"
+	qList.Position = UDim2.fromOffset(14, 42)
+	qList.Size = UDim2.new(1, -28, 1, -56)
+	qList.BackgroundTransparency = 1
+	qList.ScrollBarThickness = 2
+	qList.CanvasSize = UDim2.fromOffset(0, 0)
+	qList.Parent = rightCol
 
 	local qLayout = Instance.new("UIListLayout")
+	qLayout.Name = "Layout"
 	qLayout.Padding = UDim.new(0, 8)
-	qLayout.Parent = qScroll
+	qLayout.Parent = qList
 
 	local qEmpty = Instance.new("Frame")
+	qEmpty.Name = "QueueEmpty"
 	qEmpty.Size = UDim2.fromScale(1, 1)
 	qEmpty.BackgroundTransparency = 1
 	qEmpty.Visible = false
-	qEmpty.Parent = rightCard
-
-	local noteLbl = Instance.new("TextLabel")
-	noteLbl.Position = UDim2.new(0.5, -16, 0.42, -16)
-	noteLbl.Size = UDim2.fromOffset(32, 32)
-	noteLbl.BackgroundTransparency = 1
-	noteLbl.Text = "♪"
-	noteLbl.TextColor3 = P.muted
-	noteLbl.Font = Enum.Font.GothamBold
-	noteLbl.TextSize = 22
-	noteLbl.Parent = qEmpty
+	qEmpty.Parent = rightCol
 
 	local emptyTitle = Instance.new("TextLabel")
-	emptyTitle.Position = UDim2.new(0, 0, 0.42, 18)
+	emptyTitle.Name = "EmptyTitle"
+	emptyTitle.Position = UDim2.new(0, 0, 0.45, 0)
 	emptyTitle.Size = UDim2.new(1, 0, 0, 18)
 	emptyTitle.BackgroundTransparency = 1
 	emptyTitle.Text = "Queue is empty"
@@ -630,24 +798,15 @@ local function buildMusicSystemGui(name)
 	emptyTitle.TextSize = 11
 	emptyTitle.Parent = qEmpty
 
-	local emptySub = Instance.new("TextLabel")
-	emptySub.Position = UDim2.new(0, 0, 0.42, 36)
-	emptySub.Size = UDim2.new(1, 0, 0, 16)
-	emptySub.BackgroundTransparency = 1
-	emptySub.Text = "Add songs from the Library to see them here"
-	emptySub.TextColor3 = P.muted
-	emptySub.Font = Enum.Font.Gotham
-	emptySub.TextSize = 9
-	emptySub.Parent = qEmpty
-
-	-- LIBRARY VIEW
 	local libView = Instance.new("Frame")
+	libView.Name = "LibraryView"
 	libView.Size = UDim2.fromScale(1, 1)
 	libView.BackgroundTransparency = 1
 	libView.Visible = false
 	libView.Parent = body
 
 	local searchBox = Instance.new("TextBox")
+	searchBox.Name = "SearchBar"
 	searchBox.Size = UDim2.new(1, 0, 0, 32)
 	searchBox.BackgroundColor3 = P.card
 	searchBox.PlaceholderText = "Search songs, artists, or collections..."
@@ -657,84 +816,93 @@ local function buildMusicSystemGui(name)
 	searchBox.Font = Enum.Font.Gotham
 	searchBox.TextSize = 10
 	searchBox.BorderSizePixel = 0
+	searchBox.ClearTextOnFocus = false
 	searchBox.Parent = libView
-	corner(searchBox, 8)
-	stroke(searchBox, P.stroke, 1)
+	addCorner(searchBox, 8)
+	addStroke(searchBox, P.stroke, 1)
 
 	local libScroll = Instance.new("ScrollingFrame")
+	libScroll.Name = "LibraryScroll"
 	libScroll.Position = UDim2.fromOffset(0, 40)
 	libScroll.Size = UDim2.new(1, 0, 1, -40)
 	libScroll.BackgroundTransparency = 1
-	libScroll.ScrollBarThickness = 2
+	libScroll.ScrollBarThickness = 3
 	libScroll.CanvasSize = UDim2.fromOffset(0, 560)
 	libScroll.Parent = libView
 
 	local libLayout = Instance.new("UIListLayout")
+	libLayout.Name = "Layout"
 	libLayout.Padding = UDim.new(0, 9)
 	libLayout.Parent = libScroll
 
 	local colBox = Instance.new("Frame")
-	colBox.Size = UDim2.new(1, 0, 0, 154)
+	colBox.Name = "CollectionsGrid"
+	colBox.Size = UDim2.new(1, 0, 0, 134)
 	colBox.BackgroundColor3 = P.card
 	colBox.BorderSizePixel = 0
 	colBox.Parent = libScroll
-	corner(colBox, 10)
-	stroke(colBox, P.strokeSoft, 1)
+	addCorner(colBox, 10)
+	addStroke(colBox, P.strokeSoft, 1)
 
 	local colGrid = Instance.new("UIGridLayout")
-	colGrid.CellSize = UDim2.fromOffset(136, 42)
+	colGrid.Name = "Layout"
+	colGrid.CellSize = UDim2.fromOffset(132, 34)
 	colGrid.CellPadding = UDim2.fromOffset(8, 8)
 	colGrid.Parent = colBox
 
-	-- State
+	local trackSec = Instance.new("Frame")
+	trackSec.Name = "TrackListSection"
+	trackSec.Size = UDim2.new(1, 0, 0, #TRACKS * 48)
+	trackSec.BackgroundTransparency = 1
+	trackSec.Parent = libScroll
+
+	local trackLayout = Instance.new("UIListLayout")
+	trackLayout.Name = "Layout"
+	trackLayout.Padding = UDim.new(0, 6)
+	trackLayout.Parent = trackSec
+
 	local mode = "SERVER"
+	local activeCol = "ALL"
+	local collapsed = false
 	local liked = {}
-	local queues = {
-		SERVER = {},
-		PERSONAL = { TRACKS[3], TRACKS[4], TRACKS[5] },
-	}
-	local nowTrack = {
-		SERVER = TRACKS[1],
-		PERSONAL = TRACKS[2],
-	}
-	local elapsed = 0
-	local volume = 1.0
+	local queues = { SERVER = {}, PERSONAL = { TRACKS[3], TRACKS[4], TRACKS[5] } }
+	local nowTrack = { SERVER = TRACKS[1], PERSONAL = TRACKS[2] }
+	local elapsed, volume = 0, 1.0
+
+	local function applyAudioTrack(tr)
+		if not tr then return end
+		if tr.soundId and tr.soundId ~= "" then
+			audio.SoundId = tr.soundId
+			audio.TimePosition = 0
+			audio:Play()
+		else
+			audio:Stop()
+		end
+	end
 
 	local function refreshQueue()
-		for _, c in ipairs(qScroll:GetChildren()) do
+		for _, c in ipairs(qList:GetChildren()) do
 			if c:IsA("Frame") then c:Destroy() end
 		end
 		local list = queues[mode]
-		qHead.Text = string.format("QUEUE   %d", #list)
+		qTitle.Text = string.format("QUEUE   %d", #list)
 		qEmpty.Visible = (#list == 0)
-		qScroll.Visible = (#list > 0)
-		qScroll.CanvasSize = UDim2.fromOffset(0, #list * 64)
-
+		qList.Visible = (#list > 0)
+		qList.CanvasSize = UDim2.fromOffset(0, #list * 64)
 		for idx, tr in ipairs(list) do
 			local row = Instance.new("Frame")
+			row.Name = string.format("QueueItem_%02d", idx)
 			row.Size = UDim2.new(1, -6, 0, 56)
 			row.BackgroundColor3 = P.surface
 			row.BorderSizePixel = 0
-			row.Parent = qScroll
-			corner(row, 8)
-			stroke(row, P.strokeSoft, 1)
-
-			local nLbl = Instance.new("TextLabel")
-			nLbl.Position = UDim2.fromOffset(8, 0)
-			nLbl.Size = UDim2.fromOffset(14, 56)
-			nLbl.BackgroundTransparency = 1
-			nLbl.Text = tostring(idx)
-			nLbl.TextColor3 = P.muted
-			nLbl.Font = Enum.Font.GothamBold
-			nLbl.TextSize = 10
-			nLbl.Parent = row
-
-			local cv = makeCover(row, 38, 6)
-			cv.Position = UDim2.fromOffset(24, 9)
+			row.Parent = qList
+			addCorner(row, 8)
+			makeCover(row, "Cover", 38, 6).Position = UDim2.fromOffset(12, 9)
 
 			local tLbl = Instance.new("TextLabel")
-			tLbl.Position = UDim2.fromOffset(70, 8)
-			tLbl.Size = UDim2.new(1, -162, 0, 16)
+			tLbl.Name = "Title"
+			tLbl.Position = UDim2.fromOffset(58, 9)
+			tLbl.Size = UDim2.new(1, -110, 0, 18)
 			tLbl.BackgroundTransparency = 1
 			tLbl.Text = tr.title
 			tLbl.TextColor3 = P.text
@@ -744,61 +912,22 @@ local function buildMusicSystemGui(name)
 			tLbl.TextTruncate = Enum.TextTruncate.AtEnd
 			tLbl.Parent = row
 
-			local cLbl = Instance.new("TextLabel")
-			cLbl.Position = UDim2.fromOffset(70, 24)
-			cLbl.Size = UDim2.new(1, -162, 0, 12)
-			cLbl.BackgroundTransparency = 1
-			cLbl.Text = "Playlist: " .. tr.col
-			cLbl.TextColor3 = P.muted
-			cLbl.Font = Enum.Font.Gotham
-			cLbl.TextSize = 8
-			cLbl.TextXAlignment = Enum.TextXAlignment.Left
-			cLbl.Parent = row
-
-			local qLbl = Instance.new("TextLabel")
-			qLbl.Position = UDim2.fromOffset(70, 36)
-			qLbl.Size = UDim2.new(1, -162, 0, 12)
-			qLbl.BackgroundTransparency = 1
-			qLbl.Text = "Queued by: " .. (mode == "SERVER" and "Server" or "You")
-			qLbl.TextColor3 = P.muted
-			qLbl.Font = Enum.Font.Gotham
-			qLbl.TextSize = 8
-			qLbl.TextXAlignment = Enum.TextXAlignment.Left
-			qLbl.Parent = row
-
-			local function miniBtn(txt, xOff, col)
-				local b = Instance.new("TextButton")
-				b.AnchorPoint = Vector2.new(1, 0.5)
-				b.Position = UDim2.new(1, xOff, 0.5, 0)
-				b.Size = UDim2.fromOffset(24, 24)
-				b.BackgroundColor3 = P.card
-				b.Text = txt
-				b.TextColor3 = col or P.text
-				b.Font = Enum.Font.GothamBold
-				b.TextSize = 10
-				b.BorderSizePixel = 0
-				b.Parent = row
-				corner(b, 6)
-				return b
-			end
-
-			local topBtn = miniBtn("+", -68, P.barGreen)
-			local hBtn = miniBtn(liked[tr.title] and "♥" or "♡", -38, liked[tr.title] and P.barGreen or P.muted)
-			local delBtn = miniBtn("🗑", -8, P.danger)
-
-			topBtn.MouseButton1Click:Connect(function()
-				table.insert(list, 1, table.remove(list, idx))
-				refreshQueue()
-				pushToast("MOVED TO TOP", tr.title, false)
-			end)
-			hBtn.MouseButton1Click:Connect(function()
-				liked[tr.title] = not liked[tr.title]
-				refreshQueue()
-			end)
-			delBtn.MouseButton1Click:Connect(function()
+			local rm = Instance.new("TextButton")
+			rm.Name = "RemoveButton"
+			rm.AnchorPoint = Vector2.new(1, 0.5)
+			rm.Position = UDim2.new(1, -10, 0.5, 0)
+			rm.Size = UDim2.fromOffset(26, 26)
+			rm.BackgroundColor3 = P.card
+			rm.Text = "🗑"
+			rm.TextColor3 = P.danger
+			rm.Font = Enum.Font.GothamBold
+			rm.TextSize = 10
+			rm.BorderSizePixel = 0
+			rm.Parent = row
+			addCorner(rm, 6)
+			rm.MouseButton1Click:Connect(function()
 				table.remove(list, idx)
 				refreshQueue()
-				pushToast("REMOVED", tr.title, true)
 			end)
 		end
 	end
@@ -806,50 +935,67 @@ local function buildMusicSystemGui(name)
 	local function refreshNow()
 		local tr = nowTrack[mode]
 		modeBtn.Text = (mode == "SERVER") and "●  SERVER  ▾" or "●  PERSONAL  ▾"
-		nowLabel.Text = (mode == "SERVER") and "NOW PLAYING" or "PERSONAL"
+		nowBadge.Text = (mode == "SERVER") and "NOW PLAYING" or "PERSONAL"
 		if tr then
 			trackTitle.Text = tr.title
 			playlistVal.Text = tr.col
 			queuedByVal.Text = (mode == "SERVER") and "Server" or "You"
 			tRight.Text = fmtTime(tr.duration)
 			likeBtn.Text = liked[tr.title] and "♥  Liked" or "♡  Like"
-		else
-			trackTitle.Text = "No music playing"
-			playlistVal.Text = "-"
-			queuedByVal.Text = "-"
-			tRight.Text = "0:00"
-			likeBtn.Text = "♡  Like"
 		end
+	end
+
+	local trackRows = {}
+	local function applyLibraryFilter()
+		local q = searchBox.Text:lower()
+		local visibleCount = 0
+		for _, item in ipairs(trackRows) do
+			local matchCol = (activeCol == "ALL") or (item.tr.col:lower() == activeCol:lower())
+			local matchText = (q == "")
+				or item.tr.title:lower():find(q, 1, true) ~= nil
+				or item.tr.col:lower():find(q, 1, true) ~= nil
+			local show = matchCol and matchText
+			item.row.Visible = show
+			if show then visibleCount += 1 end
+		end
+		trackSec.Size = UDim2.new(1, 0, 0, math.max(1, visibleCount) * 48)
+		libScroll.CanvasSize = UDim2.fromOffset(0, colBox.Size.Y.Offset + trackSec.Size.Y.Offset + 24)
 	end
 
 	for _, colName in ipairs(COLLECTIONS) do
 		local b = Instance.new("TextButton")
-		b.BackgroundColor3 = P.surface
+		b.Name = "Col_" .. colName:gsub("%s+", "_")
+		b.BackgroundColor3 = (colName == "ALL") and P.emerald or P.surface
 		b.Text = colName
 		b.TextColor3 = P.text
 		b.Font = Enum.Font.GothamBold
 		b.TextSize = 9
 		b.BorderSizePixel = 0
 		b.Parent = colBox
-		corner(b, 7)
-		stroke(b, P.strokeSoft, 1)
+		addCorner(b, 7)
 		b.MouseButton1Click:Connect(function()
-			searchBox.Text = colName
+			activeCol = colName
+			for _, child in ipairs(colBox:GetChildren()) do
+				if child:IsA("TextButton") then
+					child.BackgroundColor3 = (child.Text == colName) and P.emerald or P.surface
+				end
+			end
+			applyLibraryFilter()
 			pushToast("COLLECTION", colName, false)
 		end)
 	end
 
-	local trackRows = {}
 	for i, tr in ipairs(TRACKS) do
 		local row = Instance.new("Frame")
+		row.Name = string.format("Track_%02d", i)
 		row.Size = UDim2.new(1, 0, 0, 42)
 		row.BackgroundColor3 = P.card
 		row.BorderSizePixel = 0
-		row.Parent = libScroll
-		corner(row, 8)
-		stroke(row, P.strokeSoft, 1)
+		row.Parent = trackSec
+		addCorner(row, 8)
 
 		local lbl = Instance.new("TextLabel")
+		lbl.Name = "TrackInfo"
 		lbl.Position = UDim2.fromOffset(12, 0)
 		lbl.Size = UDim2.new(1, -104, 1, 0)
 		lbl.BackgroundTransparency = 1
@@ -862,6 +1008,7 @@ local function buildMusicSystemGui(name)
 		lbl.Parent = row
 
 		local addBtn = Instance.new("TextButton")
+		addBtn.Name = "AddQueueButton"
 		addBtn.AnchorPoint = Vector2.new(1, 0.5)
 		addBtn.Position = UDim2.new(1, -10, 0.5, 0)
 		addBtn.Size = UDim2.fromOffset(78, 26)
@@ -872,33 +1019,47 @@ local function buildMusicSystemGui(name)
 		addBtn.TextSize = 10
 		addBtn.BorderSizePixel = 0
 		addBtn.Parent = row
-		corner(addBtn, 6)
+		addCorner(addBtn, 6)
 		addBtn.MouseButton1Click:Connect(function()
-			table.insert(queues[mode], tr)
+			local q = queues[mode]
+			if #q >= 12 then
+				pushToast("QUEUE FULL", "Maksimal 12 lagu", true)
+				return
+			end
+			table.insert(q, tr)
 			refreshQueue()
 			pushToast("ADDED TO QUEUE", tr.title, false)
 		end)
 		table.insert(trackRows, { row = row, tr = tr })
 	end
 
-	searchBox:GetPropertyChangedSignal("Text"):Connect(function()
-		local q = searchBox.Text:lower()
-		for _, item in ipairs(trackRows) do
-			item.row.Visible = (q == "")
-				or item.tr.title:lower():find(q, 1, true) ~= nil
-				or item.tr.col:lower():find(q, 1, true) ~= nil
+	searchBox:GetPropertyChangedSignal("Text"):Connect(applyLibraryFilter)
+
+	-- Dragging MainWindow via Header
+	local draggingWin = false
+	local dragStart, startPos
+	header.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			draggingWin = true
+			dragStart = input.Position
+			startPos = win.Position
+		end
+	end)
+	UserInputService.InputChanged:Connect(function(input)
+		if draggingWin and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+			local delta = input.Position - dragStart
+			win.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+		end
+	end)
+	UserInputService.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			draggingWin = false
 		end
 	end)
 
-	-- Mode & Tab interactions
 	modeBtn.MouseButton1Click:Connect(function() modeMenu.Visible = not modeMenu.Visible end)
-	srvOpt.MouseButton1Click:Connect(function()
-		mode = "SERVER"; modeMenu.Visible = false; elapsed = 0; refreshNow(); refreshQueue()
-	end)
-	prsOpt.MouseButton1Click:Connect(function()
-		mode = "PERSONAL"; modeMenu.Visible = false; elapsed = 0; refreshNow(); refreshQueue()
-	end)
-
+	srvOpt.MouseButton1Click:Connect(function() mode = "SERVER"; modeMenu.Visible = false; refreshNow(); refreshQueue(); applyAudioTrack(nowTrack[mode]) end)
+	prsOpt.MouseButton1Click:Connect(function() mode = "PERSONAL"; modeMenu.Visible = false; refreshNow(); refreshQueue(); applyAudioTrack(nowTrack[mode]) end)
 	homeTab.MouseButton1Click:Connect(function()
 		homeView.Visible = true; libView.Visible = false
 		homeTab.BackgroundColor3 = P.emerald; homeTab.BackgroundTransparency = 0; homeTab.TextColor3 = P.text
@@ -908,108 +1069,123 @@ local function buildMusicSystemGui(name)
 		homeView.Visible = false; libView.Visible = true
 		libTab.BackgroundColor3 = P.emerald; libTab.BackgroundTransparency = 0; libTab.TextColor3 = P.text
 		homeTab.BackgroundTransparency = 1; homeTab.TextColor3 = P.muted
+		applyLibraryFilter()
 	end)
-
-	closeBtn.MouseButton1Click:Connect(function() gui.Enabled = false end)
-
+	minBtn.MouseButton1Click:Connect(function()
+		collapsed = not collapsed
+		body.Visible = not collapsed
+		modeMenu.Visible = false
+		win.Size = collapsed and UDim2.fromOffset(780, 56) or UDim2.fromOffset(780, 415)
+		minBtn.Text = collapsed and "+" or "—"
+	end)
+	closeBtn.MouseButton1Click:Connect(function()
+		win.Visible = false
+		modeMenu.Visible = false
+		_G.CenzMusicPlayerToggle = false
+	end)
 	likeBtn.MouseButton1Click:Connect(function()
-		local tr = nowTrack[mode]
-		if not tr then return end
-		liked[tr.title] = not liked[tr.title]
-		refreshNow(); refreshQueue()
+		local tr = nowTrack[mode]; if not tr then return end
+		liked[tr.title] = not liked[tr.title]; refreshNow()
 	end)
-
 	reloadBtn.MouseButton1Click:Connect(function()
 		elapsed = 0
-		pushToast("RELOADING", "Re-syncing current track...", false)
+		applyAudioTrack(nowTrack[mode])
+		pushToast("RELOADING", "Re-syncing...", false)
 	end)
-
 	skipBtn.MouseButton1Click:Connect(function()
 		local list = queues[mode]
 		if #list > 0 then
 			nowTrack[mode] = table.remove(list, 1)
 			elapsed = 0
 			refreshNow(); refreshQueue()
-			pushToast("SKIPPED", nowTrack[mode].title, false)
+			applyAudioTrack(nowTrack[mode])
 		else
-			pushToast("QUEUE EMPTY", "No songs to skip", true)
+			pushToast("QUEUE EMPTY", "Tambahkan lagu di Library", true)
 		end
 	end)
 
 	local draggingVol = false
-	local function setVolumeFromX(x)
-		local alpha = math.clamp((x - volSliderBg.AbsolutePosition.X) / math.max(1, volSliderBg.AbsoluteSize.X), 0, 1)
-		volume = alpha
-		volFill.Size = UDim2.new(alpha, 0, 1, 0)
-		volPctLbl.Text = string.format("%d%%", math.floor(alpha * 100 + 0.5))
+	local function setVol(x)
+		local a = math.clamp((x - volSliderBg.AbsolutePosition.X) / math.max(1, volSliderBg.AbsoluteSize.X), 0, 1)
+		volume = a
+		audio.Volume = a
+		volFill.Size = UDim2.new(a, 0, 1, 0)
+		volPctLbl.Text = string.format("%d%%", math.floor(a * 100 + 0.5))
 	end
-
-	volSliderBg.InputBegan:Connect(function(inp)
-		if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
-			draggingVol = true
-			setVolumeFromX(inp.Position.X)
-		end
+	volSliderBg.InputBegan:Connect(function(i)
+		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then draggingVol = true; setVol(i.Position.X) end
 	end)
-	UserInputService.InputChanged:Connect(function(inp)
-		if draggingVol and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then
-			setVolumeFromX(inp.Position.X)
-		end
+	UserInputService.InputChanged:Connect(function(i)
+		if draggingVol and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then setVol(i.Position.X) end
 	end)
-	UserInputService.InputEnded:Connect(function(inp)
-		if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
-			draggingVol = false
-		end
+	UserInputService.InputEnded:Connect(function(i)
+		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then draggingVol = false end
 	end)
 
-	-- Equalizer & timeline loop
 	RunService.RenderStepped:Connect(function(dt)
-		if not gui.Enabled then return end
+		if not gui.Enabled or not win.Visible then return end
 		local tr = nowTrack[mode]
-		local active = (tr ~= nil) and (volume > 0.01)
 		if tr then
-			elapsed += dt
-			if elapsed >= tr.duration then elapsed = 0 end
-			tLeft.Text = fmtTime(elapsed)
-			progFill.Size = UDim2.new(math.clamp(elapsed / tr.duration, 0, 1), 0, 1, 0)
+			elapsed += dt; if elapsed >= tr.duration then elapsed = 0 end
+			tLeft.Text = fmtTime(elapsed); progFill.Size = UDim2.new(math.clamp(elapsed / tr.duration, 0, 1), 0, 1, 0)
 		end
 		local t = os.clock()
 		for i, b in ipairs(bars) do
-			local edge = 1 - math.abs((i - 17.5) / 17.5) * 0.65
-			local h = active and (8 + math.abs(math.sin(t * 7.5 + i * 0.55)) * 58 * edge) or 6
+			local h = (volume > 0.01) and (8 + math.abs(math.sin(t * 7.5 + i * 0.55)) * 56) or 6
 			b.Size = UDim2.fromOffset(7, h)
 		end
 	end)
 
-	refreshNow()
-	refreshQueue()
+	refreshNow(); refreshQueue(); applyLibraryFilter()
 	return gui
 end
 
-local function saveToStarterGui(gui)
-	gui.ResetOnSpawn = false
-	gui.IgnoreGuiInset = true
-	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+local function buildFullStructure()
+	local report = {}
 
-	local saved = pcall(function()
-		local old = StarterGui:FindFirstChild(gui.Name)
-		if old then old:Destroy() end
-		gui.Parent = StarterGui
-	end) and (gui.Parent == StarterGui)
+	local musicGui = buildMusicSystemGui()
+	musicGui.ResetOnSpawn = false
+	musicGui.IgnoreGuiInset = true
+	table.insert(report, "StarterGui: " .. safeSetParent(musicGui, StarterGui, LocalPlayer:WaitForChild("PlayerGui")))
 
-	if not saved then
-		local fb = (slFolder and slFolder:FindFirstChild("ImportedGuis")) or LocalPlayer:WaitForChild("PlayerGui")
-		local okC, clone = pcall(function() return gui:Clone() end)
-		if okC and clone then
-			local old = fb:FindFirstChild(clone.Name)
-			if old then old:Destroy() end
-			clone.Parent = fb
-		end
-		return fb:GetFullName() .. " (fallback)"
-	end
-	return StarterGui:GetFullName()
+	local musicRS = ensureFolder(ReplicatedStorage, "MusicRS")
+	local remotes = ensureFolder(musicRS, "Remotes")
+	ensureInstance(remotes, "RemoteEvent", "MusicAction")
+	ensureInstance(remotes, "RemoteEvent", "MusicSync")
+	ensureInstance(remotes, "RemoteFunction", "MusicInvoke")
+
+	local configMod = ensureInstance(musicRS, "ModuleScript", "Config")
+	configMod:SetAttribute("DefaultMode", "SERVER")
+	configMod:SetAttribute("MaxQueueSize", 12)
+
+	local libraryMod = ensureInstance(musicRS, "ModuleScript", "Library")
+	libraryMod:SetAttribute("CollectionsCount", #COLLECTIONS)
+	libraryMod:SetAttribute("TracksCount", #TRACKS)
+	table.insert(report, "ReplicatedStorage: " .. musicRS:GetFullName() .. " (TopbarPlus external)")
+
+	local playerScripts = StarterPlayer:FindFirstChild("StarterPlayerScripts") or ensureFolder(StarterPlayer, "StarterPlayerScripts")
+	local topbarFolder = ensureFolder(playerScripts, "MusicTopbar")
+	local musicClient = ensureInstance(topbarFolder, "LocalScript", "MusicClient")
+	musicClient:SetAttribute("TargetGui", "MusicSystem")
+	musicClient:SetAttribute("TopbarSource", "ReplicatedStorage.TopbarPlus/Icon")
+	trySetSource(musicClient, MUSIC_CLIENT_SOURCE)
+	table.insert(report, "StarterPlayerScripts: " .. topbarFolder:GetFullName() .. "/MusicClient")
+
+	local serverLoader = Instance.new("Script")
+	serverLoader.Name = "MusicServerLoader"
+	serverLoader.Disabled = true
+	table.insert(report, "ServerScriptService: " .. safeSetParent(serverLoader, ServerScriptService, ReplicatedStorage))
+
+	local musicSS = Instance.new("Folder")
+	musicSS.Name = "MusicSS"
+	local musicMain = Instance.new("ModuleScript"); musicMain.Name = "MusicMain"; musicMain.Parent = musicSS
+	local musicStore = Instance.new("ModuleScript"); musicStore.Name = "MusicStore"; musicStore.Parent = musicSS
+	table.insert(report, "ServerStorage: " .. safeSetParent(musicSS, ServerStorage, ReplicatedStorage))
+
+	return table.concat(report, "\n")
 end
 
--- Launcher (IKYY)
+-- Launcher UI
 for _, n in ipairs({ "IKYY_Importer", "IKYY_TxtImporter", "IKYY_MusicLauncher" }) do
 	local old = CoreDest:FindFirstChild(n)
 	if old then old:Destroy() end
@@ -1032,23 +1208,21 @@ toolBtn.Font = Enum.Font.GothamBold
 toolBtn.TextSize = 11
 toolBtn.BorderSizePixel = 0
 toolBtn.Parent = launcher
-corner(toolBtn, 7)
-stroke(toolBtn, UI.border, 1.2)
+addCorner(toolBtn, 7); addStroke(toolBtn, UI.border, 1.2)
 
 local panel = Instance.new("Frame")
-panel.Size = UDim2.fromOffset(296, 152)
-panel.Position = UDim2.new(0.5, -148, 0.5, -76)
+panel.Size = UDim2.fromOffset(330, 196)
+panel.Position = UDim2.new(0.5, -165, 0.5, -98)
 panel.BackgroundColor3 = UI.bg1
 panel.BorderSizePixel = 0
 panel.Parent = launcher
-corner(panel, 12)
-stroke(panel, UI.border, 1.4)
+addCorner(panel, 12); addStroke(panel, UI.border, 1.4)
 
 local title = Instance.new("TextLabel")
 title.Position = UDim2.fromOffset(14, 12)
 title.Size = UDim2.new(1, -28, 0, 20)
 title.BackgroundTransparency = 1
-title.Text = "IKYY MUSIC SYSTEM -> STARTERGUI"
+title.Text = "IKYY MUSIC FULL TREE BUILDER"
 title.TextColor3 = UI.txt0
 title.Font = Enum.Font.GothamBold
 title.TextSize = 11
@@ -1056,38 +1230,47 @@ title.TextXAlignment = Enum.TextXAlignment.Left
 title.Parent = panel
 
 local status = Instance.new("TextLabel")
-status.Position = UDim2.fromOffset(14, 36)
-status.Size = UDim2.new(1, -28, 0, 34)
+status.Position = UDim2.fromOffset(14, 38)
+status.Size = UDim2.new(1, -28, 0, 86)
 status.BackgroundColor3 = UI.bg2
-status.Text = "Sekali klik untuk membuat GUI gelap persis referensi"
+status.Text = "Klik BUILD ALL untuk membuat struktur lengkap + GUI siap pakai"
 status.TextColor3 = UI.txt2
 status.Font = Enum.Font.Gotham
-status.TextSize = 10
+status.TextSize = 9
 status.TextWrapped = true
 status.Parent = panel
-corner(status, 7)
+addCorner(status, 7)
 
-local createBtn = Instance.new("TextButton")
-createBtn.Position = UDim2.fromOffset(14, 80)
-createBtn.Size = UDim2.new(1, -28, 0, 44)
-createBtn.BackgroundColor3 = P.emerald
-createBtn.Text = "CREATE MUSIC SYSTEM"
-createBtn.TextColor3 = P.text
-createBtn.Font = Enum.Font.GothamBold
-createBtn.TextSize = 12
-createBtn.BorderSizePixel = 0
-createBtn.Parent = panel
-corner(createBtn, 9)
+local buildBtn = Instance.new("TextButton")
+buildBtn.Position = UDim2.fromOffset(14, 136)
+buildBtn.Size = UDim2.new(1, -28, 0, 44)
+buildBtn.BackgroundColor3 = P.emerald
+buildBtn.Text = "BUILD ALL STRUCTURE"
+buildBtn.TextColor3 = P.text
+buildBtn.Font = Enum.Font.GothamBold
+buildBtn.TextSize = 12
+buildBtn.BorderSizePixel = 0
+buildBtn.Parent = panel
+addCorner(buildBtn, 9)
 
-toolBtn.MouseButton1Click:Connect(function() panel.Visible = not panel.Visible end)
+toolBtn.MouseButton1Click:Connect(function()
+	local pg = LocalPlayer:FindFirstChild("PlayerGui")
+	local builtGui = pg and pg:FindFirstChild("MusicSystem")
+	local builtWin = builtGui and builtGui:FindFirstChild("MainWindow")
+	if builtWin and not builtWin.Visible then
+		builtWin.Visible = true
+		panel.Visible = false
+		return
+	end
+	panel.Visible = not panel.Visible
+end)
 
-createBtn.MouseButton1Click:Connect(function()
-	createBtn.Text = "BUILDING..."
-	local gui = buildMusicSystemGui("MusicSystem")
-	local dest = saveToStarterGui(gui)
-	status.Text = "Tersimpan di: " .. dest
+buildBtn.MouseButton1Click:Connect(function()
+	buildBtn.Text = "BUILDING..."
+	local out = buildFullStructure()
+	status.Text = out
 	status.TextColor3 = UI.ok
-	createBtn.Text = "CREATED"
+	buildBtn.Text = "DONE"
 	task.wait(1.0)
-	createBtn.Text = "CREATE MUSIC SYSTEM"
+	buildBtn.Text = "BUILD ALL STRUCTURE"
 end)
