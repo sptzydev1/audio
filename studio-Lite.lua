@@ -1,4 +1,4 @@
--- ==== IKYY TXT -> SCREENGUI -> SL IMPORTER (COMPLETE)
+-- ==== IKYY TXT -> SCREENGUI -> SL IMPORTER (AUTO-PROP + CLEAN BUILD)
 
 if not game:IsLoaded() then
 	game.Loaded:Wait()
@@ -17,13 +17,10 @@ end
 
 local CoreDest = (pcall(function() return CoreGui.Name end) and CoreGui)
 	or LocalPlayer:WaitForChild("PlayerGui")
-local VERSION = "v20.0-TXT"
+local VERSION = "v20.1-AUTO-PROP"
 
 _G.MA_IMPORTER_SOURCES = _G.MA_IMPORTER_SOURCES or {}
 
--- ════════════════════════════════
---   PALETTE (White & Soft Gray)
--- ════════════════════════════════
 local C = {
 	bg0        = Color3.fromRGB(255, 255, 255),
 	bg1        = Color3.fromRGB(250, 250, 252),
@@ -32,9 +29,7 @@ local C = {
 	bg4        = Color3.fromRGB(230, 230, 236),
 	border     = Color3.fromRGB(215, 215, 222),
 	borderHi   = Color3.fromRGB(190, 190, 200),
-	borderGlow = Color3.fromRGB(220, 220, 228),
 	btnWhite   = Color3.fromRGB(242, 242, 246),
-	btnWhiteH  = Color3.fromRGB(228, 228, 235),
 	txt0       = Color3.fromRGB(15,  15,  15),
 	txt1       = Color3.fromRGB(25,  25,  25),
 	txt2       = Color3.fromRGB(55,  55,  55),
@@ -86,11 +81,7 @@ local function scanTxtDeep(folder, depth, results, seen)
 		if name:lower():match("%.txt$") and not seen[path] then
 			seen[path] = true
 			local raw = safeReadFile(path)
-			table.insert(results, {
-				name = name,
-				path = path,
-				sizeBytes = raw and #raw or 0,
-			})
+			table.insert(results, { name = name, path = path, sizeBytes = raw and #raw or 0 })
 		elseif looksFolder(path) then
 			scanTxtDeep(path, depth + 1, results, seen)
 		end
@@ -100,134 +91,243 @@ end
 local function scanTxtFiles()
 	local results, seen = {}, {}
 	for _, p in ipairs(SCAN_PATHS) do
-		if safeListFiles(p) then
-			scanTxtDeep(p, 0, results, seen)
-		end
+		if safeListFiles(p) then scanTxtDeep(p, 0, results, seen) end
 	end
 	table.sort(results, function(a, b) return a.name:lower() < b.name:lower() end)
 	return results
 end
 
 -- ════════════════════════════════
---   AUTO-DETECT TXT -> SCREENGUI
+--   VALUE & PROPERTY PARSER
 -- ════════════════════════════════
 local UI_CLASSES = {
-	Frame = true,
-	TextLabel = true,
-	TextButton = true,
-	ImageLabel = true,
-	ImageButton = true,
-	ScrollingFrame = true,
-	ViewportFrame = true,
-	CanvasGroup = true,
-	UIListLayout = true,
-	UIGridLayout = true,
-	UICorner = true,
-	UIStroke = true,
-	UIGradient = true,
-	UIPadding = true,
-	UIAspectRatioConstraint = true,
+	Frame = true, TextLabel = true, TextButton = true,
+	ImageLabel = true, ImageButton = true, ScrollingFrame = true,
+	ViewportFrame = true, CanvasGroup = true, TextBox = true,
+	UIListLayout = true, UIGridLayout = true, UIPageLayout = true,
+	UICorner = true, UIStroke = true, UIGradient = true,
+	UIPadding = true, UIAspectRatioConstraint = true, UIScale = true,
 }
 
+local function trim(s)
+	return tostring(s or ""):match("^%s*(.-)%s*$")
+end
+
+local function parseEnum(expr)
+	local enumName, itemName = expr:match("^Enum%.([%w_]+)%.([%w_]+)$")
+	if not enumName or not itemName then return nil end
+	local enumObj = Enum[enumName]
+	return enumObj and enumObj[itemName] or nil
+end
+
+local function parseValue(raw)
+	raw = trim(raw):gsub(",$", "")
+	if raw == "" then return nil end
+
+	if raw == "true" then return true end
+	if raw == "false" then return false end
+
+	local num = tonumber(raw)
+	if num ~= nil then return num end
+
+	local quoted = raw:match("^[\"'](.-)[\"']$")
+	if quoted ~= nil then return quoted end
+
+	if raw:sub(1, 5) == "Enum." then
+		return parseEnum(raw)
+	end
+
+	local sx, ox, sy, oy = raw:match("^UDim2%.new%s*%(([^,]+),([^,]+),([^,]+),([^%)]+)%)$")
+	if sx then
+		return UDim2.new(tonumber(trim(sx)) or 0, tonumber(trim(ox)) or 0, tonumber(trim(sy)) or 0, tonumber(trim(oy)) or 0)
+	end
+
+	local fx, fy = raw:match("^UDim2%.fromOffset%s*%(([^,]+),([^%)]+)%)$")
+	if fx then
+		return UDim2.fromOffset(tonumber(trim(fx)) or 0, tonumber(trim(fy)) or 0)
+	end
+
+	local scx, scy = raw:match("^UDim2%.fromScale%s*%(([^,]+),([^%)]+)%)$")
+	if scx then
+		return UDim2.fromScale(tonumber(trim(scx)) or 0, tonumber(trim(scy)) or 0)
+	end
+
+	local us, uo = raw:match("^UDim%.new%s*%(([^,]+),([^%)]+)%)$")
+	if us then
+		return UDim.new(tonumber(trim(us)) or 0, tonumber(trim(uo)) or 0)
+	end
+
+	local vx, vy = raw:match("^Vector2%.new%s*%(([^,]+),([^%)]+)%)$")
+	if vx then
+		return Vector2.new(tonumber(trim(vx)) or 0, tonumber(trim(vy)) or 0)
+	end
+
+	local r, g, b = raw:match("^Color3%.fromRGB%s*%(([^,]+),([^,]+),([^%)]+)%)$")
+	if r then
+		return Color3.fromRGB(tonumber(trim(r)) or 255, tonumber(trim(g)) or 255, tonumber(trim(b)) or 255)
+	end
+
+	local hex = raw:match("^Color3%.fromHex%s*%([\"']?#?([%x]+)[\"']?%)$")
+	if hex then
+		return Color3.fromHex(hex)
+	end
+
+	return raw
+end
+
+local PROP_ALIASES = {
+	BackgroundColor = "BackgroundColor3",
+	BorderColor = "BorderColor3",
+	TextColor = "TextColor3",
+	ImageColor = "ImageColor3",
+	CornerRadius = "CornerRadius",
+	Thickness = "Thickness",
+	Color = "Color",
+	Padding = "Padding",
+}
+
+local function applyProperty(inst, propName, rawVal)
+	if not inst or not propName then return end
+	local name = PROP_ALIASES[propName] or propName
+	if name == "Name" or name == "Parent" then return end
+
+	local val = parseValue(rawVal)
+	if val == nil then return end
+
+	pcall(function()
+		if name == "CornerRadius" and inst:IsA("UICorner") and typeof(val) == "UDim" then
+			inst.CornerRadius = val
+		elseif name == "Padding" and inst:IsA("UIListLayout") and typeof(val) == "UDim" then
+			inst.Padding = val
+		elseif name == "Padding" and inst:IsA("UIPadding") and typeof(val) == "UDim" then
+			inst.PaddingTop = val
+			inst.PaddingBottom = val
+			inst.PaddingLeft = val
+			inst.PaddingRight = val
+		else
+			inst[name] = val
+		end
+	end)
+end
+
 local function extractGuiName(fileInfo, content)
-	local fromMarker = content:match("^%-%-%-%s*SCREENGUI%s*:%s*(.-)%s*%-%-%-")
+	local marker = content:match("^%-%-%-%s*SCREENGUI%s*:%s*(.-)%s*%-%-%-")
 		or content:match("\n%-%-%-%s*SCREENGUI%s*:%s*(.-)%s*%-%-%-")
 		or content:match("^%-%-%-%s*GUI%s*:%s*(.-)%s*%-%-%-")
 		or content:match("\n%-%-%-%s*GUI%s*:%s*(.-)%s*%-%-%-")
-	if fromMarker and fromMarker ~= "" then
-		return fromMarker
-	end
+	if marker and trim(marker) ~= "" then return trim(marker) end
 
-	local fromAssign = content:match("ScreenGui%.Name%s*=%s*[\"'](.-)[\"']")
+	local assign = content:match("ScreenGui%.Name%s*=%s*[\"'](.-)[\"']")
 		or content:match("gui%.Name%s*=%s*[\"'](.-)[\"']")
-	if fromAssign and fromAssign ~= "" then
-		return fromAssign
-	end
+	if assign and trim(assign) ~= "" then return trim(assign) end
 
-	local clean = fileInfo.name:gsub("%.txt$", "")
-	return clean ~= "" and clean or "ImportedGui"
+	local base = fileInfo.name:gsub("%.txt$", "")
+	return base ~= "" and base or "ImportedGui"
 end
 
 local function mapMarkerClass(rawTag)
 	local u = rawTag:upper()
-	if u == "TEXTLABEL" then return "TextLabel" end
-	if u == "TEXTBUTTON" then return "TextButton" end
-	if u == "IMAGELABEL" then return "ImageLabel" end
-	if u == "IMAGEBUTTON" then return "ImageButton" end
-	if u == "SCROLLINGFRAME" then return "ScrollingFrame" end
-	if u == "VIEWPORTFRAME" then return "ViewportFrame" end
-	if u == "CANVASGROUP" then return "CanvasGroup" end
-	if u == "UICORNER" then return "UICorner" end
-	if u == "UISTROKE" then return "UIStroke" end
-	if u == "UIGRADIENT" then return "UIGradient" end
-	if u == "UIPADDING" then return "UIPadding" end
-	if u == "UILISTLAYOUT" then return "UIListLayout" end
-	if u == "UIGRIDLAYOUT" then return "UIGridLayout" end
-	if u == "FRAME" or u == "CARD" or u == "BAR" or u == "OVERLAY" or u == "UI" then
-		return "Frame"
-	end
-	return nil
+	local map = {
+		FRAME = "Frame", CARD = "Frame", BAR = "Frame", OVERLAY = "Frame", UI = "Frame",
+		TEXTLABEL = "TextLabel", TEXTBUTTON = "TextButton", TEXTBOX = "TextBox",
+		IMAGELABEL = "ImageLabel", IMAGEBUTTON = "ImageButton",
+		SCROLLINGFRAME = "ScrollingFrame", VIEWPORTFRAME = "ViewportFrame", CANVASGROUP = "CanvasGroup",
+		UICORNER = "UICorner", UISTROKE = "UIStroke", UIGRADIENT = "UIGradient",
+		UIPADDING = "UIPadding", UILISTLAYOUT = "UIListLayout", UIGRIDLAYOUT = "UIGridLayout",
+		UISCALE = "UIScale",
+	}
+	return map[u]
 end
 
-local function detectNodesFromContent(content)
+local function parseNodesAndProps(content)
 	local nodes = {}
-	local seen = {}
+	local byVar = {}
+	local byName = {}
+	local current = nil
 
-	local function addNode(name, className, parentName)
-		if not name or name == "" then return end
-		local safeClass = UI_CLASSES[className] and className or "Frame"
-		local key = tostring(parentName or "") .. ">" .. name .. ":" .. safeClass
-		if seen[key] then return end
-		seen[key] = true
-		table.insert(nodes, {
-			name = name,
-			className = safeClass,
-			parentName = parentName,
-		})
+	local function ensureNode(varKey, name, className, parentKey)
+		local cls = UI_CLASSES[className] and className or "Frame"
+		local key = varKey or name
+		if byVar[key] then
+			current = byVar[key]
+			if name and name ~= "" then current.name = name end
+			if parentKey and parentKey ~= "" then current.parentKey = parentKey end
+			return current
+		end
+		local node = {
+			key = key,
+			name = (name and name ~= "") and name or key,
+			className = cls,
+			parentKey = parentKey,
+			props = {},
+		}
+		table.insert(nodes, node)
+		byVar[key] = node
+		byName[node.name] = node
+		current = node
+		return node
 	end
 
-	-- 1) Marker eksplisit: --- FRAME: Nama --- atau --- TEXTBUTTON: Nama (Parent) ---
+	-- Pass 1: Deteksi Instance.new & marker blok
 	for line in (content .. "\n"):gmatch("(.-)\r?\n") do
-		local cls, name, parent = line:match("^%-%-%-%s*([%a_]+)%s*:%s*([^%(%-%r\n]+)%s*%(([^%)]+)%)%s*%-%-%-$")
-		if cls and name then
-			local mapped = mapMarkerClass(cls)
+		local mCls, mName, mParent = line:match("^%-%-%-%s*([%a_]+)%s*:%s*([^%(%-%r\n]+)%s*%(([^%)]+)%)%s*%-%-%-$")
+		if mCls and mName then
+			local mapped = mapMarkerClass(mCls)
 			if mapped then
-				addNode(name:match("^%s*(.-)%s*$"), mapped, parent:match("^%s*(.-)%s*$"))
+				ensureNode(trim(mName), trim(mName), mapped, trim(mParent))
 			end
 		else
-			cls, name = line:match("^%-%-%-%s*([%a_]+)%s*:%s*(.-)%s*%-%-%-$")
-			if cls and name then
-				local u = cls:upper()
+			mCls, mName = line:match("^%-%-%-%s*([%a_]+)%s*:%s*(.-)%s*%-%-%-$")
+			if mCls and mName then
+				local u = mCls:upper()
 				if u ~= "GUI" and u ~= "SCREENGUI" then
-					local mapped = mapMarkerClass(cls)
+					local mapped = mapMarkerClass(mCls)
 					if mapped then
-						addNode(name:match("^%s*(.-)%s*$"), mapped, nil)
+						ensureNode(trim(mName), trim(mName), mapped, nil)
 					end
+				end
+			end
+		end
+
+		local varName, cls = line:match("([%w_]+)%s*=%s*Instance%.new%s*%(%s*[\"']([%w_]+)[\"']%s*%)")
+		if varName and cls and UI_CLASSES[cls] then
+			ensureNode(varName, varName, cls, nil)
+		end
+
+		local pKey, pName, pVal = line:match("^%s*([%w_]+)%.([%w_]+)%s*=%s*(.+)$")
+		if pKey and pName and pVal then
+			local target = byVar[pKey] or byName[pKey]
+			if target then
+				if pName == "Name" then
+					local parsedName = parseValue(pVal)
+					if type(parsedName) == "string" and parsedName ~= "" then
+						target.name = parsedName
+						byName[parsedName] = target
+					end
+				elseif pName == "Parent" then
+					local pTrim = trim(pVal):gsub(",$", "")
+					local pQuoted = pTrim:match("^[\"'](.-)[\"']$")
+					target.parentKey = pQuoted or pTrim
+				else
+					target.props[pName] = pVal
+				end
+			end
+		elseif current then
+			local propName, propVal = line:match("^%s*([%w_]+)%s*[:=]%s*(.+)$")
+			if propName and propVal and not propName:match("^%-%-") then
+				if propName == "Parent" then
+					current.parentKey = trim(propVal):gsub(",$", "")
+				elseif propName == "Name" then
+					local pn = parseValue(propVal)
+					if type(pn) == "string" and pn ~= "" then current.name = pn end
+				else
+					current.props[propName] = propVal
 				end
 			end
 		end
 	end
 
-	-- 2) Pola Instance.new("ClassName") + .Name = "Nama"
-	for varName, cls in content:gmatch("([%w_]+)%s*=%s*Instance%.new%s*%(%s*[\"']([%w_]+)[\"']%s*%)") do
-		if UI_CLASSES[cls] then
-			local instName = content:match(varName .. "%.Name%s*=%s*[\"'](.-)[\"']")
-			if instName and instName ~= "" then
-				local parentVar = content:match(varName .. "%.Parent%s*=%s*([%w_]+)")
-				local parentName = parentVar and content:match(parentVar .. "%.Name%s*=%s*[\"'](.-)[\"']") or nil
-				addNode(instName, cls, parentName)
-			end
-		end
-	end
-
-	-- 3) Pola key literal di dump/tabel: ["Nama"] =
-	for key in content:gmatch("%[\"([%w_]+)\"%]%s*=") do
-		if not key:match("^On") and #key <= 40 then
-			addNode(key, "Frame", nil)
-		end
-	end
-
-	return nodes
+	return nodes, byVar, byName
 end
 
 local function applyAccurateGuiProps(gui)
@@ -242,9 +342,11 @@ local function buildScreenGuiFromTxt(fileInfo, content)
 	gui.Name = extractGuiName(fileInfo, content)
 	applyAccurateGuiProps(gui)
 
-	local created = {}
-	local nodes = detectNodesFromContent(content)
+	local nodes, byVar, byName = parseNodesAndProps(content)
+	local instancesByKey = {}
+	local instancesByName = {}
 
+	-- Buat semua instance + terapkan properti
 	for i, node in ipairs(nodes) do
 		local inst = Instance.new(node.className)
 		inst.Name = node.name
@@ -252,18 +354,33 @@ local function buildScreenGuiFromTxt(fileInfo, content)
 		if inst:IsA("GuiObject") then
 			inst.Active = true
 			inst.BorderSizePixel = 0
-			inst.Size = UDim2.fromOffset(220, 90)
-			inst.Position = UDim2.fromOffset(40 + ((i - 1) * 12), 40 + ((i - 1) * 12))
-			if inst:IsA("TextLabel") or inst:IsA("TextButton") then
-				inst.Text = node.name
-				inst.Font = Enum.Font.Gotham
-				inst.TextSize = 12
-			end
+			inst.ZIndex = i
 		end
 
-		local parent = (node.parentName and created[node.parentName]) or gui
-		inst.Parent = parent
-		created[node.name] = inst
+		for propName, rawVal in pairs(node.props) do
+			applyProperty(inst, propName, rawVal)
+		end
+
+		instancesByKey[node.key] = inst
+		instancesByName[node.name] = inst
+	end
+
+	-- Susun hierarchy rapi
+	for _, node in ipairs(nodes) do
+		local inst = instancesByKey[node.key]
+		if inst then
+			local parentInst = gui
+			if node.parentKey then
+				local pKey = node.parentKey:match("([%w_]+)$") or node.parentKey
+				parentInst = instancesByKey[node.parentKey]
+					or instancesByKey[pKey]
+					or instancesByName[node.parentKey]
+					or instancesByName[pKey]
+					or gui
+			end
+			if parentInst == inst then parentInst = gui end
+			inst.Parent = parentInst
+		end
 	end
 
 	gui:SetAttribute("DetectedNodeCount", #nodes)
@@ -412,7 +529,7 @@ mainCard.Parent = Panel
 corner(mainCard, 12)
 
 lbl(mainCard, "IKYY TXT -> SL", UDim2.new(1, -52, 0, 18), UDim2.new(0, 12, 0, 10), C.txt0, 12, "GothamBold", "Left")
-lbl(mainCard, "TXT -> SCREENGUI -> SL (" .. VERSION .. ")", UDim2.new(1, -52, 0, 11), UDim2.new(0, 12, 0, 27), C.txt2, 8, "Gotham", "Left")
+lbl(mainCard, "AUTO-PROP SCREENGUI -> SL (" .. VERSION .. ")", UDim2.new(1, -52, 0, 11), UDim2.new(0, 12, 0, 27), C.txt2, 8, "Gotham", "Left")
 
 local CloseBtn = mkBtn(Panel, "X", UDim2.new(0, 26, 0, 26), UDim2.new(1, -36, 0, 9), C.bg2, C.txt0, 11)
 corner(CloseBtn, 6)
@@ -525,7 +642,7 @@ local function rebuildList(files)
 					return
 				end
 
-				statusLbl.Text = "Building ScreenGui..."
+				statusLbl.Text = "Building ScreenGui + Props..."
 				local gui, nodeCount = buildScreenGuiFromTxt(f, raw)
 
 				statusLbl.Text = "Importing to SL..."
@@ -533,7 +650,7 @@ local function rebuildList(files)
 
 				importedCount += 1
 				countLbl.Text = string.format("FILES: %d | IMPORTED: %d", #files, importedCount)
-				statusLbl.Text = string.format("OK (%d nodes) -> %s", nodeCount, destPath)
+				statusLbl.Text = string.format("OK (%d props/nodes) -> %s", nodeCount, destPath)
 				statusLbl.TextColor3 = C.ok
 				runBtn.Text = "DONE"
 				task.wait(1.2)
@@ -604,4 +721,4 @@ Panel.InputEnded:Connect(function(i)
 end)
 
 togglePanel(true)
-print("[IKYY Studio] TXT -> ScreenGui -> SL Importer ready!")
+print("[IKYY Studio] TXT -> ScreenGui -> SL Importer " .. VERSION .. " ready!")
