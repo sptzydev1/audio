@@ -1,4 +1,4 @@
--- ==== IKYY TXT -> SCREENGUI -> SL IMPORTER
+-- ==== IKYY TXT -> SCREENGUI -> SL IMPORTER (COMPLETE)
 
 if not game:IsLoaded() then
 	game.Loaded:Wait()
@@ -21,6 +21,9 @@ local VERSION = "v20.0-TXT"
 
 _G.MA_IMPORTER_SOURCES = _G.MA_IMPORTER_SOURCES or {}
 
+-- ════════════════════════════════
+--   PALETTE (White & Soft Gray)
+-- ════════════════════════════════
 local C = {
 	bg0        = Color3.fromRGB(255, 255, 255),
 	bg1        = Color3.fromRGB(250, 250, 252),
@@ -44,7 +47,7 @@ local slFolder    = ReplicatedStorage:FindFirstChild("StudioLiteFolder")
 local serverFuncs = slFolder and slFolder:FindFirstChild("ServerFunctions")
 
 -- ════════════════════════════════
---   TXT SCANNER (KHUSUS .TXT)
+--   TXT SCANNER
 -- ════════════════════════════════
 local function safeReadFile(p)
 	if type(readfile) ~= "function" then return nil end
@@ -106,173 +109,197 @@ local function scanTxtFiles()
 end
 
 -- ════════════════════════════════
---   TXT -> SCREENGUI PARSER & BUILDER
+--   AUTO-DETECT TXT -> SCREENGUI
 -- ════════════════════════════════
-local function inferScriptClass(name, code)
-	local lowerName = name:lower()
-	if lowerName:find("module") or code:match("return%s*{") then
-		return "ModuleScript"
+local UI_CLASSES = {
+	Frame = true,
+	TextLabel = true,
+	TextButton = true,
+	ImageLabel = true,
+	ImageButton = true,
+	ScrollingFrame = true,
+	ViewportFrame = true,
+	CanvasGroup = true,
+	UIListLayout = true,
+	UIGridLayout = true,
+	UICorner = true,
+	UIStroke = true,
+	UIGradient = true,
+	UIPadding = true,
+	UIAspectRatioConstraint = true,
+}
+
+local function extractGuiName(fileInfo, content)
+	local fromMarker = content:match("^%-%-%-%s*SCREENGUI%s*:%s*(.-)%s*%-%-%-")
+		or content:match("\n%-%-%-%s*SCREENGUI%s*:%s*(.-)%s*%-%-%-")
+		or content:match("^%-%-%-%s*GUI%s*:%s*(.-)%s*%-%-%-")
+		or content:match("\n%-%-%-%s*GUI%s*:%s*(.-)%s*%-%-%-")
+	if fromMarker and fromMarker ~= "" then
+		return fromMarker
 	end
-	if lowerName:find("local") or code:match("UserInputService") or code:match("LocalPlayer") then
-		return "LocalScript"
+
+	local fromAssign = content:match("ScreenGui%.Name%s*=%s*[\"'](.-)[\"']")
+		or content:match("gui%.Name%s*=%s*[\"'](.-)[\"']")
+	if fromAssign and fromAssign ~= "" then
+		return fromAssign
 	end
-	return "Script"
+
+	local clean = fileInfo.name:gsub("%.txt$", "")
+	return clean ~= "" and clean or "ImportedGui"
 end
 
-local function parseTxtEntries(content)
-	local entries = {}
-	local currentClass, currentName, buf = nil, nil, {}
-
-	local function flush()
-		if currentClass and currentName then
-			table.insert(entries, {
-				className = currentClass,
-				name = currentName,
-				source = table.concat(buf, "\n"),
-			})
-		end
-		buf = {}
+local function mapMarkerClass(rawTag)
+	local u = rawTag:upper()
+	if u == "TEXTLABEL" then return "TextLabel" end
+	if u == "TEXTBUTTON" then return "TextButton" end
+	if u == "IMAGELABEL" then return "ImageLabel" end
+	if u == "IMAGEBUTTON" then return "ImageButton" end
+	if u == "SCROLLINGFRAME" then return "ScrollingFrame" end
+	if u == "VIEWPORTFRAME" then return "ViewportFrame" end
+	if u == "CANVASGROUP" then return "CanvasGroup" end
+	if u == "UICORNER" then return "UICorner" end
+	if u == "UISTROKE" then return "UIStroke" end
+	if u == "UIGRADIENT" then return "UIGradient" end
+	if u == "UIPADDING" then return "UIPadding" end
+	if u == "UILISTLAYOUT" then return "UIListLayout" end
+	if u == "UIGRIDLAYOUT" then return "UIGridLayout" end
+	if u == "FRAME" or u == "CARD" or u == "BAR" or u == "OVERLAY" or u == "UI" then
+		return "Frame"
 	end
+	return nil
+end
 
-	for line in (content .. "\n"):gmatch("(.-)\r?\n") do
-		local tag, itemName = line:match("^%-%-%-%s*([%a]+)%s*:%s*(.-)%s*%-%-%-$")
-		if tag then
-			flush()
-			local t = tag:upper()
-			currentClass = (t == "LOCAL" or t == "LOCALSCRIPT") and "LocalScript"
-				or (t == "MODULE" or t == "MODULESCRIPT") and "ModuleScript"
-				or (t == "SCRIPT") and "Script"
-				or (t == "GUI" or t == "SCREENGUI") and "ScreenGui"
-				or "LocalScript"
-			currentName = itemName ~= "" and itemName or ("Imported_" .. tostring(#entries + 1))
-		else
-			table.insert(buf, line)
-		end
-	end
-	flush()
+local function detectNodesFromContent(content)
+	local nodes = {}
+	local seen = {}
 
-	if #entries == 0 then
-		table.insert(entries, {
-			className = inferScriptClass("ImportedTxt", content),
-			name = "ImportedTxt",
-			source = content,
+	local function addNode(name, className, parentName)
+		if not name or name == "" then return end
+		local safeClass = UI_CLASSES[className] and className or "Frame"
+		local key = tostring(parentName or "") .. ">" .. name .. ":" .. safeClass
+		if seen[key] then return end
+		seen[key] = true
+		table.insert(nodes, {
+			name = name,
+			className = safeClass,
+			parentName = parentName,
 		})
 	end
 
-	return entries
-end
-
-local function buildScreenGuiFromTxt(fileInfo, content)
-	local guiName = fileInfo.name:gsub("%.txt$", "")
-	local entries = parseTxtEntries(content)
-
-	local gui = Instance.new("ScreenGui")
-	gui.Name = guiName ~= "" and guiName or "IKYY_TxtGui"
-	gui.ResetOnSpawn = false
-	gui.IgnoreGuiInset = true
-	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-
-	local scriptsFolder = Instance.new("Folder")
-	scriptsFolder.Name = "DetectedScripts"
-	scriptsFolder.Parent = gui
-
-	local scriptCount = 0
-	for _, entry in ipairs(entries) do
-		if entry.className == "ScreenGui" then
-			gui.Name = entry.name
+	-- 1) Marker eksplisit: --- FRAME: Nama --- atau --- TEXTBUTTON: Nama (Parent) ---
+	for line in (content .. "\n"):gmatch("(.-)\r?\n") do
+		local cls, name, parent = line:match("^%-%-%-%s*([%a_]+)%s*:%s*([^%(%-%r\n]+)%s*%(([^%)]+)%)%s*%-%-%-$")
+		if cls and name then
+			local mapped = mapMarkerClass(cls)
+			if mapped then
+				addNode(name:match("^%s*(.-)%s*$"), mapped, parent:match("^%s*(.-)%s*$"))
+			end
 		else
-			local inst = Instance.new(entry.className)
-			inst.Name = entry.name
-			inst.Parent = scriptsFolder
-			_G.MA_IMPORTER_SOURCES[inst] = entry.source
-			scriptCount += 1
+			cls, name = line:match("^%-%-%-%s*([%a_]+)%s*:%s*(.-)%s*%-%-%-$")
+			if cls and name then
+				local u = cls:upper()
+				if u ~= "GUI" and u ~= "SCREENGUI" then
+					local mapped = mapMarkerClass(cls)
+					if mapped then
+						addNode(name:match("^%s*(.-)%s*$"), mapped, nil)
+					end
+				end
+			end
 		end
 	end
 
-	return gui, scriptCount
+	-- 2) Pola Instance.new("ClassName") + .Name = "Nama"
+	for varName, cls in content:gmatch("([%w_]+)%s*=%s*Instance%.new%s*%(%s*[\"']([%w_]+)[\"']%s*%)") do
+		if UI_CLASSES[cls] then
+			local instName = content:match(varName .. "%.Name%s*=%s*[\"'](.-)[\"']")
+			if instName and instName ~= "" then
+				local parentVar = content:match(varName .. "%.Parent%s*=%s*([%w_]+)")
+				local parentName = parentVar and content:match(parentVar .. "%.Name%s*=%s*[\"'](.-)[\"']") or nil
+				addNode(instName, cls, parentName)
+			end
+		end
+	end
+
+	-- 3) Pola key literal di dump/tabel: ["Nama"] =
+	for key in content:gmatch("%[\"([%w_]+)\"%]%s*=") do
+		if not key:match("^On") and #key <= 40 then
+			addNode(key, "Frame", nil)
+		end
+	end
+
+	return nodes
+end
+
+local function applyAccurateGuiProps(gui)
+	gui.ResetOnSpawn = false
+	gui.IgnoreGuiInset = true
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	gui.Enabled = true
+end
+
+local function buildScreenGuiFromTxt(fileInfo, content)
+	local gui = Instance.new("ScreenGui")
+	gui.Name = extractGuiName(fileInfo, content)
+	applyAccurateGuiProps(gui)
+
+	local created = {}
+	local nodes = detectNodesFromContent(content)
+
+	for i, node in ipairs(nodes) do
+		local inst = Instance.new(node.className)
+		inst.Name = node.name
+
+		if inst:IsA("GuiObject") then
+			inst.Active = true
+			inst.BorderSizePixel = 0
+			inst.Size = UDim2.fromOffset(220, 90)
+			inst.Position = UDim2.fromOffset(40 + ((i - 1) * 12), 40 + ((i - 1) * 12))
+			if inst:IsA("TextLabel") or inst:IsA("TextButton") then
+				inst.Text = node.name
+				inst.Font = Enum.Font.Gotham
+				inst.TextSize = 12
+			end
+		end
+
+		local parent = (node.parentName and created[node.parentName]) or gui
+		inst.Parent = parent
+		created[node.name] = inst
+	end
+
+	gui:SetAttribute("DetectedNodeCount", #nodes)
+	gui:SetAttribute("SourceLength", #content)
+	_G.MA_IMPORTER_SOURCES[gui] = content
+
+	return gui, #nodes
 end
 
 -- ════════════════════════════════
 --   IMPORT KE STUDIO LITE (SL)
 -- ════════════════════════════════
-local SL_CACHE = {}
-
 local function applySLProperties(root)
 	if not root then return end
 	for _, desc in ipairs(root:GetDescendants()) do
 		pcall(function()
-			if desc:IsA("BasePart") then
+			if desc:IsA("BasePart") or desc:IsA("MeshPart") then
 				desc.Anchored = true
 				desc.CastShadow = false
-			elseif desc:IsA("MeshPart") then
-				desc.Anchored = true
-				desc.CastShadow = false
+			elseif desc:IsA("GuiObject") then
+				desc.Active = true
 			end
 		end)
 	end
-end
-
-local function injectSLScriptUI(scr)
-	if not scr or not scr:IsA("LuaSourceContainer") or not serverFuncs then return end
-	local src = _G.MA_IMPORTER_SOURCES[scr] or ""
-	if #src > 150000 then
-		src = string.sub(src, 1, 150000) .. "\n-- [TERPOTONG]"
-	end
-
-	local map = {
-		Script = "InsertScriptScript",
-		LocalScript = "InsertLocalScriptLocalScript",
-		ModuleScript = "InsertModuleScriptModuleScript",
-	}
-	local assetName = map[scr.ClassName]
-	if not assetName then return end
-
-	if not SL_CACHE[assetName] then
-		pcall(function()
-			serverFuncs:InvokeServer("LoadAssetToPlayerGui", assetName)
-			local guiF = LocalPlayer:WaitForChild("PlayerGui"):WaitForChild(assetName, 3)
-			if guiF then
-				SL_CACHE[assetName] = {}
-				for _, c in ipairs(guiF:GetChildren()) do
-					table.insert(SL_CACHE[assetName], c:Clone())
-				end
-				serverFuncs:InvokeServer("ClearAssetFromPlayerGui", assetName)
-			end
-		end)
-	end
-
-	if not SL_CACHE[assetName] then return end
-	pcall(function()
-		for _, c in ipairs(SL_CACHE[assetName]) do
-			c:Clone().Parent = scr
-		end
-		local tb = scr:FindFirstChild("SL_CodeTextBox")
-		if tb then tb.Text = src end
-		if scr.ClassName == "ModuleScript" then
-			local ro = scr:FindFirstChild("SL_1ReadOnly")
-			if ro then
-				ro.ContentText = src
-				ro.Text = src
-			end
-		end
-	end)
 end
 
 local function importGuiToSL(gui)
+	applyAccurateGuiProps(gui)
 	applySLProperties(gui)
+
 	local targetFolder = slFolder and slFolder:FindFirstChild("ImportedGuis")
 	local dest = targetFolder or LocalPlayer:WaitForChild("PlayerGui")
 
 	local old = dest:FindFirstChild(gui.Name)
 	if old then old:Destroy() end
 	gui.Parent = dest
-
-	for _, desc in ipairs(gui:GetDescendants()) do
-		if desc:IsA("LuaSourceContainer") then
-			pcall(injectSLScriptUI, desc)
-			task.wait(0.02)
-		end
-	end
 
 	return dest:GetFullName()
 end
@@ -499,14 +526,14 @@ local function rebuildList(files)
 				end
 
 				statusLbl.Text = "Building ScreenGui..."
-				local gui, scriptCount = buildScreenGuiFromTxt(f, raw)
+				local gui, nodeCount = buildScreenGuiFromTxt(f, raw)
 
 				statusLbl.Text = "Importing to SL..."
 				local destPath = importGuiToSL(gui)
 
 				importedCount += 1
 				countLbl.Text = string.format("FILES: %d | IMPORTED: %d", #files, importedCount)
-				statusLbl.Text = string.format("OK (%d scripts) -> %s", scriptCount, destPath)
+				statusLbl.Text = string.format("OK (%d nodes) -> %s", nodeCount, destPath)
 				statusLbl.TextColor3 = C.ok
 				runBtn.Text = "DONE"
 				task.wait(1.2)
