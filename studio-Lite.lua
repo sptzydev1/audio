@@ -1,4 +1,4 @@
--- ==== IKYY TXT -> SCREENGUI -> SL IMPORTER (COMPLETE v20.3-EXEC-BUNDLE)
+-- ==== IKYY TXT -> SCREENGUI -> SL IMPORTER (COMPLETE v20.4-RESILIENT-BUNDLE)
 
 if not game:IsLoaded() then
 	game.Loaded:Wait()
@@ -16,7 +16,7 @@ end
 
 local CoreDest = (pcall(function() return CoreGui.Name end) and CoreGui)
 	or LocalPlayer:WaitForChild("PlayerGui")
-local VERSION = "v20.3-EXEC-BUNDLE"
+local VERSION = "v20.4-RESILIENT-BUNDLE"
 
 _G.MA_IMPORTER_SOURCES = _G.MA_IMPORTER_SOURCES or {}
 _G.MA_IMPORTER_BUNDLES = _G.MA_IMPORTER_BUNDLES or {}
@@ -96,33 +96,66 @@ local function scanTxtFiles()
 end
 
 -- ════════════════════════════════
---   BUNDLE SANITIZER & RUNNER
+--   RESILIENT BUNDLE PARSER & RUNNER
 -- ════════════════════════════════
 local function isBundledLuauTxt(content)
 	return content:find("object%.", 1, false) ~= nil
 		or content:find("CenzMusicBoot", 1, true) ~= nil
 		or content:find("devirt:", 1, true) ~= nil
+		or content:find("fn%d+%s*=", 1, false) ~= nil
 end
 
 local function sanitizeBundleSource(rawSource)
 	local src = tostring(rawSource or "")
+	-- Buang BOM & null bytes yang sering memicu Malformed string
+	src = src:gsub("^\239\187\191", ""):gsub("%z", "")
+	-- Normalisasi CRLF
+	src = src:gsub("\r\n", "\n")
+	-- Hapus blok boot gate agar tidak hang
 	src = src:gsub("CenzMusicBoot.-InvokeServer%b()%s*", "")
 	src = src:gsub("local%s+fn2%s*=.-end%s*", "", 1)
 	src = src:gsub("local%s+fn3%s*=.-end%s*", "", 1)
+	-- Patch devirt error
 	src = src:gsub(
 		'error%s*%(%s*["\']devirt:[^"\']*["\']%s*%)',
 		'warn("[IKYY-EXEC] devirt branch bypassed")'
 	)
+	-- Perbaiki string literal terpotong di akhir baris (mis. `..."\n` -> `""\n`)
+	local fixedLines = {}
+	for line in (src .. "\n"):gmatch("(.-)\n") do
+		local quoteCount = select(2, line:gsub('"', ""))
+		if quoteCount % 2 == 1 and not line:match("%[%[") then
+			line = line .. '"'
+		end
+		table.insert(fixedLines, line)
+	end
+	src = table.concat(fixedLines, "\n")
+
 	if src:match("object%.LibraryView%s*=%s*function") and not src:match("end%s*$") then
 		src = src .. "\nend"
 	end
 	return src
 end
 
+local function compileWithSandbox(code, chunkName, env)
+	local loader = loadstring or load
+	local fn, err = loader(code, chunkName)
+	if not fn then
+		return nil, tostring(err)
+	end
+	if setfenv then pcall(setfenv, fn, env) end
+	local ok, runErr = pcall(fn)
+	if not ok then
+		return nil, "RUNTIME: " .. tostring(runErr)
+	end
+	return fn, nil
+end
+
 local function executeBundleTxt(fileInfo, content, executeModules)
 	local cleaned = sanitizeBundleSource(content)
 	local modules = {}
 	local registry = {}
+	local compileErrors = {}
 
 	local objectProxy = setmetatable({}, {
 		__index = function(self, name)
@@ -145,37 +178,43 @@ local function executeBundleTxt(fileInfo, content, executeModules)
 		},
 	}, { __index = baseEnv })
 
-	local loader = loadstring or load
-	local chunk, compileErr = loader(cleaned)
-	local execStatus = "SKIPPED"
+	-- 1) Coba compile seluruh bundle dulu
+	local _, fullErr = compileWithSandbox(cleaned, "@bundle:" .. fileInfo.name, env)
 
-	if not chunk then
-		execStatus = "COMPILE_ERR: " .. tostring(compileErr)
-	else
-		if setfenv then pcall(setfenv, chunk, env) end
-		local ok, runErr = pcall(chunk)
-		if not ok then
-			execStatus = "RUNTIME_ERR: " .. tostring(runErr)
-		else
-			execStatus = "LOADED"
-			if executeModules then
-				for modName, modFn in pairs(modules) do
-					if type(modFn) == "function" then
-						pcall(modFn, function() end)
-					end
-				end
-				execStatus = "EXECUTED"
+	-- 2) Jika gagal (mis. ada string rusak di baris tertentu), ekstrak & compile per modul object.<Name>
+	local extractedCount = 0
+	if fullErr then
+		for modName, fnHead, body in cleaned:gmatch("(object%.([%w_]+)%s*=%s*function%s*%b())(.-)(\nend)") do
+			extractedCount += 1
+			local modCode = "local object = arguments_object or object\n" .. fnHead .. body .. "\nend"
+			local _, modErr = compileWithSandbox(modCode, "@mod:" .. modName, env)
+			if modErr then
+				table.insert(compileErrors, modName .. ": " .. modErr)
 			end
 		end
 	end
 
-	local modCount = 0
-	local modNames = {}
-	for k in pairs(modules) do
-		modCount += 1
-		table.insert(modNames, k)
+	local modCount, modNames = 0, {}
+	for k, v in pairs(modules) do
+		if type(v) == "function" then
+			modCount += 1
+			table.insert(modNames, k)
+			if executeModules then
+				pcall(v, function() end)
+			end
+		end
 	end
 	table.sort(modNames)
+
+	local execStatus
+	if not fullErr then
+		execStatus = executeModules and "EXECUTED" or "LOADED"
+	elseif modCount > 0 then
+		execStatus = string.format("PARTIAL(%d ok,%d err)", modCount, #compileErrors)
+	else
+		local shortErr = tostring(fullErr):match("([^\n]+)") or tostring(fullErr)
+		execStatus = "COMPILE_ERR: " .. shortErr:sub(1, 48)
+	end
 
 	local gui = Instance.new("ScreenGui")
 	gui.Name = fileInfo.name:gsub("%.txt$", "") .. "_Bundle"
@@ -186,14 +225,24 @@ local function executeBundleTxt(fileInfo, content, executeModules)
 	gui:SetAttribute("BundleMode", true)
 	gui:SetAttribute("ExecStatus", execStatus)
 	gui:SetAttribute("ModuleCount", modCount)
+	gui:SetAttribute("ExtractedBlocks", extractedCount)
+	gui:SetAttribute("CompileErrorCount", #compileErrors)
 	gui:SetAttribute("SourceLength", #content)
 
 	_G.MA_IMPORTER_SOURCES[gui] = cleaned
 	_G.MA_IMPORTER_BUNDLES[gui.Name] = {
 		status = execStatus,
+		fullError = fullErr,
+		compileErrors = compileErrors,
 		modules = modules,
 		moduleNames = modNames,
 	}
+
+	if #compileErrors > 0 then
+		warn("[IKYY-EXEC] Partial errors in " .. fileInfo.name .. ":\n" .. table.concat(compileErrors, "\n"))
+	elseif fullErr then
+		warn("[IKYY-EXEC] Full compile error in " .. fileInfo.name .. ": " .. tostring(fullErr))
+	end
 
 	return gui, modCount, execStatus
 end
