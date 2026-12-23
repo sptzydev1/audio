@@ -1,5 +1,5 @@
 -- IKYY PANEL (version 2.9) | by ikyyXD / @sptzyy
--- Strict No-Visual Phys: V1 Throw | V2 Lock Spin | V3 Overhead Carry | V4 Glitch Drop | V5 Phys Void Yeet | V6 High-Head Sticky Bug | V7 No-Touch | V8 Touch-Then-Head + CLR
+-- Strict No-Visual Phys: V1 Throw | V2 Lock Spin | V3 Overhead Carry | V4 Glitch Drop | V5 Phys Void Yeet | V6 High-Head Sticky Bug | V7 No-Touch | V8 Touch-Then-Head | V9 Drop-Then-Anchor + CLR
 
 if not game:IsLoaded() then
     game.Loaded:Wait()
@@ -84,8 +84,8 @@ corner(ToggleBtn, 7)
 stroke(ToggleBtn, C.border, 1.2)
 
 local Panel = Instance.new("Frame")
-Panel.Size = UDim2.new(0, 474, 0, 310)
-Panel.Position = UDim2.new(0.5, -237, 0.5, -155)
+Panel.Size = UDim2.new(0, 522, 0, 310)
+Panel.Position = UDim2.new(0.5, -261, 0.5, -155)
 Panel.BackgroundColor3 = C.bg1
 Panel.BorderSizePixel = 0
 Panel.Visible = false
@@ -151,15 +151,16 @@ local function makeModeBtn(text, posX, width, bgCol, txtCol)
     return b
 end
 
-local V1Switch = makeModeBtn("V1:OFF", 4, 44, C.off, C.bg0)
-local V2Btn = makeModeBtn("V2:OFF", 51, 44)
-local V3Btn = makeModeBtn("V3:OFF", 98, 44)
-local V4Btn = makeModeBtn("V4:OFF", 145, 44)
-local V5Btn = makeModeBtn("V5:OFF", 192, 44)
-local V6Btn = makeModeBtn("V6:OFF", 239, 44)
-local V7Btn = makeModeBtn("V7:OFF", 286, 48)
-local V8Btn = makeModeBtn("V8:OFF", 337, 48)
-local ClearBtn = makeModeBtn("CLR", 388, 42, C.bg0, C.warn)
+local V1Switch = makeModeBtn("V1:OFF", 4, 46, C.off, C.bg0)
+local V2Btn = makeModeBtn("V2:OFF", 53, 46)
+local V3Btn = makeModeBtn("V3:OFF", 102, 46)
+local V4Btn = makeModeBtn("V4:OFF", 151, 46)
+local V5Btn = makeModeBtn("V5:OFF", 200, 46)
+local V6Btn = makeModeBtn("V6:OFF", 249, 46)
+local V7Btn = makeModeBtn("V7:OFF", 298, 50)
+local V8Btn = makeModeBtn("V8:OFF", 351, 50)
+local V9Btn = makeModeBtn("V9:OFF", 404, 50)
+local ClearBtn = makeModeBtn("CLR", 457, 41, C.bg0, C.warn)
 
 local LoopBox = Instance.new("Frame")
 LoopBox.Size = UDim2.new(1, -20, 0, 26)
@@ -256,31 +257,34 @@ ListLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
     ListScroll.CanvasSize = UDim2.new(0, 0, 0, ListLayout.AbsoluteContentSize.Y + 10)
 end)
 
-local SCAN_INTERVAL = 2.4
-local RADIUS_INTERVAL = 0.35
-local ROPE_SCAN_INTERVAL = 2.2
+local SCAN_INTERVAL = 1.6
+local RADIUS_INTERVAL = 0.25
+local ROPE_SCAN_INTERVAL = 2.0
 local ROPE_BREAK_COOLDOWN = 0.85
-local FRAME_BUDGET_SEC = 0.0045
-local BASE_PARTS_PER_TICK = 90
-local V2_PARTS_PER_TICK = 64
-local V3_PARTS_PER_TICK = 52
-local V4_PARTS_PER_TICK = 56
-local V5_PARTS_PER_TICK = 68
-local V6_PARTS_PER_TICK = 48
-local V7_PARTS_PER_TICK = 120
-local V8_PARTS_PER_TICK = 44
-local MAX_DISTANCE = 420
-local SIM_RADIUS = 2500
-local WAKE_COOLDOWN = 0.45
+local FRAME_BUDGET_SEC = 0.006
+local BASE_PARTS_PER_TICK = 110
+local V2_PARTS_PER_TICK = 76
+local V3_PARTS_PER_TICK = 64
+local V4_PARTS_PER_TICK = 68
+local V5_PARTS_PER_TICK = 80
+local V6_PARTS_PER_TICK = 56
+local V7_PARTS_PER_TICK = 140
+local V8_PARTS_PER_TICK = 56
+local V9_PARTS_PER_TICK = 60
+local MAX_DISTANCE = 650
+local SIM_RADIUS = 3500
+local WAKE_COOLDOWN = 0.35
 local HEAD_ABOVE_HEIGHT = 12.5
 local ORBIT_RADIUS = 3.5
 local V6_HEAD_HEIGHT = 18.5
 local V6_SPREAD_RADIUS = 7.5
 local V8_HEAD_HEIGHT = 5.2
-local V8_TOUCH_DIST_SQ = 24
+local V8_TOUCH_DIST_SQ = 28
+local V9_ANCHOR_DROP_DIST = 140
 local VOID_DROP_DEPTH = 1800
 
-local v1Enabled, v2Enabled, v3Enabled, v4Enabled, v5Enabled, v6Enabled, v7Enabled, v8Enabled = false, false, false, false, false, false, false, false
+local v1Enabled, v2Enabled, v3Enabled, v4Enabled, v5Enabled, v6Enabled, v7Enabled, v8Enabled, v9Enabled =
+    false, false, false, false, false, false, false, false, false
 local speedAlpha = 0.28
 local slidingSpeed = false
 local selectedPlayers = {}
@@ -318,7 +322,7 @@ local function updateSliderFromX(posX)
 end
 
 local function anyModeActive()
-    return v1Enabled or v2Enabled or v3Enabled or v4Enabled or v5Enabled or v6Enabled or v7Enabled or v8Enabled
+    return v1Enabled or v2Enabled or v3Enabled or v4Enabled or v5Enabled or v6Enabled or v7Enabled or v8Enabled or v9Enabled
 end
 
 local function syncSliderColor()
@@ -382,6 +386,17 @@ local function setPartNoTouch(part, pack, enabled)
         end)
         pack.touchSaved = false
     end
+end
+
+local function restorePartAnchor(part, pack)
+    if not part or not part.Parent then return end
+    if pack.anchorSaved then
+        pcall(function()
+            part.Anchored = pack.origAnchored
+        end)
+        pack.anchorSaved = false
+    end
+    pack.v9Anchored = false
 end
 
 local function scheduleRopeScan(now, force)
@@ -499,7 +514,7 @@ local function getTargetRoots()
         end
     end
 
-    if (v4Enabled or v5Enabled or v6Enabled or v7Enabled) and #roots == 0 then
+    if (v4Enabled or v5Enabled or v6Enabled or v7Enabled or v9Enabled) and #roots == 0 then
         local root = activeChar and activeChar:FindFirstChild("HumanoidRootPart")
         if root and root:IsA("BasePart") then
             roots[1] = root
@@ -524,8 +539,9 @@ end
 
 local function pruneInvalidConstraints()
     for part, pack in pairs(partConstraints) do
-        if not part or not part.Parent or part.Anchored then
+        if not part or not part.Parent or (part.Anchored and not pack.v9Anchored) then
             setPartNoTouch(part, pack, false)
+            restorePartAnchor(part, pack)
             if pack.touchConn then pack.touchConn:Disconnect() end
             if pack.ap then pack.ap:Destroy() end
             if pack.lv then pack.lv:Destroy() end
@@ -550,6 +566,7 @@ local function cleanupConstraints(keepV6Sticky)
             if pack.av then pack.av.AngularVelocity = Vector3.new(120, 180, 120) end
         else
             setPartNoTouch(part, pack, false)
+            restorePartAnchor(part, pack)
             if pack.touchConn then pack.touchConn:Disconnect() end
             if pack.ap then pack.ap:Destroy() end
             if pack.lv then pack.lv:Destroy() end
@@ -612,6 +629,7 @@ local function ensurePartConstraints(part)
         att = att, ap = ap, lv = lv, av = av, vf = vf,
         mode = "", lastWake = 0, lastRopeBreak = 0,
         touchSaved = false, origCollide = part.CanCollide, origTouch = true,
+        anchorSaved = false, origAnchored = part.Anchored, v9Anchored = false,
         touchedPart = false, touchConn = nil,
     }
 
@@ -719,7 +737,7 @@ local function resetModeButtons(except)
         V1Switch.Text = "V1:OFF"
         V1Switch.BackgroundColor3 = C.off
     end
-    local map = { V2 = V2Btn, V3 = V3Btn, V4 = V4Btn, V5 = V5Btn, V6 = V6Btn, V7 = V7Btn, V8 = V8Btn }
+    local map = { V2 = V2Btn, V3 = V3Btn, V4 = V4Btn, V5 = V5Btn, V6 = V6Btn, V7 = V7Btn, V8 = V8Btn, V9 = V9Btn }
     for k, b in pairs(map) do
         if except ~= k then
             if k == "V2" then v2Enabled = false end
@@ -729,6 +747,7 @@ local function resetModeButtons(except)
             if k == "V6" then v6Enabled = false end
             if k == "V7" then v7Enabled = false end
             if k == "V8" then v8Enabled = false end
+            if k == "V9" then v9Enabled = false end
             b.Text = k .. ":OFF"; b.BackgroundColor3 = C.bg0; b.TextColor3 = C.txt1
         end
     end
@@ -758,7 +777,8 @@ end
 
 local function setModeBtn(flagName, btn, state)
     local prev = v6Enabled and "V6" or nil
-    v1Enabled, v2Enabled, v3Enabled, v4Enabled, v5Enabled, v6Enabled, v7Enabled, v8Enabled = false, false, false, false, false, false, false, false
+    v1Enabled, v2Enabled, v3Enabled, v4Enabled, v5Enabled, v6Enabled, v7Enabled, v8Enabled, v9Enabled =
+        false, false, false, false, false, false, false, false, false
     resetModeButtons(state and flagName or nil)
     if state then
         if flagName == "V2" then v2Enabled = true end
@@ -768,6 +788,7 @@ local function setModeBtn(flagName, btn, state)
         if flagName == "V6" then v6Enabled = true end
         if flagName == "V7" then v7Enabled = true end
         if flagName == "V8" then v8Enabled = true end
+        if flagName == "V9" then v9Enabled = true end
         btn.Text = flagName .. ":ON"; btn.BackgroundColor3 = C.ok; btn.TextColor3 = C.bg0
     end
     onModeChanged(prev)
@@ -781,9 +802,11 @@ V5Btn.MouseButton1Click:Connect(function() setModeBtn("V5", V5Btn, not v5Enabled
 V6Btn.MouseButton1Click:Connect(function() setModeBtn("V6", V6Btn, not v6Enabled) end)
 V7Btn.MouseButton1Click:Connect(function() setModeBtn("V7", V7Btn, not v7Enabled) end)
 V8Btn.MouseButton1Click:Connect(function() setModeBtn("V8", V8Btn, not v8Enabled) end)
+V9Btn.MouseButton1Click:Connect(function() setModeBtn("V9", V9Btn, not v9Enabled) end)
 
 ClearBtn.MouseButton1Click:Connect(function()
-    v1Enabled, v2Enabled, v3Enabled, v4Enabled, v5Enabled, v6Enabled, v7Enabled, v8Enabled = false, false, false, false, false, false, false, false
+    v1Enabled, v2Enabled, v3Enabled, v4Enabled, v5Enabled, v6Enabled, v7Enabled, v8Enabled, v9Enabled =
+        false, false, false, false, false, false, false, false, false
     resetModeButtons(nil)
     syncSliderColor()
     cleanupConstraints(false)
@@ -877,13 +900,14 @@ RunService.Heartbeat:Connect(function(dt)
     statusTick += clampedDt
     if statusTick >= 0.45 then
         statusTick = 0
-        local modeName = v8Enabled and "V8(TOUCH-HEAD)"
+        local modeName = v9Enabled and "V9(DROP-ANCHOR)"
+            or (v8Enabled and "V8(TOUCH-HEAD)"
             or (v7Enabled and "V7(NOTOUCH)"
             or (v6Enabled and "V6(HIGH)"
             or (v5Enabled and "V5(YEET)"
             or (v4Enabled and "V4(DROP)"
             or (v3Enabled and "V3(SELF)"
-            or (v2Enabled and "V2" or "V1"))))))
+            or (v2Enabled and "V2" or "V1")))))))
         local fpsEst = math.clamp(math.floor(1 / math.max(dt, 1 / 240) + 0.5), 1, 240)
         VerLbl.Text = string.format("v2.9 • %s | %dfps | rope:%d", modeName, fpsEst, ropeBrokenTotal)
     end
@@ -893,7 +917,7 @@ RunService.Heartbeat:Connect(function(dt)
     table.clear(candidates)
     for i = 1, totalParts do
         local part = cachedParts[i]
-        if part and part.Parent and not part.Anchored then
+        if part and part.Parent and (not part.Anchored or (v9Enabled and partConstraints[part] and partConstraints[part].v9Anchored)) then
             local bestDistSq = math.huge
             local bestRoot = nil
             local pPos = part.Position
@@ -918,13 +942,14 @@ RunService.Heartbeat:Connect(function(dt)
         return a.distSq < b.distSq
     end)
 
-    local cap = v8Enabled and V8_PARTS_PER_TICK
+    local cap = v9Enabled and V9_PARTS_PER_TICK
+        or (v8Enabled and V8_PARTS_PER_TICK
         or (v7Enabled and V7_PARTS_PER_TICK
         or (v6Enabled and V6_PARTS_PER_TICK
         or (v5Enabled and V5_PARTS_PER_TICK
         or (v4Enabled and V4_PARTS_PER_TICK
         or (v3Enabled and V3_PARTS_PER_TICK
-        or (v2Enabled and V2_PARTS_PER_TICK or BASE_PARTS_PER_TICK))))))
+        or (v2Enabled and V2_PARTS_PER_TICK or BASE_PARTS_PER_TICK)))))))
     if dt > 0.035 then
         cap = math.max(18, math.floor(cap * 0.6))
     end
@@ -953,7 +978,52 @@ RunService.Heartbeat:Connect(function(dt)
         local distSq = item.distSq
         local pack = ensurePartConstraints(part)
 
-        if v8Enabled then
+        if v9Enabled then
+            if not pack.anchorSaved then
+                pack.anchorSaved = true
+                pack.origAnchored = part.Anchored
+                pack.v9Anchored = false
+            end
+
+            if not pack.v9Anchored then
+                breakRopesConnectedToPart(part, pack, tickStart)
+                if pack.mode ~= "V9_DROP" then
+                    pack.mode = "V9_DROP"
+                    pack.ap.Enabled = false
+                    pack.vf.Enabled = false
+                    pack.av.Enabled = false
+                    pack.lv.Enabled = true
+                end
+
+                local dropSpeed = -(260 + speedAlpha * 540)
+                pack.lv.VectorVelocity = Vector3.new(0, dropSpeed, 0)
+
+                if tickStart - pack.lastWake >= WAKE_COOLDOWN then
+                    pack.lastWake = tickStart
+                    pcall(function()
+                        part.AssemblyLinearVelocity = Vector3.new(0, dropSpeed, 0)
+                    end)
+                end
+
+                local deltaY = targetRoot.Position.Y - part.Position.Y
+                if deltaY >= V9_ANCHOR_DROP_DIST then
+                    pack.v9Anchored = true
+                    pack.mode = "V9_LOCK"
+                    pack.lv.Enabled = false
+                    pcall(function()
+                        part.Anchored = true
+                        part.AssemblyLinearVelocity = Vector3.zero
+                        part.AssemblyAngularVelocity = Vector3.zero
+                    end)
+                end
+            else
+                pack.ap.Enabled = false
+                pack.lv.Enabled = false
+                pack.av.Enabled = false
+                pack.vf.Enabled = false
+            end
+
+        elseif v8Enabled then
             breakRopesConnectedToPart(part, pack, tickStart)
             local rootAtt = getPooledRootAttachment(targetRoot)
             local mass = part.AssemblyMass
@@ -970,7 +1040,6 @@ RunService.Heartbeat:Connect(function(dt)
             end
 
             if not pack.touchedPart then
-                -- Fase 1: sentuh part unanchored dulu (tarik ke posisi kontak root)
                 rootAtt.Position = Vector3.zero
                 pack.lv.Enabled = false
                 pack.ap.Mode = Enum.PositionAlignmentMode.TwoAttachment
@@ -988,7 +1057,6 @@ RunService.Heartbeat:Connect(function(dt)
                     end
                 end
             else
-                -- Fase 2: sudah tersentuh -> letakkan di atas kepala
                 local slotAngle = orbitClock * 0.8 + i * 1.15
                 local spread = 1.4 + (i % 3) * 1.35
                 rootAtt.Position = Vector3.new(
