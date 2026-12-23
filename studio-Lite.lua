@@ -691,6 +691,56 @@ LocalPlayer.CharacterAdded:Connect(function()
 end)
 
 -- ════════════════════════════════
+--   DECODE / INSPECT HELPER
+-- ════════════════════════════════
+local DEFAULT_BINDING = "24557d4669f8e5686c8ee66d259e02ff7f8dcf8fe1fa1d2a"
+
+local function computeBootToken(gameId, binding)
+    local text = tostring(gameId or "") .. "|" .. tostring(binding or DEFAULT_BINDING)
+    local hash = 2166136261
+    for i = 1, #text do
+        hash = bit32.bxor(hash, string.byte(text, i))
+        hash = bit32.band(hash * 403 + bit32.lshift(hash, 24), 0xffffffff)
+    end
+    return string.format("%08x", hash)
+end
+
+local function decodeHexPreview(raw)
+    local clean = tostring(raw or ""):gsub("%s+", ""):gsub("^0x", "")
+    if #clean == 0 or #clean % 2 ~= 0 or clean:match("[^%x]") then
+        return false, "Bukan hex valid (harus genap 0-9/a-f)"
+    end
+    local bytes = {}
+    local printable = 0
+    for i = 1, #clean, 2 do
+        local b = tonumber(clean:sub(i, i + 1), 16)
+        if b >= 32 and b <= 126 then
+            printable += 1
+            table.insert(bytes, string.char(b))
+        else
+            table.insert(bytes, ".")
+        end
+    end
+    local total = #clean / 2
+    return true, string.format("[%dB, %d ASCII] %s", total, printable, table.concat(bytes))
+end
+
+local function decodeBase64(input)
+    local clean = tostring(input or ""):gsub("%s+", "")
+    if #clean == 0 or #clean % 4 ~= 0 then
+        return false, "Bukan Base64 valid"
+    end
+    local ok, buf = pcall(function()
+        local json = '{"m":null,"t":"buffer","base64":"' .. clean .. '"}'
+        return buffer.tostring(HttpService:JSONDecode(json))
+    end)
+    if ok and type(buf) == "string" then
+        return true, buf:gsub("[^%g%s]", ".")
+    end
+    return false, "Gagal decode Base64"
+end
+
+-- ════════════════════════════════
 --   FILE SCANNER (RBXM ONLY)
 -- ════════════════════════════════
 local function safeListFiles(p)
@@ -892,7 +942,6 @@ local function addHover(btn, n, h)
     end)
 end
 
--- Letak icon tetap seperti sebelumnya
 local ToolbarBtn = mkBtn(ScreenGui, "IKYY", UDim2.new(0, 52, 0, 30), UDim2.new(0, 710, 0, 38), C.bg0, C.txt0, 10)
 corner(ToolbarBtn, 7)
 glow(ToolbarBtn, C.borderGlow, 0.5)
@@ -908,7 +957,6 @@ ActiveDot.ZIndex = 21
 ActiveDot.Parent = ToolbarBtn
 corner(ActiveDot, 10)
 
--- Panel utama persegi empat (360 x 360)
 local Panel = Instance.new("Frame")
 Panel.Name = "MainPanel"
 Panel.Size = UDim2.new(0, 360, 0, 360)
@@ -933,14 +981,14 @@ mainCard.Parent = Panel
 corner(mainCard, 12)
 
 lbl(mainCard, "IKYY IMPORTER", UDim2.new(1, -52, 0, 18), UDim2.new(0, 12, 0, 10), C.txt0, 12, "GothamBold", "Left")
-lbl(mainCard, "RBXM + PLAY ANIM (" .. VERSION .. ")", UDim2.new(1, -52, 0, 11), UDim2.new(0, 12, 0, 27), C.txt2, 8, "Gotham", "Left")
+lbl(mainCard, "RBXM + ANIM + DECODE (" .. VERSION .. ")", UDim2.new(1, -52, 0, 11), UDim2.new(0, 12, 0, 27), C.txt2, 8, "Gotham", "Left")
 
 local CloseBtn = mkBtn(Panel, "X", UDim2.new(0, 26, 0, 26), UDim2.new(1, -36, 0, 9), C.bg2, C.txt0, 11)
 corner(CloseBtn, 6)
 stroke(CloseBtn, C.border, 1)
 addHover(CloseBtn, C.bg2, C.bg4)
 
--- Tab bar
+-- Tab bar (3 tab)
 local tabBar = Instance.new("Frame")
 tabBar.Size = UDim2.new(1, -24, 0, 26)
 tabBar.Position = UDim2.new(0, 12, 0, 42)
@@ -951,13 +999,17 @@ tabBar.Parent = mainCard
 corner(tabBar, 7)
 stroke(tabBar, C.border, 1)
 
-local tabImportBtn = mkBtn(tabBar, "IMPORTER", UDim2.new(0.5, -3, 1, -4), UDim2.new(0, 2, 0, 2), C.bg0, C.txt0, 9)
+local tabImportBtn = mkBtn(tabBar, "IMPORTER", UDim2.new(1/3, -3, 1, -4), UDim2.new(0, 2, 0, 2), C.bg0, C.txt0, 8.5)
 corner(tabImportBtn, 5)
 addHover(tabImportBtn, C.bg0, C.bg4)
 
-local tabAnimBtn = mkBtn(tabBar, "PLAY ANIM", UDim2.new(0.5, -3, 1, -4), UDim2.new(0.5, 1, 0, 2), C.bg2, C.txt2, 9)
+local tabAnimBtn = mkBtn(tabBar, "PLAY ANIM", UDim2.new(1/3, -3, 1, -4), UDim2.new(1/3, 1.5, 0, 2), C.bg2, C.txt2, 8.5)
 corner(tabAnimBtn, 5)
 addHover(tabAnimBtn, C.bg2, C.bg4)
+
+local tabDecodeBtn = mkBtn(tabBar, "DECODE", UDim2.new(1/3, -3, 1, -4), UDim2.new(2/3, 1, 0, 2), C.bg2, C.txt2, 8.5)
+corner(tabDecodeBtn, 5)
+addHover(tabDecodeBtn, C.bg2, C.bg4)
 
 -- ════════════════════════════════
 --   TAB 1: IMPORTER (RBXM ONLY)
@@ -1194,20 +1246,143 @@ local animLastLbl = lbl(animStatusCard, "Active ID: -", UDim2.new(1, -16, 0, 14)
 local animHintLbl = lbl(animStatusCard, "Catatan: ID harus dapat diakses karakter di game ini.", UDim2.new(1, -16, 0, 24), UDim2.new(0, 8, 0, 48), C.txt3, 8, "Gotham", "Left")
 animHintLbl.TextWrapped = true
 
+-- ════════════════════════════════
+--   TAB 3: DECODE / INSPECT
+-- ════════════════════════════════
+local decodeTab = Instance.new("Frame")
+decodeTab.Size = UDim2.new(1, 0, 1, -74)
+decodeTab.Position = UDim2.new(0, 0, 0, 74)
+decodeTab.BackgroundTransparency = 1
+decodeTab.Visible = false
+decodeTab.ZIndex = 17
+decodeTab.Parent = mainCard
+
+local decodeCard = Instance.new("Frame")
+decodeCard.Size = UDim2.new(1, -24, 0, 124)
+decodeCard.Position = UDim2.new(0, 12, 0, 0)
+decodeCard.BackgroundColor3 = C.bg2
+decodeCard.BorderSizePixel = 0
+decodeCard.ZIndex = 17
+decodeCard.Parent = decodeTab
+corner(decodeCard, 7)
+stroke(decodeCard, C.border, 1.2)
+
+lbl(decodeCard, "INPUT (HEX / BASE64 / GAMEID)", UDim2.new(1, -16, 0, 14), UDim2.new(0, 8, 0, 6), C.txt1, 8.5, "GothamBold", "Left")
+
+local decodeBoxFrame = Instance.new("Frame")
+decodeBoxFrame.Size = UDim2.new(1, -16, 0, 56)
+decodeBoxFrame.Position = UDim2.new(0, 8, 0, 22)
+decodeBoxFrame.BackgroundColor3 = C.bg0
+decodeBoxFrame.BorderSizePixel = 0
+decodeBoxFrame.ZIndex = 18
+decodeBoxFrame.Parent = decodeCard
+corner(decodeBoxFrame, 6)
+stroke(decodeBoxFrame, C.border, 1)
+
+local decodeInput = Instance.new("TextBox")
+decodeInput.Size = UDim2.new(1, -12, 1, -8)
+decodeInput.Position = UDim2.new(0, 6, 0, 4)
+decodeInput.BackgroundTransparency = 1
+decodeInput.Text = DEFAULT_BINDING
+decodeInput.PlaceholderText = "Tempel hex, base64, atau GameId..."
+decodeInput.PlaceholderColor3 = C.txt3
+decodeInput.TextColor3 = C.txt0
+decodeInput.Font = Enum.Font.Code
+decodeInput.TextSize = 9
+decodeInput.MultiLine = true
+decodeInput.TextWrapped = true
+decodeInput.TextXAlignment = Enum.TextXAlignment.Left
+decodeInput.TextYAlignment = Enum.TextYAlignment.Top
+decodeInput.ClearTextOnFocus = false
+decodeInput.ZIndex = 19
+decodeInput.Parent = decodeBoxFrame
+
+local hexBtn = mkBtn(decodeCard, "HEX", UDim2.new(1/3, -8, 0, 30), UDim2.new(0, 8, 0, 86), C.btnWhite, C.txt0, 9)
+corner(hexBtn, 6)
+stroke(hexBtn, C.border, 1)
+addHover(hexBtn, C.btnWhite, C.btnWhiteH)
+
+local b64Btn = mkBtn(decodeCard, "B64", UDim2.new(1/3, -8, 0, 30), UDim2.new(1/3, 4, 0, 86), C.bg3, C.txt0, 9)
+corner(b64Btn, 6)
+stroke(b64Btn, C.border, 1)
+addHover(b64Btn, C.bg3, C.bg4)
+
+local tokBtn = mkBtn(decodeCard, "TOKEN", UDim2.new(1/3, -8, 0, 30), UDim2.new(2/3, 0, 0, 86), C.bg3, C.txt0, 9)
+corner(tokBtn, 6)
+stroke(tokBtn, C.border, 1)
+addHover(tokBtn, C.bg3, C.bg4)
+
+local decodeOutCard = Instance.new("Frame")
+decodeOutCard.Size = UDim2.new(1, -24, 0, 144)
+decodeOutCard.Position = UDim2.new(0, 12, 0, 132)
+decodeOutCard.BackgroundColor3 = C.bg2
+decodeOutCard.BorderSizePixel = 0
+decodeOutCard.ZIndex = 17
+decodeOutCard.Parent = decodeTab
+corner(decodeOutCard, 7)
+stroke(decodeOutCard, C.border, 1.2)
+
+local decodeStatusLbl = lbl(decodeOutCard, "RESULT: READY", UDim2.new(1, -16, 0, 16), UDim2.new(0, 8, 0, 6), C.txt0, 9, "GothamBold", "Left")
+
+local decodeOutBox = Instance.new("TextBox")
+decodeOutBox.Size = UDim2.new(1, -16, 1, -30)
+decodeOutBox.Position = UDim2.new(0, 8, 0, 24)
+decodeOutBox.BackgroundColor3 = C.bg0
+decodeOutBox.TextEditable = false
+decodeOutBox.ClearTextOnFocus = false
+decodeOutBox.MultiLine = true
+decodeOutBox.TextWrapped = true
+decodeOutBox.Text = "Hash 1 arah (Boot.token) tidak bisa di-decrypt. HEX = preview byte, B64 = decode base64, TOKEN = hitung ulang hash dari GameId."
+decodeOutBox.TextColor3 = C.txt1
+decodeOutBox.Font = Enum.Font.Code
+decodeOutBox.TextSize = 8.5
+decodeOutBox.TextXAlignment = Enum.TextXAlignment.Left
+decodeOutBox.TextYAlignment = Enum.TextYAlignment.Top
+decodeOutBox.ZIndex = 18
+decodeOutBox.Parent = decodeOutCard
+corner(decodeOutBox, 6)
+stroke(decodeOutBox, C.border, 1)
+
 local function setTab(tabName)
-    local isImport = (tabName == "import")
-    importTab.Visible = isImport
-    animTab.Visible = not isImport
+    importTab.Visible = (tabName == "import")
+    animTab.Visible   = (tabName == "anim")
+    decodeTab.Visible = (tabName == "decode")
 
-    tabImportBtn.BackgroundColor3 = isImport and C.bg0 or C.bg2
-    tabImportBtn.TextColor3 = isImport and C.txt0 or C.txt2
+    tabImportBtn.BackgroundColor3 = (tabName == "import") and C.bg0 or C.bg2
+    tabImportBtn.TextColor3     = (tabName == "import") and C.txt0 or C.txt2
 
-    tabAnimBtn.BackgroundColor3 = (not isImport) and C.bg0 or C.bg2
-    tabAnimBtn.TextColor3 = (not isImport) and C.txt0 or C.txt2
+    tabAnimBtn.BackgroundColor3   = (tabName == "anim") and C.bg0 or C.bg2
+    tabAnimBtn.TextColor3       = (tabName == "anim") and C.txt0 or C.txt2
+
+    tabDecodeBtn.BackgroundColor3 = (tabName == "decode") and C.bg0 or C.bg2
+    tabDecodeBtn.TextColor3     = (tabName == "decode") and C.txt0 or C.txt2
 end
 
 tabImportBtn.MouseButton1Click:Connect(function() setTab("import") end)
 tabAnimBtn.MouseButton1Click:Connect(function() setTab("anim") end)
+tabDecodeBtn.MouseButton1Click:Connect(function() setTab("decode") end)
+
+hexBtn.MouseButton1Click:Connect(function()
+    local ok, res = decodeHexPreview(decodeInput.Text)
+    decodeStatusLbl.Text = ok and "RESULT: HEX OK" or "RESULT: HEX ERR"
+    decodeStatusLbl.TextColor3 = ok and C.ok or C.warn
+    decodeOutBox.Text = res
+end)
+
+b64Btn.MouseButton1Click:Connect(function()
+    local ok, res = decodeBase64(decodeInput.Text)
+    decodeStatusLbl.Text = ok and "RESULT: B64 OK" or "RESULT: B64 ERR"
+    decodeStatusLbl.TextColor3 = ok and C.ok or C.warn
+    decodeOutBox.Text = res
+end)
+
+tokBtn.MouseButton1Click:Connect(function()
+    local gid = tostring(decodeInput.Text or ""):match("%d+") or tostring(game.GameId)
+    local tok = computeBootToken(gid, DEFAULT_BINDING)
+    decodeStatusLbl.Text = "RESULT: TOKEN"
+    decodeStatusLbl.TextColor3 = C.ok
+    decodeOutBox.Text = "GameId: " .. gid .. "\nToken : " .. tok
+end)
 
 loopBtn.MouseButton1Click:Connect(function()
     loopEnabled = not loopEnabled
@@ -1549,5 +1724,5 @@ task.spawn(function()
 end)
 
 togglePanel(false)
-print("[IKYY Studio] RBXM Importer + Play Anim " .. VERSION .. " loaded!")
+print("[IKYY Studio] RBXM Importer + Play Anim + Decode " .. VERSION .. " loaded!")
 -- ====by ikyy
