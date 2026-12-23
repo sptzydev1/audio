@@ -1,15 +1,21 @@
--- IKYY PANEL (version 2.9) | by ikyyXD / @sptzyy
--- Strict No-Visual Phys: V1 Throw | V2 Lock Spin | V3 Overhead Carry | V4 Glitch Drop | V5 Phys Void Yeet | V6 High-Head Sticky Bug | V7 No-Touch | V8 Touch-Then-Head | V9 Drop-Then-Anchor + CLR
+-- ==== SCRIPT IMPOORT by ikyy PAKE INI
 
 if not game:IsLoaded() then
     game.Loaded:Wait()
 end
 
-local Players = game:GetService("Players")
-local Workspace = game:GetService("Workspace")
-local RunService = game:GetService("RunService")
-local UserInputService = game:GetService("UserInputService")
-local CoreGui = game:GetService("CoreGui")
+local ALLOWED_PLACE_ID = 0
+if ALLOWED_PLACE_ID ~= 0 and game.PlaceId ~= ALLOWED_PLACE_ID then
+    warn("[IKYY Importer] PlaceId tidak diizinkan: " .. tostring(game.PlaceId))
+    return
+end
+
+local Players           = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local HttpService       = game:GetService("HttpService")
+local InsertService     = game:GetService("InsertService")
+local CoreGui           = game:GetService("CoreGui")
+local TweenService      = game:GetService("TweenService")
 
 local LocalPlayer = Players.LocalPlayer
 while not LocalPlayer do
@@ -17,1244 +23,1531 @@ while not LocalPlayer do
     LocalPlayer = Players.LocalPlayer
 end
 
-local GuiParent = (pcall(function() return CoreGui.Name end) and CoreGui) or LocalPlayer:WaitForChild("PlayerGui")
+local CoreDest = (pcall(function() return CoreGui.Name end) and CoreGui)
+    or LocalPlayer:WaitForChild("PlayerGui")
+local VERSION = "v20.1"
 
-for _, oldName in ipairs({ "IKYY_PANEL_V1", "IKYY_Importer", "IKYY_PlaceKit" }) do
-    local old = GuiParent:FindFirstChild(oldName)
+_G.MA_IMPORTER_SOURCES = _G.MA_IMPORTER_SOURCES or {}
+
+-- ════════════════════════════════
+--   PALETTE (White & Soft Gray — IKYY Style)
+-- ════════════════════════════════
+local C = {
+    bg0        = Color3.fromRGB(255, 255, 255),
+    bg1        = Color3.fromRGB(250, 250, 252),
+    bg2        = Color3.fromRGB(244, 244, 247),
+    bg3        = Color3.fromRGB(238, 238, 242),
+    bg4        = Color3.fromRGB(230, 230, 236),
+    border     = Color3.fromRGB(215, 215, 222),
+    borderHi   = Color3.fromRGB(190, 190, 200),
+    borderGlow = Color3.fromRGB(220, 220, 228),
+    btnWhite   = Color3.fromRGB(242, 242, 246),
+    btnWhiteH  = Color3.fromRGB(228, 228, 235),
+    txt0       = Color3.fromRGB(15,  15,  15),
+    txt1       = Color3.fromRGB(25,  25,  25),
+    txt2       = Color3.fromRGB(55,  55,  55),
+    txt3       = Color3.fromRGB(90,  90,  90),
+    hiWhite    = Color3.fromRGB(255, 255, 255),
+    ok         = Color3.fromRGB(20,  120, 70),
+    warn       = Color3.fromRGB(140, 95,  10),
+}
+
+local totalLoaded = 0
+
+-- ════════════════════════════════
+--   RBXM PARSER
+-- ════════════════════════════════
+local function Buffer(str, allowOverflows)
+    local S = {
+        Offset = 0,
+        Source = str or "",
+        Length = #(str or ""),
+        AllowOverflows = (allowOverflows == nil) and true or allowOverflows,
+    }
+
+    function S:read(len, shift)
+        len = len or 1
+        shift = (shift == nil) and true or shift
+        if len <= 0 then return "" end
+        local d = string.sub(self.Source, self.Offset + 1, self.Offset + len)
+        if shift then self:seek(len) end
+        return d
+    end
+
+    function S:seek(len)
+        self.Offset = math.clamp(self.Offset + (len or 0), 0, self.Length)
+    end
+
+    function S:readNumber(fmt, shift)
+        fmt = fmt or "I1"
+        local sz = string.packsize(fmt)
+        local c = self:read(sz, shift)
+        if #c < sz then return 0 end
+        return string.unpack(fmt, c)
+    end
+
+    function S:append(s)
+        self.Source = self.Source .. s
+        self.Length = #self.Source
+    end
+
+    function S:toEnd()
+        self.Offset = self.Length
+    end
+
+    return S
+end
+
+local function transformInt(x)
+    return (x % 2 == 0) and (x / 2) or (-(x + 1) / 2)
+end
+
+local function rbxF32(x)
+    x = bit32.rrotate(x, 1)
+    return string.unpack(">f", string.pack(">I4", x))
+end
+
+local basicTypes = {}
+
+function basicTypes.String(b)
+    local len = b:readNumber("<I4")
+    if len <= 0 then return "" end
+    return b:read(len)
+end
+
+function basicTypes.Int32(b)
+    return transformInt(b:readNumber(">I4"))
+end
+
+function basicTypes.Int64(b)
+    return transformInt(b:readNumber(">I8"))
+end
+
+function basicTypes.Float32(b)
+    return rbxF32(b:readNumber(">I4"))
+end
+
+function basicTypes.Float64(b)
+    return b:readNumber("<d")
+end
+
+function basicTypes.InterleaveArrayWithSize(b, count, sizeof)
+    if count < 0 then return Buffer("", false) end
+    local stream = b:read(count * sizeof)
+    local out = table.create(count)
+    for i = 1, count do
+        local chunk = table.create(sizeof)
+        for s = 0, sizeof - 1 do
+            local bp = i + (count * s)
+            chunk[s + 1] = string.sub(stream, bp, bp)
+        end
+        out[i] = table.concat(chunk)
+    end
+    return Buffer(table.concat(out), false)
+end
+
+function basicTypes.Int32Array(b, count)
+    if count < 1 then return {} end
+    local o = table.create(count)
+    local s = basicTypes.InterleaveArrayWithSize(b, count, 4)
+    for i = 1, count do o[i] = basicTypes.Int32(s) end
+    return o
+end
+
+function basicTypes.Int64Array(b, count)
+    if count < 1 then return {} end
+    local o = table.create(count)
+    local s = basicTypes.InterleaveArrayWithSize(b, count, 8)
+    for i = 1, count do o[i] = basicTypes.Int64(s) end
+    return o
+end
+
+function basicTypes.RbxF32Array(b, count)
+    if count < 1 then return {} end
+    local o = table.create(count)
+    local s = basicTypes.InterleaveArrayWithSize(b, count, 4)
+    for i = 1, count do o[i] = basicTypes.Float32(s) end
+    return o
+end
+
+function basicTypes.RefArray(b, count)
+    if count < 1 then return {} end
+    local o = table.create(count)
+    local refs = basicTypes.Int32Array(b, count)
+    local last = 0
+    for i = 1, count do
+        local r = last + (refs[i] or 0)
+        o[i] = r
+        last = r
+    end
+    return o
+end
+
+local function lz4(data)
+    local is = Buffer(data, false)
+    local compLen = string.unpack("<I4", is:read(4))
+    local decLen = string.unpack("<I4", is:read(4))
+    local reserved = string.unpack("<I4", is:read(4))
+    if reserved ~= 0 then error("not lz4") end
+    if compLen == 0 then return is:read(decLen) end
+
+    local out = {}
+    local outLen = 0
+
+    while outLen < decLen and is.Offset < is.Length do
+        local tokenByte = is:read(1)
+        if #tokenByte == 0 then break end
+        local token = string.byte(tokenByte)
+        local litLen = bit32.rshift(token, 4)
+        local matLen = bit32.band(token, 15) + 4
+
+        if litLen >= 15 then
+            repeat
+                local nbByte = is:read(1)
+                if #nbByte == 0 then break end
+                local nb = string.byte(nbByte)
+                litLen = litLen + nb
+            until nb ~= 0xFF
+        end
+
+        if litLen > 0 then
+            local lit = is:read(litLen)
+            for i = 1, #lit do
+                outLen = outLen + 1
+                out[outLen] = string.sub(lit, i, i)
+            end
+        end
+
+        if outLen >= decLen or is.Offset + 2 > is.Length then break end
+
+        local offset = string.unpack("<I2", is:read(2))
+        if matLen >= 19 then
+            repeat
+                local nbByte = is:read(1)
+                if #nbByte == 0 then break end
+                local nb = string.byte(nbByte)
+                matLen = matLen + nb
+            until nb ~= 0xFF
+        end
+
+        local startIdx = outLen - offset + 1
+        for i = 0, matLen - 1 do
+            if outLen >= decLen then break end
+            local srcChar = out[startIdx + (i % offset)]
+            if srcChar then
+                outLen = outLen + 1
+                out[outLen] = srcChar
+            end
+        end
+    end
+
+    return table.concat(out)
+end
+
+local function b64encode(str)
+    local chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    local out = {}
+    for i = 1, #str, 3 do
+        local b0, b1, b2 = string.byte(str, i, i + 2)
+        local b = bit32.lshift(b0 or 0, 16) + bit32.lshift(b1 or 0, 8) + (b2 or 0)
+        table.insert(out, chars:sub(bit32.extract(b, 18, 6) + 1, bit32.extract(b, 18, 6) + 1))
+        table.insert(out, chars:sub(bit32.extract(b, 12, 6) + 1, bit32.extract(b, 12, 6) + 1))
+        table.insert(out, b1 and chars:sub(bit32.extract(b, 6, 6) + 1, bit32.extract(b, 6, 6) + 1) or "=")
+        table.insert(out, b2 and chars:sub(bit32.band(b, 63) + 1, bit32.band(b, 63) + 1) or "=")
+    end
+    return table.concat(out)
+end
+
+local function zstd(stream)
+    local z = b64encode(stream)
+    local json = '{"m":null,"t":"buffer","zbase64":"' .. z .. '"}'
+    return buffer.tostring(HttpService:JSONDecode(json))
+end
+
+local function parseRBXMForSources(data)
+    local sources = {}
+    local rb = Buffer(data, false)
+    if rb:read(8) ~= "<roblox!" or rb:read(6) ~= string.char(137, 255, 13, 10, 26, 10) then
+        return sources, "Invalid header"
+    end
+    if rb:read(2) ~= (string.char(0) .. string.char(0)) then
+        return sources, "Invalid version"
+    end
+
+    rb:readNumber("<i4")
+    rb:readNumber("<i4")
+    if rb:read(8) ~= string.char(0, 0, 0, 0, 0, 0, 0, 0) then
+        return sources, "Invalid reserved header"
+    end
+
+    local classRefs, virtualInstances, chunkInfo = {}, {}, {}
+    local _EC = "END" .. string.char(0)
+    local valid = {
+        [_EC] = true, ["INST"] = true, ["META"] = true,
+        ["PRNT"] = true, ["PROP"] = true, ["SIGN"] = true, ["SSTR"] = true,
+    }
+    for k in pairs(valid) do chunkInfo[k] = {} end
+
+    local last_chunk
+    repeat
+        local header = rb:read(4)
+        if not valid[header] then return sources, "Invalid chunk" end
+        local chunk = { Header = header }
+        local lz4Header = rb:read(16, false)
+        local compressed = string.unpack("<I4", string.sub(lz4Header, 1, 4))
+        local decompressed = string.unpack("<I4", string.sub(lz4Header, 5, 8))
+        local zstd_check = string.sub(lz4Header, 13, 16)
+        local dataChunk
+
+        if compressed == 0 then
+            dataChunk = rb:read(decompressed + 12)
+        else
+            if zstd_check == string.char(40, 181, 47, 253) then
+                rb:seek(12)
+                dataChunk = zstd(rb:read(compressed))
+            else
+                dataChunk = lz4(rb:read(compressed + 12))
+            end
+        end
+
+        chunk.Data = Buffer(dataChunk, false)
+        table.insert(chunkInfo[header], chunk)
+        last_chunk = chunk
+    until last_chunk and last_chunk.Header == _EC
+
+    for _, chunk in ipairs(chunkInfo["INST"] or {}) do
+        local buf = chunk.Data
+        local classID = buf:readNumber("<I4")
+        local className = basicTypes.String(buf)
+        if buf:read(1) == "\1" then return sources, "Contains services" end
+        local count = buf:readNumber("<I4")
+        local refs = basicTypes.RefArray(buf, count)
+        classRefs[classID] = { Name = className, Sizeof = count, Refs = refs }
+        for _, ref in ipairs(refs) do
+            virtualInstances[ref] = {
+                ClassId = classID,
+                ClassName = className,
+                Ref = ref,
+                Properties = {},
+                Children = {},
+            }
+        end
+    end
+
+    for _, chunk in ipairs(chunkInfo["PROP"] or {}) do
+        local buf = chunk.Data
+        local classID = buf:readNumber("<I4")
+        local classref = classRefs[classID]
+        if classref then
+            local refs = classref.Refs
+            local sizeof = classref.Sizeof
+            local name = basicTypes.String(buf)
+            if string.byte(buf:read(1, false) or "\0") == 0x1E then buf:seek(1) end
+            local typeByte = buf:read(1)
+            if #typeByte > 0 then
+                local typeID = string.byte(typeByte)
+                local props = {}
+                if typeID == 0x01 or typeID == 0x1D then
+                    for i = 1, sizeof do props[i] = basicTypes.String(buf) end
+                elseif typeID == 0x02 then
+                    for i = 1, sizeof do props[i] = (buf:read(1) ~= string.char(0)) end
+                elseif typeID == 0x03 then
+                    props = basicTypes.Int32Array(buf, sizeof)
+                elseif typeID == 0x04 then
+                    props = basicTypes.RbxF32Array(buf, sizeof)
+                elseif typeID == 0x05 then
+                    for i = 1, sizeof do props[i] = basicTypes.Float64(buf) end
+                elseif typeID == 0x13 then
+                    props = basicTypes.RefArray(buf, sizeof)
+                end
+
+                if name == "Source" or name == "ContentText" or name == "Name" then
+                    for i, v in ipairs(refs) do
+                        if virtualInstances[v] and props[i] ~= nil then
+                            virtualInstances[v].Properties[name] = props[i]
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    for _, chunk in ipairs(chunkInfo["PRNT"] or {}) do
+        local buf = chunk.Data
+        if buf:read(1) == string.char(0) then
+            local count = buf:readNumber("<I4")
+            local cr = basicTypes.RefArray(buf, count)
+            local pr = basicTypes.RefArray(buf, count)
+            for i = 1, count do
+                local child = virtualInstances[cr[i]]
+                local parent = virtualInstances[pr[i]]
+                if child and parent then table.insert(parent.Children, child) end
+            end
+        end
+    end
+
+    local hasParentSet = {}
+    for _, inst in pairs(virtualInstances) do
+        for _, child in ipairs(inst.Children or {}) do
+            hasParentSet[child.Ref] = true
+        end
+    end
+
+    local function buildSourceMap(node, path)
+        local src = node.Properties["Source"] or node.Properties["ContentText"]
+        if type(src) == "string" and #src > 0 then
+            sources[path] = src
+        end
+        for _, child in ipairs(node.Children or {}) do
+            local childName = child.Properties["Name"] or "unnamed"
+            buildSourceMap(child, path .. "." .. child.ClassName .. ":" .. childName)
+        end
+    end
+
+    for _, inst in pairs(virtualInstances) do
+        if not hasParentSet[inst.Ref] then
+            local rootName = inst.Properties["Name"] or "root"
+            buildSourceMap(inst, inst.ClassName .. ":" .. rootName)
+        end
+    end
+
+    return sources, nil
+end
+
+-- ════════════════════════════════
+--   STUDIO LITE INTEGRATION
+-- ════════════════════════════════
+local slFolder    = ReplicatedStorage:FindFirstChild("StudioLiteFolder")
+local serverFuncs = slFolder and slFolder:FindFirstChild("ServerFunctions")
+
+local function triggerServerLoad(idStr)
+    if not serverFuncs or not idStr or idStr == "" then return end
+    local id = tostring(idStr):match("%d+")
+    if id then
+        pcall(function()
+            serverFuncs:InvokeServer("LoadMeshToRuntimeMeshes", tonumber(id))
+        end)
+    end
+end
+
+local SL_CACHE = {}
+
+local function injectStudioLiteUI(scr, sourceMap)
+    if not scr or not scr:IsA("LuaSourceContainer") then return end
+    local path = scr.ClassName .. ":" .. scr.Name
+    local realSource = sourceMap and sourceMap[path]
+    if not realSource then
+        pcall(function() realSource = scr.Source end)
+    end
+
+    if type(realSource) == "string" and #realSource > 0 then
+        local _np = string.char(0)
+        realSource = realSource:gsub(_np .. "*$", "")
+    else
+        realSource = "-- [IKYY Importer] Source tidak ditemukan."
+    end
+
+    _G.MA_IMPORTER_SOURCES[scr] = realSource
+    local UI_TEXT = realSource
+    if #UI_TEXT > 150000 then
+        UI_TEXT = "-- [IKYY Importer] Source terlalu panjang.\n\n"
+            .. string.sub(UI_TEXT, 1, 150000)
+            .. "\n\n... [TERPOTONG]"
+    end
+
+    local existingTB = scr:FindFirstChild("SL_CodeTextBox")
+    if existingTB then
+        pcall(function() existingTB.Text = UI_TEXT end)
+        if scr.ClassName == "ModuleScript" then
+            local ro = scr:FindFirstChild("SL_1ReadOnly")
+            if ro then
+                pcall(function()
+                    ro.ContentText = UI_TEXT
+                    ro.Text = UI_TEXT
+                end)
+            end
+        end
+        return
+    end
+
+    if not serverFuncs then return end
+    local map = {
+        Script = "InsertScriptScript",
+        LocalScript = "InsertLocalScriptLocalScript",
+        ModuleScript = "InsertModuleScriptModuleScript",
+    }
+    local assetName = map[scr.ClassName]
+    if not assetName then return end
+
+    if not SL_CACHE[assetName] then
+        pcall(function()
+            serverFuncs:InvokeServer("LoadAssetToPlayerGui", assetName)
+            local guiF = LocalPlayer:WaitForChild("PlayerGui"):WaitForChild(assetName, 3)
+            if guiF then
+                SL_CACHE[assetName] = {}
+                for _, c in ipairs(guiF:GetChildren()) do
+                    table.insert(SL_CACHE[assetName], c:Clone())
+                end
+                serverFuncs:InvokeServer("ClearAssetFromPlayerGui", assetName)
+            end
+        end)
+    end
+
+    if not SL_CACHE[assetName] then return end
+    pcall(function()
+        for _, c in ipairs(SL_CACHE[assetName]) do
+            c:Clone().Parent = scr
+        end
+        local tb = scr:FindFirstChild("SL_CodeTextBox")
+        if tb then
+            tb.Text = UI_TEXT
+            if scr.ClassName == "ModuleScript" then
+                local ro = scr:FindFirstChild("SL_1ReadOnly")
+                if ro then
+                    ro.ContentText = UI_TEXT
+                    ro.Text = UI_TEXT
+                end
+            end
+        end
+    end)
+end
+
+local function injectAllScripts(root, sourceMap)
+    if not root then return 0 end
+    local list = {}
+    if root:IsA("LuaSourceContainer") then table.insert(list, root) end
+    for _, d in ipairs(root:GetDescendants()) do
+        if d:IsA("LuaSourceContainer") then table.insert(list, d) end
+    end
+    local count = 0
+    for _, s in ipairs(list) do
+        pcall(injectStudioLiteUI, s, sourceMap)
+        count += 1
+        task.wait(0.02)
+    end
+    return count
+end
+
+local function ApplyStudioLiteProperties(obj)
+    if not obj then return end
+    pcall(function()
+        if obj:IsA("BasePart") then
+            local oa, oc = obj.Anchored, obj.CanCollide
+            obj.Anchored = true
+            if obj:GetAttribute("SL_Anchored") == nil then obj:SetAttribute("SL_Anchored", oa) end
+            if obj:GetAttribute("SL_CanCollide") == nil then obj:SetAttribute("SL_CanCollide", oc) end
+        end
+    end)
+    for _, child in ipairs(obj:GetChildren()) do
+        ApplyStudioLiteProperties(child)
+    end
+end
+
+local function LoadAssetsToSLServer(obj)
+    if not obj then return end
+    local function scan(node)
+        pcall(function()
+            if node:IsA("MeshPart") then
+                triggerServerLoad(node.MeshId)
+                triggerServerLoad(node.TextureID)
+            elseif node:IsA("Decal") or node:IsA("Texture") then
+                triggerServerLoad(node.Texture)
+            elseif node:IsA("SpecialMesh") then
+                triggerServerLoad(node.MeshId)
+                triggerServerLoad(node.TextureId)
+            elseif node:IsA("Clothing") or node:IsA("ShirtGraphic") then
+                local prop = (node.ClassName == "ShirtGraphic") and node.Graphic or node[node.ClassName .. "Template"]
+                triggerServerLoad(prop)
+            elseif node:IsA("UnionOperation") or node:IsA("PartOperation") then
+                triggerServerLoad(node.AssetId)
+            end
+        end)
+        for _, child in ipairs(node:GetChildren()) do
+            scan(child)
+        end
+    end
+    scan(obj)
+end
+
+local function insertObjects(objects, sourceMap)
+    local count = 0
+    for _, obj in ipairs(objects) do
+        pcall(function()
+            local target = obj:IsA("Service") and ReplicatedStorage or workspace
+            obj.Parent = target
+            injectAllScripts(obj, sourceMap)
+            ApplyStudioLiteProperties(obj)
+            LoadAssetsToSLServer(obj)
+            count += 1
+        end)
+    end
+    return count
+end
+
+local function safeReadFile(p)
+    if type(readfile) ~= "function" then return nil end
+    local ok, d = pcall(readfile, p)
+    return (ok and type(d) == "string") and d or nil
+end
+
+local function loadFile(fileInfo)
+    local data = safeReadFile(fileInfo.path)
+    if not data or #data == 0 then
+        return false, "readfile gagal"
+    end
+
+    local sourceMap = {}
+    local ok, sources = pcall(parseRBXMForSources, data)
+    if ok and type(sources) == "table" then sourceMap = sources end
+
+    if type(getcustomasset) == "function" then
+        local ok1, aid = pcall(getcustomasset, fileInfo.path)
+        if ok1 and aid then
+            local ok2, objs = pcall(function() return game:GetObjects(aid) end)
+            if ok2 and objs and #objs > 0 then
+                return true, insertObjects(objs, sourceMap) .. " object(s) loaded"
+            end
+        end
+    end
+
+    local ok3, o3 = pcall(function() return game:GetObjects("rbxasset://" .. fileInfo.path) end)
+    if ok3 and o3 and #o3 > 0 then
+        return true, insertObjects(o3, sourceMap) .. " object(s) loaded"
+    end
+
+    return false, "Semua metode load gagal"
+end
+
+-- ════════════════════════════════
+--   ANIMATION PLAYER (INPUT ID)
+-- ════════════════════════════════
+local currentTrack = nil
+local currentAnimId = ""
+local loopEnabled = false
+
+local function getAnimator()
+    local char = LocalPlayer.Character
+    if not char then return nil, "Character belum ada" end
+    local humanoid = char:FindFirstChildOfClass("Humanoid")
+    if not humanoid then return nil, "Humanoid tidak ditemukan" end
+    local animator = humanoid:FindFirstChildOfClass("Animator")
+    if not animator then
+        animator = Instance.new("Animator")
+        animator.Parent = humanoid
+    end
+    return animator, nil
+end
+
+local function normalizeAnimId(raw)
+    local digits = tostring(raw or ""):match("%d+")
+    if not digits then return nil end
+    return "rbxassetid://" .. digits, digits
+end
+
+local function stopCurrentAnimation()
+    if currentTrack then
+        pcall(function()
+            currentTrack:Stop(0.15)
+            currentTrack:Destroy()
+        end)
+        currentTrack = nil
+    end
+end
+
+local function playAnimationById(rawId, speedNum)
+    local animId, digits = normalizeAnimId(rawId)
+    if not animId then
+        return false, "ID animasi tidak valid"
+    end
+    local animator, err = getAnimator()
+    if not animator then
+        return false, err
+    end
+
+    stopCurrentAnimation()
+
+    local anim = Instance.new("Animation")
+    anim.AnimationId = animId
+
+    local ok, track = pcall(function()
+        return animator:LoadAnimation(anim)
+    end)
+    if not ok or not track then
+        return false, "Gagal LoadAnimation (cek akses ID)"
+    end
+
+    local speed = tonumber(speedNum)
+    if not speed or speed <= 0 then speed = 1 end
+
+    track.Looped = loopEnabled
+    track:Play(0.15, 1, speed)
+    currentTrack = track
+    currentAnimId = digits
+    return true, "Playing ID " .. digits .. " (x" .. tostring(speed) .. ")"
+end
+
+LocalPlayer.CharacterAdded:Connect(function()
+    currentTrack = nil
+end)
+
+-- ════════════════════════════════
+--   FILE SCANNER (RBXM ONLY)
+-- ════════════════════════════════
+local function safeListFiles(p)
+    if type(listfiles) ~= "function" then return nil end
+    local ok, f = pcall(listfiles, p)
+    return (ok and type(f) == "table") and f or nil
+end
+
+local function getFileName(p)
+    return tostring(p):match("([^/\\]+)$") or tostring(p)
+end
+
+local function getFileType(n)
+    n = tostring(n):lower()
+    if n:match("%.rbxmx?$") then return "RBXM" end
+    return nil
+end
+
+local function looksFolder(p)
+    return not getFileName(p):match("%.[%a%d]+$")
+end
+
+local SCAN_PATHS = {
+    "workspace",
+    "Delta/workspace",
+    "delta/workspace",
+    "Android/Delta/workspace",
+    "/sdcard/Delta/workspace",
+    "/sdcard/Android/Delta/workspace",
+    "../workspace",
+    ".",
+    "",
+}
+
+local function scanDeep(folder, depth, results, seen)
+    if depth > 4 or seen[folder] then return end
+    seen[folder] = true
+    local list = safeListFiles(folder)
+    if not list then return end
+
+    for _, path in ipairs(list) do
+        local name = getFileName(path)
+        local ftype = getFileType(name)
+        if ftype and not seen[path] then
+            seen[path] = true
+            local raw = safeReadFile(path)
+            table.insert(results, {
+                name = name,
+                path = path,
+                ftype = ftype,
+                folder = folder,
+                sizeBytes = raw and #raw or 0,
+            })
+        elseif looksFolder(path) then
+            scanDeep(path, depth + 1, results, seen)
+        end
+    end
+end
+
+local function scanAll()
+    local results, seen = {}, {}
+    for _, p in ipairs(SCAN_PATHS) do
+        if safeListFiles(p) then
+            scanDeep(p, 0, results, seen)
+        end
+    end
+    return results
+end
+
+-- ════════════════════════════════
+--   DESTROY OLD GUI & BUILD GUI
+-- ════════════════════════════════
+for _, name in ipairs({ "MA_Importer", "LANGZImporterUI", "VNY_Importer", "IKYY_Importer" }) do
+    local old = CoreDest:FindFirstChild(name)
     if old then old:Destroy() end
 end
 
-local ENV = _G
-pcall(function()
-    if type(getgenv) == "function" then
-        local e = getgenv()
-        if type(e) == "table" then ENV = e end
-    end
-end)
-
-local sethidden = ENV.sethiddenproperty or sethiddenproperty
-
-local C = {
-    bg0 = Color3.fromRGB(255, 255, 255),
-    bg1 = Color3.fromRGB(249, 249, 251),
-    bg2 = Color3.fromRGB(241, 241, 245),
-    bg3 = Color3.fromRGB(232, 232, 238),
-    border = Color3.fromRGB(212, 212, 220),
-    txt0 = Color3.fromRGB(15, 15, 18),
-    txt1 = Color3.fromRGB(65, 65, 75),
-    ok = Color3.fromRGB(22, 130, 78),
-    off = Color3.fromRGB(175, 178, 186),
-    warn = Color3.fromRGB(180, 62, 52),
-}
-
 local ScreenGui = Instance.new("ScreenGui")
-ScreenGui.Name = "IKYY_PANEL_V1"
+ScreenGui.Name = "IKYY_Importer"
 ScreenGui.ResetOnSpawn = false
 ScreenGui.IgnoreGuiInset = true
 ScreenGui.DisplayOrder = 999
-ScreenGui.Parent = GuiParent
+ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+ScreenGui.Parent = CoreDest
 
-local function corner(inst, r)
+local function corner(p, r)
     local c = Instance.new("UICorner")
-    c.CornerRadius = UDim.new(0, r)
-    c.Parent = inst
+    c.CornerRadius = UDim.new(0, r or 7)
+    c.Parent = p
     return c
 end
 
-local function stroke(inst, col, th)
+local function glow(p, col, th)
     local s = Instance.new("UIStroke")
-    s.Color = col or C.border
-    s.Thickness = th or 1
+    s.Color = col or C.borderGlow
+    s.Thickness = (th or 1) + 1
     s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-    s.Parent = inst
+    s.Transparency = 0.35
+    s.Parent = p
     return s
 end
 
-local ToggleBtn = Instance.new("TextButton")
-ToggleBtn.Size = UDim2.new(0, 56, 0, 28)
-ToggleBtn.Position = UDim2.new(0, 12, 0, 110)
-ToggleBtn.BackgroundColor3 = C.bg0
-ToggleBtn.Text = "IKYY"
-ToggleBtn.TextColor3 = C.txt0
-ToggleBtn.Font = Enum.Font.GothamBold
-ToggleBtn.TextSize = 10
-ToggleBtn.AutoButtonColor = false
-ToggleBtn.Parent = ScreenGui
-corner(ToggleBtn, 7)
-stroke(ToggleBtn, C.border, 1.2)
+local function stroke(p, col, th)
+    local s = Instance.new("UIStroke")
+    s.Color = col or C.border
+    s.Thickness = th or 1.2
+    s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    s.Parent = p
 
-local Panel = Instance.new("Frame")
-Panel.Size = UDim2.new(0, 522, 0, 310)
-Panel.Position = UDim2.new(0.5, -261, 0.5, -155)
-Panel.BackgroundColor3 = C.bg1
-Panel.BorderSizePixel = 0
-Panel.Visible = false
-Panel.Parent = ScreenGui
-corner(Panel, 10)
-stroke(Panel, C.border, 1.3)
+    local gradient = Instance.new("UIGradient")
+    gradient.Name = "IKYYShimmer"
+    gradient.Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0,   Color3.fromRGB(225, 225, 232)),
+        ColorSequenceKeypoint.new(0.4, Color3.fromRGB(245, 245, 250)),
+        ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 255, 255)),
+        ColorSequenceKeypoint.new(0.6, Color3.fromRGB(245, 245, 250)),
+        ColorSequenceKeypoint.new(1,   Color3.fromRGB(225, 225, 232)),
+    })
+    gradient.Rotation = 120
+    gradient.Parent = s
 
-local TitleLbl = Instance.new("TextLabel")
-TitleLbl.Size = UDim2.new(1, -64, 0, 18)
-TitleLbl.Position = UDim2.new(0, 10, 0, 7)
-TitleLbl.BackgroundTransparency = 1
-TitleLbl.Text = "IKYY PANEL"
-TitleLbl.TextColor3 = C.txt0
-TitleLbl.Font = Enum.Font.GothamBold
-TitleLbl.TextSize = 12
-TitleLbl.TextXAlignment = Enum.TextXAlignment.Left
-TitleLbl.Parent = Panel
+    task.spawn(function()
+        gradient.Offset = Vector2.new(-1, 0)
+        local tween = TweenService:Create(
+            gradient,
+            TweenInfo.new(2.5, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1),
+            { Offset = Vector2.new(1, 0) }
+        )
+        tween:Play()
+    end)
 
-local VerLbl = Instance.new("TextLabel")
-VerLbl.Size = UDim2.new(1, -64, 0, 12)
-VerLbl.Position = UDim2.new(0, 10, 0, 24)
-VerLbl.BackgroundTransparency = 1
-VerLbl.Text = "version 2.9 • no-visual"
-VerLbl.TextColor3 = C.txt1
-VerLbl.Font = Enum.Font.Gotham
-VerLbl.TextSize = 9
-VerLbl.TextXAlignment = Enum.TextXAlignment.Left
-VerLbl.Parent = Panel
+    return s
+end
 
-local CloseBtn = Instance.new("TextButton")
-CloseBtn.Size = UDim2.new(0, 22, 0, 22)
-CloseBtn.Position = UDim2.new(1, -30, 0, 9)
-CloseBtn.BackgroundColor3 = C.bg2
-CloseBtn.Text = "X"
-CloseBtn.TextColor3 = C.txt0
-CloseBtn.Font = Enum.Font.GothamBold
-CloseBtn.TextSize = 10
-CloseBtn.Parent = Panel
-corner(CloseBtn, 5)
-stroke(CloseBtn, C.border, 1)
+local function shimmerBtn(btn)
+    local gradient = Instance.new("UIGradient")
+    gradient.Name = "IKYYBtnShimmer"
+    gradient.Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0,    Color3.fromRGB(236, 236, 242)),
+        ColorSequenceKeypoint.new(0.35, Color3.fromRGB(246, 246, 250)),
+        ColorSequenceKeypoint.new(0.5,  Color3.fromRGB(255, 255, 255)),
+        ColorSequenceKeypoint.new(0.65, Color3.fromRGB(246, 246, 250)),
+        ColorSequenceKeypoint.new(1,    Color3.fromRGB(236, 236, 242)),
+    })
+    gradient.Rotation = 45
+    gradient.Parent = btn
 
-local CtrlRow = Instance.new("Frame")
-CtrlRow.Size = UDim2.new(1, -20, 0, 30)
-CtrlRow.Position = UDim2.new(0, 10, 0, 42)
-CtrlRow.BackgroundColor3 = C.bg2
-CtrlRow.Parent = Panel
-corner(CtrlRow, 7)
-stroke(CtrlRow, C.border, 1)
+    task.spawn(function()
+        gradient.Offset = Vector2.new(-1.2, 0)
+        local tween = TweenService:Create(
+            gradient,
+            TweenInfo.new(2.8, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1),
+            { Offset = Vector2.new(1.2, 0) }
+        )
+        tween:Play()
+    end)
 
-local function makeModeBtn(text, posX, width, bgCol, txtCol)
+    return gradient
+end
+
+local function lbl(parent, txt, sz, pos, col, fs, font, xalign)
+    local l = Instance.new("TextLabel")
+    l.Size = sz
+    l.Position = pos
+    l.BackgroundTransparency = 1
+    l.Text = txt
+    l.TextColor3 = col or C.txt0
+    l.TextSize = fs or 10
+    l.Font = font or Enum.Font.Gotham
+    l.TextXAlignment = xalign or Enum.TextXAlignment.Left
+    l.TextTruncate = Enum.TextTruncate.AtEnd
+    l.ZIndex = 18
+    l.Parent = parent
+    return l
+end
+
+local function mkBtn(parent, txt, sz, pos, bg, tc, fs)
     local b = Instance.new("TextButton")
-    b.Size = UDim2.new(0, width, 0, 20)
-    b.Position = UDim2.new(0, posX, 0.5, -10)
-    b.BackgroundColor3 = bgCol or C.bg0
-    b.Text = text
-    b.TextColor3 = txtCol or C.txt1
+    b.Size = sz
+    b.Position = pos
+    b.BackgroundColor3 = bg
+    b.BorderSizePixel = 0
+    b.Text = txt
+    b.TextColor3 = tc or C.txt0
+    b.TextSize = fs or 10
     b.Font = Enum.Font.GothamBold
-    b.TextSize = 8
     b.AutoButtonColor = false
-    b.Parent = CtrlRow
-    corner(b, 6)
-    stroke(b, C.border, 1)
+    b.ZIndex = 18
+    b.Parent = parent
     return b
 end
 
-local V1Switch = makeModeBtn("V1:OFF", 4, 46, C.off, C.bg0)
-local V2Btn = makeModeBtn("V2:OFF", 53, 46)
-local V3Btn = makeModeBtn("V3:OFF", 102, 46)
-local V4Btn = makeModeBtn("V4:OFF", 151, 46)
-local V5Btn = makeModeBtn("V5:OFF", 200, 46)
-local V6Btn = makeModeBtn("V6:OFF", 249, 46)
-local V7Btn = makeModeBtn("V7:OFF", 298, 50)
-local V8Btn = makeModeBtn("V8:OFF", 351, 50)
-local V9Btn = makeModeBtn("V9:OFF", 404, 50)
-local ClearBtn = makeModeBtn("CLR", 457, 41, C.bg0, C.warn)
+local function addHover(btn, n, h)
+    btn.MouseEnter:Connect(function()
+        TweenService:Create(btn, TweenInfo.new(0.12), { BackgroundColor3 = h }):Play()
+    end)
+    btn.MouseLeave:Connect(function()
+        TweenService:Create(btn, TweenInfo.new(0.12), { BackgroundColor3 = n }):Play()
+    end)
+end
 
-local LoopBox = Instance.new("Frame")
-LoopBox.Size = UDim2.new(1, -20, 0, 26)
-LoopBox.Position = UDim2.new(0, 10, 0, 78)
-LoopBox.BackgroundColor3 = C.bg2
-LoopBox.Parent = Panel
-corner(LoopBox, 7)
-stroke(LoopBox, C.border, 1)
+-- Letak icon tetap seperti sebelumnya
+local ToolbarBtn = mkBtn(ScreenGui, "IKYY", UDim2.new(0, 52, 0, 30), UDim2.new(0, 710, 0, 38), C.bg0, C.txt0, 10)
+corner(ToolbarBtn, 7)
+glow(ToolbarBtn, C.borderGlow, 0.5)
+stroke(ToolbarBtn, C.border, 1.2)
+addHover(ToolbarBtn, C.bg0, C.bg2)
 
-local LoopPctLbl = Instance.new("TextLabel")
-LoopPctLbl.Size = UDim2.new(0, 38, 1, 0)
-LoopPctLbl.Position = UDim2.new(1, -42, 0, 0)
-LoopPctLbl.BackgroundTransparency = 1
-LoopPctLbl.Text = "28%"
-LoopPctLbl.TextColor3 = C.txt0
-LoopPctLbl.Font = Enum.Font.GothamBold
-LoopPctLbl.TextSize = 9
-LoopPctLbl.TextXAlignment = Enum.TextXAlignment.Right
-LoopPctLbl.Parent = LoopBox
+local ActiveDot = Instance.new("Frame")
+ActiveDot.Size = UDim2.new(0, 6, 0, 6)
+ActiveDot.Position = UDim2.new(1, -7, 0, 1)
+ActiveDot.BackgroundColor3 = C.txt3
+ActiveDot.BorderSizePixel = 0
+ActiveDot.ZIndex = 21
+ActiveDot.Parent = ToolbarBtn
+corner(ActiveDot, 10)
 
-local LoopTrack = Instance.new("TextButton")
-LoopTrack.Size = UDim2.new(1, -54, 0, 12)
-LoopTrack.Position = UDim2.new(0, 6, 0.5, -6)
-LoopTrack.BackgroundColor3 = C.bg3
-LoopTrack.BorderSizePixel = 0
-LoopTrack.Text = ""
-LoopTrack.AutoButtonColor = false
-LoopTrack.Parent = LoopBox
-corner(LoopTrack, 6)
+-- Panel utama persegi empat (360 x 360)
+local Panel = Instance.new("Frame")
+Panel.Name = "MainPanel"
+Panel.Size = UDim2.new(0, 360, 0, 360)
+Panel.Position = UDim2.new(0.5, -180, 0.5, -180)
+Panel.BackgroundColor3 = C.bg0
+Panel.BorderSizePixel = 0
+Panel.Visible = false
+Panel.ClipsDescendants = false
+Panel.ZIndex = 15
+Panel.Parent = ScreenGui
+corner(Panel, 12)
+glow(Panel, C.borderGlow, 1)
+stroke(Panel, C.border, 1.5)
 
-local LoopBar = Instance.new("Frame")
-LoopBar.Size = UDim2.new(0.28, 0, 1, 0)
-LoopBar.Position = UDim2.new(0, 0, 0, 0)
-LoopBar.BackgroundColor3 = C.txt0
-LoopBar.BorderSizePixel = 0
-LoopBar.Parent = LoopTrack
-corner(LoopBar, 6)
+local mainCard = Instance.new("Frame")
+mainCard.Size = UDim2.new(1, 0, 1, 0)
+mainCard.Position = UDim2.new(0, 0, 0, 0)
+mainCard.BackgroundColor3 = C.bg1
+mainCard.BorderSizePixel = 0
+mainCard.ZIndex = 16
+mainCard.Parent = Panel
+corner(mainCard, 12)
 
-local LoopKnob = Instance.new("Frame")
-LoopKnob.Size = UDim2.new(0, 14, 0, 14)
-LoopKnob.AnchorPoint = Vector2.new(0.5, 0.5)
-LoopKnob.Position = UDim2.new(0.28, 0, 0.5, 0)
-LoopKnob.BackgroundColor3 = C.bg0
-LoopKnob.BorderSizePixel = 0
-LoopKnob.Parent = LoopTrack
-corner(LoopKnob, 7)
-local LoopKnobStroke = stroke(LoopKnob, C.txt0, 1.5)
+lbl(mainCard, "IKYY IMPORTER", UDim2.new(1, -52, 0, 18), UDim2.new(0, 12, 0, 10), C.txt0, 12, "GothamBold", "Left")
+lbl(mainCard, "RBXM + PLAY ANIM (" .. VERSION .. ")", UDim2.new(1, -52, 0, 11), UDim2.new(0, 12, 0, 27), C.txt2, 8, "Gotham", "Left")
 
-local SearchBox = Instance.new("TextBox")
-SearchBox.Size = UDim2.new(1, -20, 0, 25)
-SearchBox.Position = UDim2.new(0, 10, 0, 110)
-SearchBox.BackgroundColor3 = C.bg0
-SearchBox.PlaceholderText = "Search player..."
-SearchBox.PlaceholderColor3 = C.txt1
-SearchBox.Text = ""
-SearchBox.TextColor3 = C.txt0
-SearchBox.Font = Enum.Font.Gotham
-SearchBox.TextSize = 9
-SearchBox.TextXAlignment = Enum.TextXAlignment.Left
-SearchBox.ClearTextOnFocus = false
-SearchBox.Parent = Panel
-corner(SearchBox, 6)
-stroke(SearchBox, C.border, 1)
+local CloseBtn = mkBtn(Panel, "X", UDim2.new(0, 26, 0, 26), UDim2.new(1, -36, 0, 9), C.bg2, C.txt0, 11)
+corner(CloseBtn, 6)
+stroke(CloseBtn, C.border, 1)
+addHover(CloseBtn, C.bg2, C.bg4)
 
-local SearchPad = Instance.new("UIPadding")
-SearchPad.PaddingLeft = UDim.new(0, 7)
-SearchPad.PaddingRight = UDim.new(0, 7)
-SearchPad.Parent = SearchBox
+-- Tab bar
+local tabBar = Instance.new("Frame")
+tabBar.Size = UDim2.new(1, -24, 0, 26)
+tabBar.Position = UDim2.new(0, 12, 0, 42)
+tabBar.BackgroundColor3 = C.bg2
+tabBar.BorderSizePixel = 0
+tabBar.ZIndex = 17
+tabBar.Parent = mainCard
+corner(tabBar, 7)
+stroke(tabBar, C.border, 1)
 
-local ListScroll = Instance.new("ScrollingFrame")
-ListScroll.Size = UDim2.new(1, -20, 0, 156)
-ListScroll.Position = UDim2.new(0, 10, 0, 142)
-ListScroll.BackgroundColor3 = C.bg2
-ListScroll.BorderSizePixel = 0
-ListScroll.ScrollBarThickness = 3
-ListScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
-ListScroll.Parent = Panel
-corner(ListScroll, 7)
-stroke(ListScroll, C.border, 1)
+local tabImportBtn = mkBtn(tabBar, "IMPORTER", UDim2.new(0.5, -3, 1, -4), UDim2.new(0, 2, 0, 2), C.bg0, C.txt0, 9)
+corner(tabImportBtn, 5)
+addHover(tabImportBtn, C.bg0, C.bg4)
 
-local ListLayout = Instance.new("UIListLayout")
-ListLayout.Padding = UDim.new(0, 4)
-ListLayout.SortOrder = Enum.SortOrder.Name
-ListLayout.Parent = ListScroll
+local tabAnimBtn = mkBtn(tabBar, "PLAY ANIM", UDim2.new(0.5, -3, 1, -4), UDim2.new(0.5, 1, 0, 2), C.bg2, C.txt2, 9)
+corner(tabAnimBtn, 5)
+addHover(tabAnimBtn, C.bg2, C.bg4)
 
-local ListPad = Instance.new("UIPadding")
-ListPad.PaddingTop = UDim.new(0, 5)
-ListPad.PaddingBottom = UDim.new(0, 5)
-ListPad.PaddingLeft = UDim.new(0, 5)
-ListPad.PaddingRight = UDim.new(0, 5)
-ListPad.Parent = ListScroll
+-- ════════════════════════════════
+--   TAB 1: IMPORTER (RBXM ONLY)
+-- ════════════════════════════════
+local importTab = Instance.new("Frame")
+importTab.Size = UDim2.new(1, 0, 1, -74)
+importTab.Position = UDim2.new(0, 0, 0, 74)
+importTab.BackgroundTransparency = 1
+importTab.ZIndex = 17
+importTab.Parent = mainCard
 
-ListLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
-    ListScroll.CanvasSize = UDim2.new(0, 0, 0, ListLayout.AbsoluteContentSize.Y + 10)
+local leftSearchRow = Instance.new("Frame")
+leftSearchRow.Size = UDim2.new(1, -24, 0, 26)
+leftSearchRow.Position = UDim2.new(0, 12, 0, 0)
+leftSearchRow.BackgroundColor3 = C.bg2
+leftSearchRow.BorderSizePixel = 0
+leftSearchRow.ZIndex = 17
+leftSearchRow.Parent = importTab
+corner(leftSearchRow, 7)
+stroke(leftSearchRow, C.border, 1.2)
+
+local leftSearchInput = Instance.new("TextBox")
+leftSearchInput.Size = UDim2.new(1, -14, 1, 0)
+leftSearchInput.Position = UDim2.new(0, 7, 0, 0)
+leftSearchInput.BackgroundTransparency = 1
+leftSearchInput.Text = ""
+leftSearchInput.PlaceholderText = "Search .rbxm files..."
+leftSearchInput.PlaceholderColor3 = C.txt3
+leftSearchInput.TextColor3 = C.txt0
+leftSearchInput.Font = Enum.Font.Gotham
+leftSearchInput.TextSize = 10
+leftSearchInput.TextXAlignment = Enum.TextXAlignment.Left
+leftSearchInput.ClearTextOnFocus = false
+leftSearchInput.ZIndex = 18
+leftSearchInput.Parent = leftSearchRow
+
+local leftFileScroll = Instance.new("ScrollingFrame")
+leftFileScroll.Size = UDim2.new(1, -24, 0, 114)
+leftFileScroll.Position = UDim2.new(0, 12, 0, 32)
+leftFileScroll.BackgroundColor3 = C.bg2
+leftFileScroll.BorderSizePixel = 0
+leftFileScroll.ScrollBarThickness = 3
+leftFileScroll.ScrollBarImageColor3 = C.borderHi
+leftFileScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+leftFileScroll.ZIndex = 17
+leftFileScroll.Parent = importTab
+corner(leftFileScroll, 7)
+stroke(leftFileScroll, C.border, 1.2)
+
+local leftFileLayout = Instance.new("UIListLayout")
+leftFileLayout.Padding = UDim.new(0, 5)
+leftFileLayout.SortOrder = Enum.SortOrder.LayoutOrder
+leftFileLayout.Parent = leftFileScroll
+
+local leftFilePad = Instance.new("UIPadding")
+leftFilePad.PaddingLeft = UDim.new(0, 6)
+leftFilePad.PaddingRight = UDim.new(0, 6)
+leftFilePad.PaddingTop = UDim.new(0, 6)
+leftFilePad.PaddingBottom = UDim.new(0, 6)
+leftFilePad.Parent = leftFileScroll
+
+leftFileLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+    leftFileScroll.CanvasSize = UDim2.new(0, 0, 0, leftFileLayout.AbsoluteContentSize.Y + 12)
 end)
 
-local SCAN_INTERVAL = 1.6
-local RADIUS_INTERVAL = 0.25
-local ROPE_SCAN_INTERVAL = 2.0
-local ROPE_BREAK_COOLDOWN = 0.85
-local FRAME_BUDGET_SEC = 0.006
-local BASE_PARTS_PER_TICK = 110
-local V2_PARTS_PER_TICK = 76
-local V3_PARTS_PER_TICK = 64
-local V4_PARTS_PER_TICK = 68
-local V5_PARTS_PER_TICK = 80
-local V6_PARTS_PER_TICK = 56
-local V7_PARTS_PER_TICK = 140
-local V8_PARTS_PER_TICK = 56
-local V9_PARTS_PER_TICK = 60
-local MAX_DISTANCE = 650
-local SIM_RADIUS = 3500
-local WAKE_COOLDOWN = 0.35
-local HEAD_ABOVE_HEIGHT = 12.5
-local ORBIT_RADIUS = 3.5
-local V6_HEAD_HEIGHT = 18.5
-local V6_SPREAD_RADIUS = 7.5
-local V8_HEAD_HEIGHT = 5.2
-local V8_TOUCH_DIST_SQ = 28
-local V9_ANCHOR_DROP_DIST = 140
-local VOID_DROP_DEPTH = 1800
+local leftEmptyLbl = Instance.new("TextLabel")
+leftEmptyLbl.Size = UDim2.new(1, -12, 1, 0)
+leftEmptyLbl.Position = UDim2.new(0, 6, 0, 0)
+leftEmptyLbl.BackgroundTransparency = 1
+leftEmptyLbl.Text = "Tekan SCAN untuk mencari file .rbxm"
+leftEmptyLbl.TextColor3 = C.txt2
+leftEmptyLbl.Font = Enum.Font.Gotham
+leftEmptyLbl.TextSize = 10
+leftEmptyLbl.TextWrapped = true
+leftEmptyLbl.TextXAlignment = Enum.TextXAlignment.Center
+leftEmptyLbl.TextYAlignment = Enum.TextYAlignment.Center
+leftEmptyLbl.ZIndex = 18
+leftEmptyLbl.Parent = leftFileScroll
 
-local v1Enabled, v2Enabled, v3Enabled, v4Enabled, v5Enabled, v6Enabled, v7Enabled, v8Enabled, v9Enabled =
-    false, false, false, false, false, false, false, false, false
-local speedAlpha = 0.28
-local slidingSpeed = false
-local selectedPlayers = {}
-local playerRows = {}
-local cachedParts = {}
-local ropeCache = {}
-local isScanning = false
-local isScanningRopes = false
-local lastScanTime = 0
-local lastRopeScanTime = 0
-local partConstraints = {}
-local rootAttachments = {}
-local activeChar = nil
-local ropeBrokenTotal = 0
+local scanBtn = mkBtn(importTab, "SCAN", UDim2.new(1, -24, 0, 32), UDim2.new(0, 12, 0, 152), C.btnWhite, C.txt0, 11)
+corner(scanBtn, 7)
+stroke(scanBtn, C.border, 1.2)
+shimmerBtn(scanBtn)
+addHover(scanBtn, C.btnWhite, C.btnWhiteH)
 
-local function nowServerTime()
-    local ok, t = pcall(function()
-        return Workspace:GetServerTimeNow()
+local progContainer = Instance.new("Frame")
+progContainer.Size = UDim2.new(1, -24, 0, 86)
+progContainer.Position = UDim2.new(0, 12, 0, 190)
+progContainer.BackgroundColor3 = C.bg2
+progContainer.BorderSizePixel = 0
+progContainer.ZIndex = 17
+progContainer.Parent = importTab
+corner(progContainer, 7)
+stroke(progContainer, C.border, 1.2)
+
+local progText = lbl(progContainer, "READY — " .. (serverFuncs and "Studio Lite" or "Standalone"), UDim2.new(1, -14, 0, 14), UDim2.new(0, 7, 0, 6), C.txt0, 9, "GothamBold", "Left")
+
+local progBarBg = Instance.new("Frame")
+progBarBg.Size = UDim2.new(1, -14, 0, 13)
+progBarBg.Position = UDim2.new(0, 7, 0, 23)
+progBarBg.BackgroundColor3 = C.bg3
+progBarBg.BorderSizePixel = 0
+progBarBg.ZIndex = 17
+progBarBg.Parent = progContainer
+corner(progBarBg, 5)
+stroke(progBarBg, C.border, 1)
+
+local progBarFill = Instance.new("Frame")
+progBarFill.Size = UDim2.new(0, 0, 1, 0)
+progBarFill.BackgroundColor3 = C.bg0
+progBarFill.BorderSizePixel = 0
+progBarFill.ZIndex = 18
+progBarFill.Parent = progBarBg
+corner(progBarFill, 4)
+shimmerBtn(progBarFill)
+
+local progPercent = lbl(progContainer, "0%", UDim2.new(1, -14, 0, 11), UDim2.new(0, 7, 0, 39), C.txt1, 8, "GothamBold", "Right")
+local selectedInfo = lbl(progContainer, "File: Belum dipilih", UDim2.new(1, -14, 0, 13), UDim2.new(0, 7, 0, 51), C.txt1, 8, "Gotham", "Left")
+
+local infoBar = Instance.new("Frame")
+infoBar.Size = UDim2.new(1, -14, 0, 14)
+infoBar.Position = UDim2.new(0, 7, 0, 67)
+infoBar.BackgroundTransparency = 1
+infoBar.BorderSizePixel = 0
+infoBar.ZIndex = 17
+infoBar.Parent = progContainer
+
+local filesInfo = lbl(infoBar, "FILES 0", UDim2.new(0, 72, 1, 0), UDim2.new(0, 0, 0, 0), C.txt1, 8, "Gotham", "Left")
+local mbInfo = lbl(infoBar, "MB: 0.00", UDim2.new(0, 86, 1, 0), UDim2.new(0, 76, 0, 0), C.txt1, 8, "Gotham", "Left")
+local statusInfo = lbl(infoBar, "LOADED: 0", UDim2.new(0, 92, 1, 0), UDim2.new(1, -92, 0, 0), C.txt1, 8, "Gotham", "Right")
+
+-- ════════════════════════════════
+--   TAB 2: PLAY ANIM (INPUT ID)
+-- ════════════════════════════════
+local animTab = Instance.new("Frame")
+animTab.Size = UDim2.new(1, 0, 1, -74)
+animTab.Position = UDim2.new(0, 0, 0, 74)
+animTab.BackgroundTransparency = 1
+animTab.Visible = false
+animTab.ZIndex = 17
+animTab.Parent = mainCard
+
+local animCard = Instance.new("Frame")
+animCard.Size = UDim2.new(1, -24, 0, 184)
+animCard.Position = UDim2.new(0, 12, 0, 0)
+animCard.BackgroundColor3 = C.bg2
+animCard.BorderSizePixel = 0
+animCard.ZIndex = 17
+animCard.Parent = animTab
+corner(animCard, 7)
+stroke(animCard, C.border, 1.2)
+
+lbl(animCard, "ANIMATION ID", UDim2.new(1, -16, 0, 14), UDim2.new(0, 8, 0, 8), C.txt1, 9, "GothamBold", "Left")
+
+local animIdBoxFrame = Instance.new("Frame")
+animIdBoxFrame.Size = UDim2.new(1, -16, 0, 32)
+animIdBoxFrame.Position = UDim2.new(0, 8, 0, 24)
+animIdBoxFrame.BackgroundColor3 = C.bg0
+animIdBoxFrame.BorderSizePixel = 0
+animIdBoxFrame.ZIndex = 18
+animIdBoxFrame.Parent = animCard
+corner(animIdBoxFrame, 6)
+stroke(animIdBoxFrame, C.border, 1)
+
+local animIdInput = Instance.new("TextBox")
+animIdInput.Size = UDim2.new(1, -14, 1, 0)
+animIdInput.Position = UDim2.new(0, 7, 0, 0)
+animIdInput.BackgroundTransparency = 1
+animIdInput.Text = ""
+animIdInput.PlaceholderText = "Masukkan ID (contoh: 507770239 atau rbxassetid://...)"
+animIdInput.PlaceholderColor3 = C.txt3
+animIdInput.TextColor3 = C.txt0
+animIdInput.Font = Enum.Font.Gotham
+animIdInput.TextSize = 10
+animIdInput.TextXAlignment = Enum.TextXAlignment.Left
+animIdInput.ClearTextOnFocus = false
+animIdInput.ZIndex = 19
+animIdInput.Parent = animIdBoxFrame
+
+lbl(animCard, "SPEED", UDim2.new(0, 110, 0, 14), UDim2.new(0, 8, 0, 64), C.txt1, 9, "GothamBold", "Left")
+
+local speedBoxFrame = Instance.new("Frame")
+speedBoxFrame.Size = UDim2.new(0, 110, 0, 30)
+speedBoxFrame.Position = UDim2.new(0, 8, 0, 80)
+speedBoxFrame.BackgroundColor3 = C.bg0
+speedBoxFrame.BorderSizePixel = 0
+speedBoxFrame.ZIndex = 18
+speedBoxFrame.Parent = animCard
+corner(speedBoxFrame, 6)
+stroke(speedBoxFrame, C.border, 1)
+
+local speedInput = Instance.new("TextBox")
+speedInput.Size = UDim2.new(1, -12, 1, 0)
+speedInput.Position = UDim2.new(0, 6, 0, 0)
+speedInput.BackgroundTransparency = 1
+speedInput.Text = "1"
+speedInput.PlaceholderText = "1.0"
+speedInput.PlaceholderColor3 = C.txt3
+speedInput.TextColor3 = C.txt0
+speedInput.Font = Enum.Font.GothamBold
+speedInput.TextSize = 10
+speedInput.ClearTextOnFocus = false
+speedInput.ZIndex = 19
+speedInput.Parent = speedBoxFrame
+
+local loopBtn = mkBtn(animCard, "LOOP: OFF", UDim2.new(1, -134, 0, 30), UDim2.new(0, 126, 0, 80), C.bg3, C.txt2, 9)
+corner(loopBtn, 6)
+stroke(loopBtn, C.border, 1)
+addHover(loopBtn, C.bg3, C.bg4)
+
+local playAnimBtn = mkBtn(animCard, "PLAY", UDim2.new(0.5, -12, 0, 34), UDim2.new(0, 8, 0, 120), C.btnWhite, C.txt0, 10)
+corner(playAnimBtn, 6)
+stroke(playAnimBtn, C.border, 1)
+shimmerBtn(playAnimBtn)
+addHover(playAnimBtn, C.btnWhite, C.btnWhiteH)
+
+local stopAnimBtn = mkBtn(animCard, "STOP", UDim2.new(0.5, -12, 0, 34), UDim2.new(0.5, 4, 0, 120), C.bg3, C.txt0, 10)
+corner(stopAnimBtn, 6)
+stroke(stopAnimBtn, C.border, 1)
+addHover(stopAnimBtn, C.bg3, C.bg4)
+
+local animStatusCard = Instance.new("Frame")
+animStatusCard.Size = UDim2.new(1, -24, 0, 84)
+animStatusCard.Position = UDim2.new(0, 12, 0, 192)
+animStatusCard.BackgroundColor3 = C.bg2
+animStatusCard.BorderSizePixel = 0
+animStatusCard.ZIndex = 17
+animStatusCard.Parent = animTab
+corner(animStatusCard, 7)
+stroke(animStatusCard, C.border, 1.2)
+
+local animStatusLbl = lbl(animStatusCard, "ANIM STATUS: IDLE", UDim2.new(1, -16, 0, 16), UDim2.new(0, 8, 0, 8), C.txt0, 9, "GothamBold", "Left")
+local animLastLbl = lbl(animStatusCard, "Active ID: -", UDim2.new(1, -16, 0, 14), UDim2.new(0, 8, 0, 28), C.txt2, 8, "Gotham", "Left")
+local animHintLbl = lbl(animStatusCard, "Catatan: ID harus dapat diakses karakter di game ini.", UDim2.new(1, -16, 0, 24), UDim2.new(0, 8, 0, 48), C.txt3, 8, "Gotham", "Left")
+animHintLbl.TextWrapped = true
+
+local function setTab(tabName)
+    local isImport = (tabName == "import")
+    importTab.Visible = isImport
+    animTab.Visible = not isImport
+
+    tabImportBtn.BackgroundColor3 = isImport and C.bg0 or C.bg2
+    tabImportBtn.TextColor3 = isImport and C.txt0 or C.txt2
+
+    tabAnimBtn.BackgroundColor3 = (not isImport) and C.bg0 or C.bg2
+    tabAnimBtn.TextColor3 = (not isImport) and C.txt0 or C.txt2
+end
+
+tabImportBtn.MouseButton1Click:Connect(function() setTab("import") end)
+tabAnimBtn.MouseButton1Click:Connect(function() setTab("anim") end)
+
+loopBtn.MouseButton1Click:Connect(function()
+    loopEnabled = not loopEnabled
+    loopBtn.Text = loopEnabled and "LOOP: ON" or "LOOP: OFF"
+    loopBtn.BackgroundColor3 = loopEnabled and Color3.fromRGB(225, 245, 235) or C.bg3
+    loopBtn.TextColor3 = loopEnabled and C.ok or C.txt2
+    if currentTrack then
+        pcall(function() currentTrack.Looped = loopEnabled end)
+    end
+end)
+
+playAnimBtn.MouseButton1Click:Connect(function()
+    local ok, msg = playAnimationById(animIdInput.Text, speedInput.Text)
+    animStatusLbl.Text = ok and "ANIM STATUS: PLAYING" or "ANIM STATUS: ERROR"
+    animStatusLbl.TextColor3 = ok and C.ok or C.warn
+    animLastLbl.Text = ok and ("Active ID: " .. currentAnimId) or msg
+end)
+
+stopAnimBtn.MouseButton1Click:Connect(function()
+    stopCurrentAnimation()
+    animStatusLbl.Text = "ANIM STATUS: STOPPED"
+    animStatusLbl.TextColor3 = C.txt1
+    animLastLbl.Text = "Active ID: -"
+end)
+
+-- ════════════════════════════════
+--   FILE CARDS & SCAN LOGIC
+-- ════════════════════════════════
+local allFileCards = {}
+
+local function buildFileCard(fileInfo)
+    leftEmptyLbl.Visible = false
+
+    local row = Instance.new("Frame")
+    row.Size = UDim2.new(1, 0, 0, 36)
+    row.BackgroundColor3 = C.bg3
+    row.BorderSizePixel = 0
+    row.ZIndex = 18
+    row.Parent = leftFileScroll
+    corner(row, 6)
+    stroke(row, C.border, 1)
+
+    table.insert(allFileCards, { fileInfo = fileInfo, row = row })
+
+    local badge = Instance.new("Frame")
+    badge.Size = UDim2.new(0, 38, 0, 18)
+    badge.Position = UDim2.new(0, 5, 0.5, -9)
+    badge.BackgroundColor3 = C.bg0
+    badge.BorderSizePixel = 0
+    badge.ZIndex = 19
+    badge.Parent = row
+    corner(badge, 4)
+    stroke(badge, C.border, 1)
+
+    local badgeLbl = Instance.new("TextLabel")
+    badgeLbl.Size = UDim2.new(1, 0, 1, 0)
+    badgeLbl.BackgroundTransparency = 1
+    badgeLbl.Text = fileInfo.ftype
+    badgeLbl.TextColor3 = C.txt0
+    badgeLbl.Font = Enum.Font.GothamBold
+    badgeLbl.TextSize = 8
+    badgeLbl.ZIndex = 20
+    badgeLbl.Parent = badge
+
+    local nameLbl = Instance.new("TextLabel")
+    nameLbl.Size = UDim2.new(1, -104, 0, 14)
+    nameLbl.Position = UDim2.new(0, 48, 0, 3)
+    nameLbl.BackgroundTransparency = 1
+    nameLbl.Text = fileInfo.name
+    nameLbl.TextColor3 = C.txt0
+    nameLbl.Font = Enum.Font.GothamBold
+    nameLbl.TextSize = 9
+    nameLbl.TextXAlignment = Enum.TextXAlignment.Left
+    nameLbl.TextTruncate = Enum.TextTruncate.AtEnd
+    nameLbl.ZIndex = 19
+    nameLbl.Parent = row
+
+    local pathLbl = Instance.new("TextLabel")
+    pathLbl.Size = UDim2.new(1, -104, 0, 11)
+    pathLbl.Position = UDim2.new(0, 48, 0, 19)
+    pathLbl.BackgroundTransparency = 1
+    pathLbl.Text = fileInfo.path
+    pathLbl.TextColor3 = C.txt2
+    pathLbl.Font = Enum.Font.Gotham
+    pathLbl.TextSize = 7
+    pathLbl.TextXAlignment = Enum.TextXAlignment.Left
+    pathLbl.TextTruncate = Enum.TextTruncate.AtEnd
+    pathLbl.ZIndex = 19
+    pathLbl.Parent = row
+
+    local selBtn = mkBtn(row, "SELECT", UDim2.new(0, 50, 0, 24), UDim2.new(1, -55, 0.5, -12), C.bg0, C.txt0, 8)
+    corner(selBtn, 5)
+    stroke(selBtn, C.border, 1)
+    shimmerBtn(selBtn)
+    addHover(selBtn, C.bg0, C.bg4)
+
+    selBtn.MouseButton1Click:Connect(function()
+        if selBtn.Text == "LOADING..." then return end
+        selBtn.Text = "LOADING..."
+        selBtn.TextColor3 = C.txt1
+        selectedInfo.Text = "File: " .. fileInfo.name
+
+        task.spawn(function()
+            local ok, msg = loadFile(fileInfo)
+            if ok then
+                selBtn.Text = "DONE"
+                selBtn.TextColor3 = C.ok
+                selBtn.BackgroundColor3 = Color3.fromRGB(225, 245, 235)
+                totalLoaded += 1
+                statusInfo.Text = "LOADED: " .. tostring(totalLoaded)
+                progText.Text = msg
+                progText.TextColor3 = C.ok
+            else
+                selBtn.Text = "FAIL"
+                selBtn.TextColor3 = C.warn
+                selBtn.BackgroundColor3 = Color3.fromRGB(250, 238, 215)
+                progText.Text = tostring(msg)
+                progText.TextColor3 = C.warn
+            end
+
+            task.wait(1.5)
+            selBtn.Text = "SELECT"
+            selBtn.TextColor3 = C.txt0
+            selBtn.BackgroundColor3 = C.bg0
+        end)
     end)
-    return (ok and type(t) == "number" and t) or os.clock()
 end
 
-local function setSpeedAlpha(alpha)
-    speedAlpha = math.clamp(alpha, 0, 1)
-    LoopBar.Size = UDim2.new(speedAlpha, 0, 1, 0)
-    LoopKnob.Position = UDim2.new(speedAlpha, 0, 0.5, 0)
-    LoopPctLbl.Text = math.floor(speedAlpha * 100 + 0.5) .. "%"
-end
-
-local function updateSliderFromX(posX)
-    local absPos = LoopTrack.AbsolutePosition.X
-    local absSize = LoopTrack.AbsoluteSize.X
-    if absSize <= 0 then return end
-    setSpeedAlpha((posX - absPos) / absSize)
-end
-
-local function anyModeActive()
-    return v1Enabled or v2Enabled or v3Enabled or v4Enabled or v5Enabled or v6Enabled or v7Enabled or v8Enabled or v9Enabled
-end
-
-local function syncSliderColor()
-    local active = anyModeActive()
-    LoopBar.BackgroundColor3 = active and C.ok or C.txt0
-    LoopKnobStroke.Color = active and C.ok or C.txt0
-end
-
-setSpeedAlpha(speedAlpha)
-
-local function updateCharRef()
-    activeChar = LocalPlayer.Character
-end
-updateCharRef()
-LocalPlayer.CharacterAdded:Connect(function(c) activeChar = c end)
-LocalPlayer.CharacterRemoving:Connect(function() activeChar = nil end)
-
-local function claimSimulationRadius()
-    if type(sethidden) ~= "function" then return end
-    pcall(function()
-        sethidden(LocalPlayer, "SimulationRadius", SIM_RADIUS)
-        sethidden(LocalPlayer, "MaxSimulationRadius", SIM_RADIUS)
-    end)
-end
-
-local function isOwnCharacterPart(part)
-    return activeChar ~= nil and part:IsDescendantOf(activeChar)
-end
-
-local function isAnyCharacterDescendant(inst)
-    for _, plr in ipairs(Players:GetPlayers()) do
-        if plr.Character and inst:IsDescendantOf(plr.Character) then
-            return true
-        end
+local function filterCards(query)
+    query = tostring(query or ""):lower():gsub("^%s*", ""):gsub("%s*$", "")
+    local anyVisible = false
+    for _, entry in ipairs(allFileCards) do
+        local n = entry.fileInfo.name:lower()
+        local p = entry.fileInfo.path:lower()
+        local vis = (query == "") or (n:find(query, 1, true) ~= nil) or (p:find(query, 1, true) ~= nil)
+        entry.row.Visible = vis
+        if vis then anyVisible = true end
     end
-    return false
+    leftEmptyLbl.Visible = not anyVisible
 end
 
-local function isAttachmentOnPart(att, part)
-    if not att then return false end
-    return att.Parent == part or att:IsDescendantOf(part)
-end
+leftSearchInput:GetPropertyChangedSignal("Text"):Connect(function()
+    filterCards(leftSearchInput.Text)
+end)
 
-local function setPartNoTouch(part, pack, enabled)
-    if not part or not part.Parent then return end
-    if enabled then
-        if not pack.touchSaved then
-            pack.touchSaved = true
-            pack.origCollide = part.CanCollide
-            local ok, t = pcall(function() return part.CanTouch end)
-            pack.origTouch = ok and t or true
-        end
-        pcall(function()
-            if part.CanCollide then part.CanCollide = false end
-            part.CanTouch = false
-        end)
-    elseif pack.touchSaved then
-        pcall(function()
-            part.CanCollide = pack.origCollide
-            part.CanTouch = pack.origTouch
-        end)
-        pack.touchSaved = false
+local function setProgress(pct, text, filesCount, totalBytes)
+    pct = math.clamp(pct or 0, 0, 1)
+    TweenService:Create(
+        progBarFill,
+        TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+        { Size = UDim2.new(pct, 0, 1, 0) }
+    ):Play()
+    progPercent.Text = math.floor(pct * 100) .. "%"
+    if text then progText.Text = text end
+    if filesCount ~= nil then filesInfo.Text = "FILES " .. tostring(filesCount) end
+    if totalBytes ~= nil then
+        mbInfo.Text = string.format("MB: %.2f", totalBytes / (1024 * 1024))
     end
 end
 
-local function restorePartAnchor(part, pack)
-    if not part or not part.Parent then return end
-    if pack.anchorSaved then
-        pcall(function()
-            part.Anchored = pack.origAnchored
-        end)
-        pack.anchorSaved = false
-    end
-    pack.v9Anchored = false
-end
+scanBtn.MouseButton1Click:Connect(function()
+    if not scanBtn.Active then return end
+    scanBtn.Text = "SCANNING..."
+    scanBtn.TextColor3 = C.txt1
+    scanBtn.Active = false
+    progText.TextColor3 = C.warn
 
-local function scheduleRopeScan(now, force)
-    if isScanningRopes or (not force and (now - lastRopeScanTime < ROPE_SCAN_INTERVAL)) then
-        return
+    setProgress(0.1, "SCANNING...", 0, 0)
+
+    for _, c in ipairs(leftFileScroll:GetChildren()) do
+        if c:IsA("Frame") then c:Destroy() end
     end
-    isScanningRopes = true
-    lastRopeScanTime = now
+    allFileCards = {}
+    leftEmptyLbl.Visible = true
+    leftEmptyLbl.Text = "Memindai folder..."
+    totalLoaded = 0
+    statusInfo.Text = "LOADED: 0"
 
     task.spawn(function()
-        local found = {}
-        local desc = Workspace:GetDescendants()
-        for i = 1, #desc do
-            local inst = desc[i]
-            if inst:IsA("RopeConstraint") or inst:IsA("RodConstraint") or inst:IsA("SpringConstraint") then
-                found[#found + 1] = inst
-            end
-            if i % 1200 == 0 then
-                RunService.Heartbeat:Wait()
-            end
+        setProgress(0.35, "SCANNING 35%...", 0, 0)
+        task.wait(0.1)
+        setProgress(0.65, "SCANNING 65%...", 0, 0)
+        task.wait(0.1)
+
+        local found = scanAll()
+        local totalBytes = 0
+        for _, f in ipairs(found) do
+            totalBytes += (f.sizeBytes or 0)
         end
-        ropeCache = found
-        isScanningRopes = false
-    end)
-end
 
-local function breakRopesConnectedToPart(part, pack, now)
-    if now - pack.lastRopeBreak < ROPE_BREAK_COOLDOWN then return false end
-    pack.lastRopeBreak = now
-    scheduleRopeScan(now, false)
-
-    local brokeAny = false
-    for _, inst in ipairs(part:GetDescendants()) do
-        if inst:IsA("RopeConstraint") or inst:IsA("RodConstraint") or inst:IsA("SpringConstraint") then
-            brokeAny = true
-            ropeBrokenTotal += 1
-            pcall(function() inst.Enabled = false; inst:Destroy() end)
+        setProgress(0.85, "LOADING FILES...", #found, totalBytes)
+        for _, f in ipairs(found) do
+            buildFileCard(f)
         end
-    end
 
-    local parent = part.Parent
-    if parent then
-        for _, inst in ipairs(parent:GetDescendants()) do
-            if (inst:IsA("WeldConstraint") or inst:IsA("Weld")) and not isAnyCharacterDescendant(inst) then
-                if inst.Part0 == part or inst.Part1 == part then
-                    brokeAny = true
-                    pcall(function() inst:Destroy() end)
-                end
-            end
-        end
-    end
-
-    for i = #ropeCache, 1, -1 do
-        local rope = ropeCache[i]
-        if rope and rope.Parent then
-            if isAttachmentOnPart(rope.Attachment0, part) or isAttachmentOnPart(rope.Attachment1, part) then
-                brokeAny = true
-                ropeBrokenTotal += 1
-                pcall(function()
-                    rope.Enabled = false
-                    rope.Attachment0 = nil
-                    rope.Attachment1 = nil
-                    rope:Destroy()
-                end)
-                table.remove(ropeCache, i)
-            end
+        if #found == 0 then
+            leftEmptyLbl.Visible = true
+            leftEmptyLbl.Text = "Tidak ditemukan file .rbxm"
+            setProgress(1, "NO FILES FOUND", 0, 0)
+            progText.TextColor3 = C.warn
         else
-            table.remove(ropeCache, i)
+            setProgress(1, "DONE — " .. #found .. " FILE(S)", #found, totalBytes)
+            progText.TextColor3 = C.ok
         end
-    end
-    return brokeAny
-end
 
-local function schedulePartScan(now, force)
-    if isScanning or (not force and now - lastScanTime < SCAN_INTERVAL and #cachedParts > 0) then
-        return
-    end
-    isScanning = true
-    lastScanTime = now
-
-    task.spawn(function()
-        local list = {}
-        local desc = Workspace:GetDescendants()
-        for i = 1, #desc do
-            local inst = desc[i]
-            if inst:IsA("BasePart") and not inst.Anchored and not isOwnCharacterPart(inst) then
-                list[#list + 1] = inst
-            end
-            if i % 1200 == 0 then
-                RunService.Heartbeat:Wait()
-            end
-        end
-        cachedParts = list
-        isScanning = false
+        scanBtn.Text = "SCAN"
+        scanBtn.TextColor3 = C.txt0
+        scanBtn.Active = true
     end)
-end
+end)
 
-local function getTargetRoots()
-    if v3Enabled or v8Enabled then
-        local root = activeChar and activeChar:FindFirstChild("HumanoidRootPart")
-        if root and root:IsA("BasePart") then
-            return { root }
-        end
-        return {}
-    end
-
-    local roots = {}
-    for plr, isSel in pairs(selectedPlayers) do
-        if isSel and plr.Parent == Players then
-            local char = plr.Character
-            local root = char and char:FindFirstChild("HumanoidRootPart")
-            if root and root:IsA("BasePart") then
-                roots[#roots + 1] = root
-            end
-        end
-    end
-
-    if (v4Enabled or v5Enabled or v6Enabled or v7Enabled or v9Enabled) and #roots == 0 then
-        local root = activeChar and activeChar:FindFirstChild("HumanoidRootPart")
-        if root and root:IsA("BasePart") then
-            roots[1] = root
-        end
-    end
-
-    return roots
-end
-
-local function getPooledRootAttachment(root)
-    local att = rootAttachments[root]
-    if att and att.Parent == root then
-        return att
-    end
-    att = Instance.new("Attachment")
-    att.Name = "IKYY_RootAtt"
-    att.Position = Vector3.zero
-    att.Parent = root
-    rootAttachments[root] = att
-    return att
-end
-
-local function pruneInvalidConstraints()
-    for part, pack in pairs(partConstraints) do
-        if not part or not part.Parent or (part.Anchored and not pack.v9Anchored) then
-            setPartNoTouch(part, pack, false)
-            restorePartAnchor(part, pack)
-            if pack.touchConn then pack.touchConn:Disconnect() end
-            if pack.ap then pack.ap:Destroy() end
-            if pack.lv then pack.lv:Destroy() end
-            if pack.av then pack.av:Destroy() end
-            if pack.vf then pack.vf:Destroy() end
-            if pack.att then pack.att:Destroy() end
-            partConstraints[part] = nil
-        end
-    end
-    for root, att in pairs(rootAttachments) do
-        if not root or not root.Parent then
-            if att then att:Destroy() end
-            rootAttachments[root] = nil
-        end
-    end
-end
-
-local function cleanupConstraints(keepV6Sticky)
-    for part, pack in pairs(partConstraints) do
-        if keepV6Sticky and pack.mode == "V6" then
-            if pack.ap then pack.ap.Responsiveness = 250 end
-            if pack.av then pack.av.AngularVelocity = Vector3.new(120, 180, 120) end
-        else
-            setPartNoTouch(part, pack, false)
-            restorePartAnchor(part, pack)
-            if pack.touchConn then pack.touchConn:Disconnect() end
-            if pack.ap then pack.ap:Destroy() end
-            if pack.lv then pack.lv:Destroy() end
-            if pack.av then pack.av:Destroy() end
-            if pack.vf then pack.vf:Destroy() end
-            if pack.att then pack.att:Destroy() end
-            partConstraints[part] = nil
-        end
-    end
-    if not keepV6Sticky then
-        for root, att in pairs(rootAttachments) do
-            if att then att:Destroy() end
-            rootAttachments[root] = nil
-        end
-    end
-end
-
-local function ensurePartConstraints(part)
-    local pack = partConstraints[part]
-    if pack and pack.att and pack.att.Parent == part then
-        return pack
-    end
-
-    local att = Instance.new("Attachment")
-    att.Name = "IKYY_Att"
-    att.Parent = part
-
-    local ap = Instance.new("AlignPosition")
-    ap.Attachment0 = att
-    ap.Mode = Enum.PositionAlignmentMode.TwoAttachment
-    ap.MaxForce = 1e7
-    ap.MaxVelocity = 450
-    ap.Responsiveness = 200
-    ap.Enabled = false
-    ap.Parent = part
-
-    local lv = Instance.new("LinearVelocity")
-    lv.Attachment0 = att
-    lv.MaxForce = 1e7
-    lv.RelativeTo = Enum.ActuatorRelativeTo.World
-    lv.Enabled = false
-    lv.Parent = part
-
-    local av = Instance.new("AngularVelocity")
-    av.Attachment0 = att
-    av.MaxTorque = 1e7
-    av.RelativeTo = Enum.ActuatorRelativeTo.World
-    av.Enabled = false
-    av.Parent = part
-
-    local vf = Instance.new("VectorForce")
-    vf.Attachment0 = att
-    vf.RelativeTo = Enum.ActuatorRelativeTo.World
-    vf.ApplyAtCenterOfMass = true
-    vf.Force = Vector3.zero
-    vf.Enabled = false
-    vf.Parent = part
-
-    pack = {
-        att = att, ap = ap, lv = lv, av = av, vf = vf,
-        mode = "", lastWake = 0, lastRopeBreak = 0,
-        touchSaved = false, origCollide = part.CanCollide, origTouch = true,
-        anchorSaved = false, origAnchored = part.Anchored, v9Anchored = false,
-        touchedPart = false, touchConn = nil,
-    }
-
-    pack.touchConn = part.Touched:Connect(function(hit)
-        if not v8Enabled or not hit then return end
-        if activeChar and hit:IsDescendantOf(activeChar) then
-            pack.touchedPart = true
-        end
-    end)
-
-    partConstraints[part] = pack
-    return pack
-end
-
-local function refreshPlayerList()
-    local query = SearchBox.Text:lower():gsub("^%s+", ""):gsub("%s+$", "")
-
-    for plr, entry in pairs(playerRows) do
-        if plr.Parent ~= Players then
-            entry.frame:Destroy()
-            playerRows[plr] = nil
-            selectedPlayers[plr] = nil
-        end
-    end
-
-    for _, plr in ipairs(Players:GetPlayers()) do
-        if plr ~= LocalPlayer then
-            local entry = playerRows[plr]
-            if not entry then
-                local row = Instance.new("Frame")
-                row.Size = UDim2.new(1, 0, 0, 30)
-                row.BackgroundColor3 = C.bg0
-                row.BorderSizePixel = 0
-                row.Parent = ListScroll
-                corner(row, 6)
-                stroke(row, C.border, 1)
-
-                local icon = Instance.new("ImageLabel")
-                icon.Size = UDim2.new(0, 22, 0, 22)
-                icon.Position = UDim2.new(0, 4, 0.5, -11)
-                icon.BackgroundColor3 = C.bg3
-                icon.BorderSizePixel = 0
-                icon.Parent = row
-                corner(icon, 11)
-
-                task.spawn(function()
-                    local ok, content = pcall(function()
-                        return Players:GetUserThumbnailAsync(plr.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size48x48)
-                    end)
-                    if ok and content and icon.Parent then icon.Image = content end
-                end)
-
-                local nameLbl = Instance.new("TextLabel")
-                nameLbl.Size = UDim2.new(1, -64, 1, 0)
-                nameLbl.Position = UDim2.new(0, 31, 0, 0)
-                nameLbl.BackgroundTransparency = 1
-                nameLbl.Text = plr.DisplayName
-                nameLbl.TextColor3 = C.txt0
-                nameLbl.Font = Enum.Font.GothamMedium
-                nameLbl.TextSize = 9
-                nameLbl.TextXAlignment = Enum.TextXAlignment.Left
-                nameLbl.TextTruncate = Enum.TextTruncate.AtEnd
-                nameLbl.Parent = row
-
-                local boxBtn = Instance.new("TextButton")
-                boxBtn.Size = UDim2.new(0, 22, 0, 22)
-                boxBtn.Position = UDim2.new(1, -26, 0.5, -11)
-                boxBtn.BackgroundColor3 = C.bg2
-                boxBtn.Text = ""
-                boxBtn.TextColor3 = C.bg0
-                boxBtn.Font = Enum.Font.GothamBold
-                boxBtn.TextSize = 11
-                boxBtn.AutoButtonColor = false
-                boxBtn.Parent = row
-                corner(boxBtn, 5)
-                stroke(boxBtn, C.border, 1)
-
-                local function syncBox()
-                    local picked = selectedPlayers[plr] == true
-                    boxBtn.BackgroundColor3 = picked and C.ok or C.bg2
-                    boxBtn.Text = picked and "✓" or ""
-                end
-
-                boxBtn.MouseButton1Click:Connect(function()
-                    selectedPlayers[plr] = not (selectedPlayers[plr] == true)
-                    syncBox()
-                end)
-
-                entry = { frame = row, syncBox = syncBox }
-                playerRows[plr] = entry
-            end
-
-            entry.syncBox()
-            local match = (query == "")
-                or plr.Name:lower():find(query, 1, true) ~= nil
-                or plr.DisplayName:lower():find(query, 1, true) ~= nil
-            entry.frame.Visible = match
-        end
-    end
-end
-
-local function resetModeButtons(except)
-    if except ~= "V1" then
-        v1Enabled = false
-        V1Switch.Text = "V1:OFF"
-        V1Switch.BackgroundColor3 = C.off
-    end
-    local map = { V2 = V2Btn, V3 = V3Btn, V4 = V4Btn, V5 = V5Btn, V6 = V6Btn, V7 = V7Btn, V8 = V8Btn, V9 = V9Btn }
-    for k, b in pairs(map) do
-        if except ~= k then
-            if k == "V2" then v2Enabled = false end
-            if k == "V3" then v3Enabled = false end
-            if k == "V4" then v4Enabled = false end
-            if k == "V5" then v5Enabled = false end
-            if k == "V6" then v6Enabled = false end
-            if k == "V7" then v7Enabled = false end
-            if k == "V8" then v8Enabled = false end
-            if k == "V9" then v9Enabled = false end
-            b.Text = k .. ":OFF"; b.BackgroundColor3 = C.bg0; b.TextColor3 = C.txt1
-        end
-    end
-end
-
-local function onModeChanged(prevMode)
-    syncSliderColor()
-    if anyModeActive() then
-        local now = os.clock()
-        claimSimulationRadius()
-        schedulePartScan(now, true)
-        scheduleRopeScan(now, true)
+local panelOpen = false
+local function togglePanel(f)
+    if f ~= nil then
+        panelOpen = f
     else
-        cleanupConstraints(prevMode == "V6")
-        VerLbl.Text = (prevMode == "V6") and "version 2.9 • V6 sticky bug left" or "version 2.9 • idle"
+        panelOpen = not panelOpen
     end
+    Panel.Visible = panelOpen
+    ActiveDot.BackgroundColor3 = panelOpen and C.ok or C.txt3
 end
 
-local function setV1(state)
-    local prev = v6Enabled and "V6" or nil
-    v1Enabled = state
-    if state then resetModeButtons("V1") end
-    V1Switch.Text = v1Enabled and "V1:ON" or "V1:OFF"
-    V1Switch.BackgroundColor3 = v1Enabled and C.ok or C.off
-    onModeChanged(prev)
-end
+ToolbarBtn.MouseButton1Click:Connect(function() togglePanel() end)
+CloseBtn.MouseButton1Click:Connect(function() togglePanel(false) end)
 
-local function setModeBtn(flagName, btn, state)
-    local prev = v6Enabled and "V6" or nil
-    v1Enabled, v2Enabled, v3Enabled, v4Enabled, v5Enabled, v6Enabled, v7Enabled, v8Enabled, v9Enabled =
-        false, false, false, false, false, false, false, false, false
-    resetModeButtons(state and flagName or nil)
-    if state then
-        if flagName == "V2" then v2Enabled = true end
-        if flagName == "V3" then v3Enabled = true end
-        if flagName == "V4" then v4Enabled = true end
-        if flagName == "V5" then v5Enabled = true end
-        if flagName == "V6" then v6Enabled = true end
-        if flagName == "V7" then v7Enabled = true end
-        if flagName == "V8" then v8Enabled = true end
-        if flagName == "V9" then v9Enabled = true end
-        btn.Text = flagName .. ":ON"; btn.BackgroundColor3 = C.ok; btn.TextColor3 = C.bg0
-    end
-    onModeChanged(prev)
-end
-
-V1Switch.MouseButton1Click:Connect(function() setV1(not v1Enabled) end)
-V2Btn.MouseButton1Click:Connect(function() setModeBtn("V2", V2Btn, not v2Enabled) end)
-V3Btn.MouseButton1Click:Connect(function() setModeBtn("V3", V3Btn, not v3Enabled) end)
-V4Btn.MouseButton1Click:Connect(function() setModeBtn("V4", V4Btn, not v4Enabled) end)
-V5Btn.MouseButton1Click:Connect(function() setModeBtn("V5", V5Btn, not v5Enabled) end)
-V6Btn.MouseButton1Click:Connect(function() setModeBtn("V6", V6Btn, not v6Enabled) end)
-V7Btn.MouseButton1Click:Connect(function() setModeBtn("V7", V7Btn, not v7Enabled) end)
-V8Btn.MouseButton1Click:Connect(function() setModeBtn("V8", V8Btn, not v8Enabled) end)
-V9Btn.MouseButton1Click:Connect(function() setModeBtn("V9", V9Btn, not v9Enabled) end)
-
-ClearBtn.MouseButton1Click:Connect(function()
-    v1Enabled, v2Enabled, v3Enabled, v4Enabled, v5Enabled, v6Enabled, v7Enabled, v8Enabled, v9Enabled =
-        false, false, false, false, false, false, false, false, false
-    resetModeButtons(nil)
-    syncSliderColor()
-    cleanupConstraints(false)
-    VerLbl.Text = "version 2.9 • cleared & restored"
-end)
-
-SearchBox:GetPropertyChangedSignal("Text"):Connect(refreshPlayerList)
-
-Players.PlayerAdded:Connect(refreshPlayerList)
-Players.PlayerRemoving:Connect(function(plr)
-    selectedPlayers[plr] = nil
-    refreshPlayerList()
-end)
-
-LoopTrack.InputBegan:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-        slidingSpeed = true
-        updateSliderFromX(input.Position.X)
-    end
-end)
-
-local dragging = false
-local dragStart, startPos
-Panel.InputBegan:Connect(function(input)
-    if slidingSpeed then return end
-    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-        dragging = true
-        dragStart = input.Position
+local drag, dragStart, startPos
+Panel.InputBegan:Connect(function(i)
+    if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 then
+        drag = true
+        dragStart = i.Position
         startPos = Panel.Position
     end
 end)
 
-UserInputService.InputChanged:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
-        if slidingSpeed then
-            updateSliderFromX(input.Position.X)
-        elseif dragging then
-            local delta = input.Position - dragStart
-            Panel.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
-        end
+Panel.InputChanged:Connect(function(i)
+    if drag and (i.UserInputType == Enum.UserInputType.Touch or i.UserInputType.MouseMovement) then
+        local d = i.Position - dragStart
+        Panel.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
     end
 end)
 
-UserInputService.InputEnded:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-        slidingSpeed = false
-        dragging = false
+Panel.InputEnded:Connect(function(i)
+    if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 then
+        drag = false
     end
 end)
 
-ToggleBtn.MouseButton1Click:Connect(function()
-    Panel.Visible = not Panel.Visible
-    if Panel.Visible then refreshPlayerList() end
-end)
-CloseBtn.MouseButton1Click:Connect(function()
-    Panel.Visible = false
-end)
-
-local radiusTick, pruneTick, statusTick = 0, 0, 0
-local maxDistSq = MAX_DISTANCE * MAX_DISTANCE
-local candidates = {}
-
-RunService.Heartbeat:Connect(function(dt)
-    if not anyModeActive() then return end
-
-    local tickStart = os.clock()
-    local clampedDt = math.min(dt, 0.05)
-    local serverNow = nowServerTime()
-    local orbitClock = serverNow * (2.2 + speedAlpha * 8)
-    local v4Clock = serverNow * (3.5 + speedAlpha * 10)
-
-    radiusTick += clampedDt
-    if radiusTick >= RADIUS_INTERVAL then
-        radiusTick = 0
-        claimSimulationRadius()
-    end
-
-    pruneTick += clampedDt
-    if pruneTick >= 2.5 then
-        pruneTick = 0
-        pruneInvalidConstraints()
-    end
-
-    schedulePartScan(tickStart, false)
-    scheduleRopeScan(tickStart, false)
-
-    local totalParts = #cachedParts
-    local targets = getTargetRoots()
-    local numTargets = #targets
-
-    statusTick += clampedDt
-    if statusTick >= 0.45 then
-        statusTick = 0
-        local modeName = v9Enabled and "V9(DROP-ANCHOR)"
-            or (v8Enabled and "V8(TOUCH-HEAD)"
-            or (v7Enabled and "V7(NOTOUCH)"
-            or (v6Enabled and "V6(HIGH)"
-            or (v5Enabled and "V5(YEET)"
-            or (v4Enabled and "V4(DROP)"
-            or (v3Enabled and "V3(SELF)"
-            or (v2Enabled and "V2" or "V1")))))))
-        local fpsEst = math.clamp(math.floor(1 / math.max(dt, 1 / 240) + 0.5), 1, 240)
-        VerLbl.Text = string.format("v2.9 • %s | %dfps | rope:%d", modeName, fpsEst, ropeBrokenTotal)
-    end
-
-    if totalParts == 0 or numTargets == 0 then return end
-
-    table.clear(candidates)
-    for i = 1, totalParts do
-        local part = cachedParts[i]
-        if part and part.Parent and (not part.Anchored or (v9Enabled and partConstraints[part] and partConstraints[part].v9Anchored)) then
-            local bestDistSq = math.huge
-            local bestRoot = nil
-            local pPos = part.Position
-            for t = 1, numTargets do
-                local root = targets[t]
-                local d = root.Position - pPos
-                local dSq = d.X * d.X + d.Y * d.Y + d.Z * d.Z
-                if dSq < bestDistSq then
-                    bestDistSq = dSq
-                    bestRoot = root
-                end
-            end
-            if bestRoot and bestDistSq <= maxDistSq then
-                candidates[#candidates + 1] = { part = part, root = bestRoot, distSq = bestDistSq }
-            end
-        end
-    end
-
-    if #candidates == 0 then return end
-
-    table.sort(candidates, function(a, b)
-        return a.distSq < b.distSq
-    end)
-
-    local cap = v9Enabled and V9_PARTS_PER_TICK
-        or (v8Enabled and V8_PARTS_PER_TICK
-        or (v7Enabled and V7_PARTS_PER_TICK
-        or (v6Enabled and V6_PARTS_PER_TICK
-        or (v5Enabled and V5_PARTS_PER_TICK
-        or (v4Enabled and V4_PARTS_PER_TICK
-        or (v3Enabled and V3_PARTS_PER_TICK
-        or (v2Enabled and V2_PARTS_PER_TICK or BASE_PARTS_PER_TICK)))))))
-    if dt > 0.035 then
-        cap = math.max(18, math.floor(cap * 0.6))
-    end
-    local budget = math.min(#candidates, cap)
-    local gravity = Workspace.Gravity
-
-    local v6Spin = Vector3.new(95 + speedAlpha * 240, 140 + speedAlpha * 280, 95 + speedAlpha * 240)
-    local v4Spin = Vector3.new(26 + speedAlpha * 90, 32 + speedAlpha * 110, 22 + speedAlpha * 85)
-    local v3Spin = Vector3.new(0, 18 + speedAlpha * 95, 0)
-    local v2Spin = Vector3.new(0, 14 + speedAlpha * 78, 0)
-    local v1Spin = Vector3.new(0, 8 + speedAlpha * 56, 0)
-    local v1ThrowSpeed = 55 + speedAlpha * 340
-    local v2MaxVel = 220 + speedAlpha * 680
-    local v2Resp = 175 + speedAlpha * 25
-    local v3MaxVel = 260 + speedAlpha * 740
-    local v3Resp = 210 + speedAlpha * 35
-
-    for i = 1, budget do
-        if (i % 12 == 0) and (os.clock() - tickStart > FRAME_BUDGET_SEC) then
-            break
-        end
-
-        local item = candidates[i]
-        local part = item.part
-        local targetRoot = item.root
-        local distSq = item.distSq
-        local pack = ensurePartConstraints(part)
-
-        if v9Enabled then
-            if not pack.anchorSaved then
-                pack.anchorSaved = true
-                pack.origAnchored = part.Anchored
-                pack.v9Anchored = false
-            end
-
-            if not pack.v9Anchored then
-                breakRopesConnectedToPart(part, pack, tickStart)
-                if pack.mode ~= "V9_DROP" then
-                    pack.mode = "V9_DROP"
-                    pack.ap.Enabled = false
-                    pack.vf.Enabled = false
-                    pack.av.Enabled = false
-                    pack.lv.Enabled = true
-                end
-
-                local dropSpeed = -(260 + speedAlpha * 540)
-                pack.lv.VectorVelocity = Vector3.new(0, dropSpeed, 0)
-
-                if tickStart - pack.lastWake >= WAKE_COOLDOWN then
-                    pack.lastWake = tickStart
-                    pcall(function()
-                        part.AssemblyLinearVelocity = Vector3.new(0, dropSpeed, 0)
-                    end)
-                end
-
-                local deltaY = targetRoot.Position.Y - part.Position.Y
-                if deltaY >= V9_ANCHOR_DROP_DIST then
-                    pack.v9Anchored = true
-                    pack.mode = "V9_LOCK"
-                    pack.lv.Enabled = false
-                    pcall(function()
-                        part.Anchored = true
-                        part.AssemblyLinearVelocity = Vector3.zero
-                        part.AssemblyAngularVelocity = Vector3.zero
-                    end)
-                end
-            else
-                pack.ap.Enabled = false
-                pack.lv.Enabled = false
-                pack.av.Enabled = false
-                pack.vf.Enabled = false
-            end
-
-        elseif v8Enabled then
-            breakRopesConnectedToPart(part, pack, tickStart)
-            local rootAtt = getPooledRootAttachment(targetRoot)
-            local mass = part.AssemblyMass
-
-            if pack.mode ~= "V8" then
-                pack.mode = "V8"
-                pack.touchedPart = false
-                pack.av.Enabled = false
-                pack.vf.Enabled = true
-            end
-
-            if distSq <= V8_TOUCH_DIST_SQ then
-                pack.touchedPart = true
-            end
-
-            if not pack.touchedPart then
-                rootAtt.Position = Vector3.zero
-                pack.lv.Enabled = false
-                pack.ap.Mode = Enum.PositionAlignmentMode.TwoAttachment
-                pack.ap.Enabled = true
-                pack.ap.Responsiveness = 220 + speedAlpha * 40
-                pack.ap.MaxVelocity = 380 + speedAlpha * 520
-                pack.ap.Attachment1 = rootAtt
-                pack.vf.Force = mass > 0 and Vector3.new(0, mass * gravity * 0.35, 0) or Vector3.zero
-
-                if tickStart - pack.lastWake >= WAKE_COOLDOWN then
-                    pack.lastWake = tickStart
-                    local delta = targetRoot.Position - part.Position
-                    if delta.Magnitude > 0.01 then
-                        part.AssemblyLinearVelocity = delta.Unit * (85 + speedAlpha * 160)
+task.spawn(function()
+    if type(hookmetamethod) == "function" and type(getnamecallmethod) == "function" and type(checkcaller) == "function" then
+        local oldNamecall
+        oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
+            local method = getnamecallmethod()
+            local args = { ... }
+            if not checkcaller() and method == "InvokeServer" and typeof(self) == "Instance" then
+                if self.Name == "GetScriptSourceServerFunction" then
+                    local target = tostring(args[1] or "")
+                    for obj, src in pairs(_G.MA_IMPORTER_SOURCES) do
+                        if typeof(obj) == "Instance" and (obj.ClassName .. obj.Name) == target then
+                            if type(src) == "string" and src ~= "" then return src end
+                        end
+                    end
+                    for _, place in ipairs({
+                        workspace, ReplicatedStorage, _G.sss, _G.ss,
+                        game:GetService("StarterGui"), game:GetService("StarterPlayer"),
+                        LocalPlayer:FindFirstChild("PlayerGui"), LocalPlayer:FindFirstChild("Backpack"),
+                    }) do
+                        if place then
+                            for _, obj in ipairs(place:GetDescendants()) do
+                                if obj:IsA("LuaSourceContainer") and (obj.ClassName .. obj.Name) == target then
+                                    local src = _G.MA_IMPORTER_SOURCES[obj]
+                                    if type(src) == "string" and src ~= "" then return src end
+                                end
+                            end
+                        end
+                    end
+                elseif self.Name == "SaveScriptSourceServerFunction" then
+                    local target = tostring(args[1] or "")
+                    local newSource = tostring(args[2] or "")
+                    for obj, _ in pairs(_G.MA_IMPORTER_SOURCES) do
+                        if typeof(obj) == "Instance" and (obj.ClassName .. obj.Name) == target then
+                            _G.MA_IMPORTER_SOURCES[obj] = newSource
+                            break
+                        end
                     end
                 end
-            else
-                local slotAngle = orbitClock * 0.8 + i * 1.15
-                local spread = 1.4 + (i % 3) * 1.35
-                rootAtt.Position = Vector3.new(
-                    math.cos(slotAngle) * spread,
-                    V8_HEAD_HEIGHT + (i % 2) * 1.4,
-                    math.sin(slotAngle) * spread
-                )
-                pack.lv.Enabled = false
-                pack.ap.Mode = Enum.PositionAlignmentMode.TwoAttachment
-                pack.ap.Enabled = true
-                pack.ap.Responsiveness = 180 + speedAlpha * 60
-                pack.ap.MaxVelocity = 260 + speedAlpha * 340
-                pack.ap.Attachment1 = rootAtt
-                pack.vf.Force = mass > 0 and Vector3.new(0, mass * gravity * 1.02, 0) or Vector3.zero
             end
+            return oldNamecall(self, ...)
+        end)
+    end
 
-        elseif v7Enabled then
-            if pack.mode ~= "V7" then
-                pack.mode = "V7"
-                pack.ap.Enabled = false
-                pack.lv.Enabled = false
-                pack.av.Enabled = false
-                pack.vf.Enabled = false
-            end
-            setPartNoTouch(part, pack, true)
+    if type(hookfunction) == "function" then
+        local targetRequire = (type(getrenv) == "function" and getrenv().require) or require
+        if targetRequire then
+            local oldRequire
+            oldRequire = hookfunction(targetRequire, function(module)
+                if typeof(module) == "Instance" and module:IsA("ModuleScript") then
+                    local src = _G.MA_IMPORTER_SOURCES[module]
+                    if type(src) == "string" and src ~= "" then
+                        local fn = loadstring(src)
+                        if fn then
+                            local ok, res = pcall(fn)
+                            if ok then return res end
+                        end
+                    end
+                end
+                return oldRequire(module)
+            end)
+        end
 
-        elseif v6Enabled then
-            breakRopesConnectedToPart(part, pack, tickStart)
-            local rootAtt = getPooledRootAttachment(targetRoot)
-            local angle = orbitClock * 1.4 + i * 0.85
-            local ringR = V6_SPREAD_RADIUS + (i % 4) * 2.2
-            local jitterY = math.sin(serverNow * 41 + i * 1.7) * (2.0 + speedAlpha * 4.5)
-            rootAtt.Position = Vector3.new(
-                math.cos(angle) * ringR + math.sin(serverNow * 53 + i) * 1.8,
-                V6_HEAD_HEIGHT + jitterY,
-                math.sin(angle) * ringR + math.cos(serverNow * 59 + i) * 1.8
-            )
-
-            if pack.mode ~= "V6" then
-                pack.mode = "V6"
-                pack.lv.Enabled = false
-                pack.ap.Mode = Enum.PositionAlignmentMode.TwoAttachment
-                pack.ap.Enabled = true
-                pack.av.Enabled = true
-                pack.vf.Enabled = true
-            end
-
-            local mass = part.AssemblyMass
-            pack.vf.Force = mass > 0 and Vector3.new(0, mass * gravity * 1.15, 0) or Vector3.zero
-            pack.ap.Responsiveness = 250
-            pack.ap.MaxVelocity = 1200
-            pack.ap.Attachment1 = rootAtt
-            pack.av.AngularVelocity = v6Spin
-
-            if tickStart - pack.lastWake >= WAKE_COOLDOWN then
-                pack.lastWake = tickStart
-                part.AssemblyLinearVelocity = Vector3.new(
-                    math.cos(serverNow * 59 + i) * 140,
-                    math.sin(serverNow * 61 + i) * 120,
-                    math.cos(serverNow * 67 + i) * 140
-                )
-            end
-
-        elseif v5Enabled then
-            breakRopesConnectedToPart(part, pack, tickStart)
-            local rootAtt = getPooledRootAttachment(targetRoot)
-            rootAtt.Position = Vector3.new(0, -VOID_DROP_DEPTH, 0)
-
-            if pack.mode ~= "V5" then
-                pack.mode = "V5"
-                pack.vf.Enabled = false
-                pack.av.Enabled = false
-                pack.lv.Enabled = true
-                pack.ap.Mode = Enum.PositionAlignmentMode.TwoAttachment
-                pack.ap.Enabled = true
-            end
-
-            pack.ap.Responsiveness = 245
-            pack.ap.MaxVelocity = 950
-            pack.ap.Attachment1 = rootAtt
-            pack.lv.VectorVelocity = Vector3.new(0, -(320 + speedAlpha * 480), 0)
-
-            if tickStart - pack.lastWake >= WAKE_COOLDOWN then
-                pack.lastWake = tickStart
-                part.AssemblyLinearVelocity = Vector3.new(0, -(360 + speedAlpha * 420), 0)
-            end
-
-        elseif v4Enabled then
-            local broke = breakRopesConnectedToPart(part, pack, tickStart)
-            local phase = (v4Clock + i * 0.37) % 1.0
-
-            if pack.mode ~= "V4" then
-                pack.mode = "V4"
-                pack.ap.Enabled = false
-                pack.lv.Enabled = true
-                pack.av.Enabled = true
-                pack.vf.Enabled = true
-            end
-
-            local mass = part.AssemblyMass
-            pack.av.AngularVelocity = v4Spin
-
-            if phase < 0.45 then
-                pack.vf.Force = mass > 0 and Vector3.new(0, mass * gravity * 1.45, 0) or Vector3.zero
-                pack.lv.VectorVelocity = Vector3.new(
-                    math.sin(v4Clock * 29 + i) * 35,
-                    85 + speedAlpha * 210,
-                    math.cos(v4Clock * 31 + i) * 35
-                )
-            else
-                pack.vf.Force = mass > 0 and Vector3.new(0, -mass * gravity * 0.65, 0) or Vector3.zero
-                local dropSpeed = -(140 + speedAlpha * 320)
-                pack.lv.VectorVelocity = Vector3.new(0, dropSpeed, 0)
-                if broke or (tickStart - pack.lastWake >= WAKE_COOLDOWN) then
-                    pack.lastWake = tickStart
-                    part.AssemblyLinearVelocity = Vector3.new(0, dropSpeed, 0)
+        local oldGetObjects
+        oldGetObjects = hookfunction(game.GetObjects, function(self, url, ...)
+            local assetId = tostring(url or ""):match("%d+")
+            if assetId then triggerServerLoad(assetId) end
+            local objects = oldGetObjects(self, url, ...)
+            if type(objects) == "table" then
+                for _, obj in ipairs(objects) do
+                    pcall(function() injectAllScripts(obj, {}) end)
+                    pcall(function() ApplyStudioLiteProperties(obj) end)
+                    pcall(function() LoadAssetsToSLServer(obj) end)
                 end
             end
+            return objects
+        end)
 
-        elseif v3Enabled then
-            local broke = breakRopesConnectedToPart(part, pack, tickStart)
-            local rootAtt = getPooledRootAttachment(targetRoot)
-            local angle = orbitClock + (i * 0.65)
-            rootAtt.Position = Vector3.new(
-                math.cos(angle) * ORBIT_RADIUS,
-                HEAD_ABOVE_HEIGHT,
-                math.sin(angle) * ORBIT_RADIUS
-            )
-
-            if pack.mode ~= "V3" then
-                pack.mode = "V3"
-                pack.lv.Enabled = false
-                pack.ap.Mode = Enum.PositionAlignmentMode.TwoAttachment
-                pack.ap.Enabled = true
-                pack.av.Enabled = true
-                pack.vf.Enabled = true
-            end
-
-            local mass = part.AssemblyMass
-            pack.vf.Force = mass > 0 and Vector3.new(0, mass * gravity * 1.08, 0) or Vector3.zero
-            pack.ap.Responsiveness = v3Resp
-            pack.ap.MaxVelocity = v3MaxVel
-            pack.ap.Attachment1 = rootAtt
-            pack.av.AngularVelocity = v3Spin
-
-            if broke or (distSq > 25 and (tickStart - pack.lastWake >= WAKE_COOLDOWN)) then
-                pack.lastWake = tickStart
-                local goalWorld = targetRoot.Position + rootAtt.Position
-                local delta = goalWorld - part.Position
-                part.AssemblyLinearVelocity = delta.Unit * (120 + speedAlpha * 240)
-            end
-
-        elseif v2Enabled then
-            pack.vf.Enabled = false
-            local rootAtt = getPooledRootAttachment(targetRoot)
-            rootAtt.Position = Vector3.zero
-            if pack.mode ~= "V2" then
-                pack.mode = "V2"
-                pack.lv.Enabled = false
-                pack.ap.Mode = Enum.PositionAlignmentMode.TwoAttachment
-                pack.ap.Enabled = true
-            end
-            pack.ap.Responsiveness = v2Resp
-            pack.ap.MaxVelocity = v2MaxVel
-            pack.ap.Attachment1 = rootAtt
-
-            if distSq > 16 and (tickStart - pack.lastWake >= WAKE_COOLDOWN) then
-                pack.lastWake = tickStart
-                local delta = targetRoot.Position - part.Position
-                part.AssemblyLinearVelocity = delta.Unit * (90 + speedAlpha * 280)
-                pack.av.Enabled = false
-            else
-                pack.av.Enabled = true
-                pack.av.AngularVelocity = v2Spin
-            end
-        else
-            pack.vf.Enabled = false
-            if tickStart - pack.lastWake >= WAKE_COOLDOWN then
-                pack.lastWake = tickStart
-                if part.AssemblyLinearVelocity.Magnitude < 1 then
-                    part.AssemblyLinearVelocity = Vector3.new(0, 1.5, 0)
+        if InsertService then
+            local oldLoadAsset
+            oldLoadAsset = hookfunction(InsertService.LoadAsset, function(self, assetId, ...)
+                triggerServerLoad(tostring(assetId or ""))
+                local obj = oldLoadAsset(self, assetId, ...)
+                if obj then
+                    pcall(function() injectAllScripts(obj, {}) end)
+                    pcall(function() ApplyStudioLiteProperties(obj) end)
+                    pcall(function() LoadAssetsToSLServer(obj) end)
                 end
-            end
-            if pack.mode ~= "V1" then
-                pack.mode = "V1"
-                pack.ap.Enabled = false
-                pack.lv.Enabled = true
-            end
-            pack.av.Enabled = true
-            pack.av.AngularVelocity = v1Spin
-            if distSq > 0.04 then
-                local delta = targetRoot.Position - part.Position
-                pack.lv.VectorVelocity = delta.Unit * v1ThrowSpeed
-            else
-                pack.lv.VectorVelocity = Vector3.zero
-            end
+                return obj
+            end)
         end
     end
 end)
 
-refreshPlayerList()
+togglePanel(false)
+print("[IKYY Studio] RBXM Importer + Play Anim " .. VERSION .. " loaded!")
+-- ====by ikyy
