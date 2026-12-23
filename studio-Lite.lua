@@ -1,5 +1,5 @@
 -- IKYY PANEL (version 2.9) | by ikyyXD / @sptzyy
--- Strict No-Visual Phys: V1 Throw | V2 Lock Spin | V3 Overhead Carry | V4 Glitch Drop | V5 Phys Void Yeet | V6 High-Head Sticky Bug | V7 No-Touch + CLR
+-- Strict No-Visual Phys: V1 Throw | V2 Lock Spin | V3 Overhead Carry | V4 Glitch Drop | V5 Phys Void Yeet | V6 High-Head Sticky Bug | V7 No-Touch | V8 Touch-Then-Head + CLR
 
 if not game:IsLoaded() then
     game.Loaded:Wait()
@@ -84,8 +84,8 @@ corner(ToggleBtn, 7)
 stroke(ToggleBtn, C.border, 1.2)
 
 local Panel = Instance.new("Frame")
-Panel.Size = UDim2.new(0, 422, 0, 310)
-Panel.Position = UDim2.new(0.5, -211, 0.5, -155)
+Panel.Size = UDim2.new(0, 474, 0, 310)
+Panel.Position = UDim2.new(0.5, -237, 0.5, -155)
 Panel.BackgroundColor3 = C.bg1
 Panel.BorderSizePixel = 0
 Panel.Visible = false
@@ -158,7 +158,8 @@ local V4Btn = makeModeBtn("V4:OFF", 145, 44)
 local V5Btn = makeModeBtn("V5:OFF", 192, 44)
 local V6Btn = makeModeBtn("V6:OFF", 239, 44)
 local V7Btn = makeModeBtn("V7:OFF", 286, 48)
-local ClearBtn = makeModeBtn("CLR", 338, 40, C.bg0, C.warn)
+local V8Btn = makeModeBtn("V8:OFF", 337, 48)
+local ClearBtn = makeModeBtn("CLR", 388, 42, C.bg0, C.warn)
 
 local LoopBox = Instance.new("Frame")
 LoopBox.Size = UDim2.new(1, -20, 0, 26)
@@ -267,6 +268,7 @@ local V4_PARTS_PER_TICK = 56
 local V5_PARTS_PER_TICK = 68
 local V6_PARTS_PER_TICK = 48
 local V7_PARTS_PER_TICK = 120
+local V8_PARTS_PER_TICK = 44
 local MAX_DISTANCE = 420
 local SIM_RADIUS = 2500
 local WAKE_COOLDOWN = 0.45
@@ -274,9 +276,11 @@ local HEAD_ABOVE_HEIGHT = 12.5
 local ORBIT_RADIUS = 3.5
 local V6_HEAD_HEIGHT = 18.5
 local V6_SPREAD_RADIUS = 7.5
+local V8_HEAD_HEIGHT = 5.2
+local V8_TOUCH_DIST_SQ = 24
 local VOID_DROP_DEPTH = 1800
 
-local v1Enabled, v2Enabled, v3Enabled, v4Enabled, v5Enabled, v6Enabled, v7Enabled = false, false, false, false, false, false, false
+local v1Enabled, v2Enabled, v3Enabled, v4Enabled, v5Enabled, v6Enabled, v7Enabled, v8Enabled = false, false, false, false, false, false, false, false
 local speedAlpha = 0.28
 local slidingSpeed = false
 local selectedPlayers = {}
@@ -314,7 +318,7 @@ local function updateSliderFromX(posX)
 end
 
 local function anyModeActive()
-    return v1Enabled or v2Enabled or v3Enabled or v4Enabled or v5Enabled or v6Enabled or v7Enabled
+    return v1Enabled or v2Enabled or v3Enabled or v4Enabled or v5Enabled or v6Enabled or v7Enabled or v8Enabled
 end
 
 local function syncSliderColor()
@@ -476,7 +480,7 @@ local function schedulePartScan(now, force)
 end
 
 local function getTargetRoots()
-    if v3Enabled then
+    if v3Enabled or v8Enabled then
         local root = activeChar and activeChar:FindFirstChild("HumanoidRootPart")
         if root and root:IsA("BasePart") then
             return { root }
@@ -522,6 +526,7 @@ local function pruneInvalidConstraints()
     for part, pack in pairs(partConstraints) do
         if not part or not part.Parent or part.Anchored then
             setPartNoTouch(part, pack, false)
+            if pack.touchConn then pack.touchConn:Disconnect() end
             if pack.ap then pack.ap:Destroy() end
             if pack.lv then pack.lv:Destroy() end
             if pack.av then pack.av:Destroy() end
@@ -545,6 +550,7 @@ local function cleanupConstraints(keepV6Sticky)
             if pack.av then pack.av.AngularVelocity = Vector3.new(120, 180, 120) end
         else
             setPartNoTouch(part, pack, false)
+            if pack.touchConn then pack.touchConn:Disconnect() end
             if pack.ap then pack.ap:Destroy() end
             if pack.lv then pack.lv:Destroy() end
             if pack.av then pack.av:Destroy() end
@@ -606,7 +612,16 @@ local function ensurePartConstraints(part)
         att = att, ap = ap, lv = lv, av = av, vf = vf,
         mode = "", lastWake = 0, lastRopeBreak = 0,
         touchSaved = false, origCollide = part.CanCollide, origTouch = true,
+        touchedPart = false, touchConn = nil,
     }
+
+    pack.touchConn = part.Touched:Connect(function(hit)
+        if not v8Enabled or not hit then return end
+        if activeChar and hit:IsDescendantOf(activeChar) then
+            pack.touchedPart = true
+        end
+    end)
+
     partConstraints[part] = pack
     return pack
 end
@@ -704,7 +719,7 @@ local function resetModeButtons(except)
         V1Switch.Text = "V1:OFF"
         V1Switch.BackgroundColor3 = C.off
     end
-    local map = { V2 = V2Btn, V3 = V3Btn, V4 = V4Btn, V5 = V5Btn, V6 = V6Btn, V7 = V7Btn }
+    local map = { V2 = V2Btn, V3 = V3Btn, V4 = V4Btn, V5 = V5Btn, V6 = V6Btn, V7 = V7Btn, V8 = V8Btn }
     for k, b in pairs(map) do
         if except ~= k then
             if k == "V2" then v2Enabled = false end
@@ -713,6 +728,7 @@ local function resetModeButtons(except)
             if k == "V5" then v5Enabled = false end
             if k == "V6" then v6Enabled = false end
             if k == "V7" then v7Enabled = false end
+            if k == "V8" then v8Enabled = false end
             b.Text = k .. ":OFF"; b.BackgroundColor3 = C.bg0; b.TextColor3 = C.txt1
         end
     end
@@ -742,7 +758,7 @@ end
 
 local function setModeBtn(flagName, btn, state)
     local prev = v6Enabled and "V6" or nil
-    v1Enabled, v2Enabled, v3Enabled, v4Enabled, v5Enabled, v6Enabled, v7Enabled = false, false, false, false, false, false, false
+    v1Enabled, v2Enabled, v3Enabled, v4Enabled, v5Enabled, v6Enabled, v7Enabled, v8Enabled = false, false, false, false, false, false, false, false
     resetModeButtons(state and flagName or nil)
     if state then
         if flagName == "V2" then v2Enabled = true end
@@ -751,6 +767,7 @@ local function setModeBtn(flagName, btn, state)
         if flagName == "V5" then v5Enabled = true end
         if flagName == "V6" then v6Enabled = true end
         if flagName == "V7" then v7Enabled = true end
+        if flagName == "V8" then v8Enabled = true end
         btn.Text = flagName .. ":ON"; btn.BackgroundColor3 = C.ok; btn.TextColor3 = C.bg0
     end
     onModeChanged(prev)
@@ -763,9 +780,10 @@ V4Btn.MouseButton1Click:Connect(function() setModeBtn("V4", V4Btn, not v4Enabled
 V5Btn.MouseButton1Click:Connect(function() setModeBtn("V5", V5Btn, not v5Enabled) end)
 V6Btn.MouseButton1Click:Connect(function() setModeBtn("V6", V6Btn, not v6Enabled) end)
 V7Btn.MouseButton1Click:Connect(function() setModeBtn("V7", V7Btn, not v7Enabled) end)
+V8Btn.MouseButton1Click:Connect(function() setModeBtn("V8", V8Btn, not v8Enabled) end)
 
 ClearBtn.MouseButton1Click:Connect(function()
-    v1Enabled, v2Enabled, v3Enabled, v4Enabled, v5Enabled, v6Enabled, v7Enabled = false, false, false, false, false, false, false
+    v1Enabled, v2Enabled, v3Enabled, v4Enabled, v5Enabled, v6Enabled, v7Enabled, v8Enabled = false, false, false, false, false, false, false, false
     resetModeButtons(nil)
     syncSliderColor()
     cleanupConstraints(false)
@@ -859,12 +877,13 @@ RunService.Heartbeat:Connect(function(dt)
     statusTick += clampedDt
     if statusTick >= 0.45 then
         statusTick = 0
-        local modeName = v7Enabled and "V7(NOTOUCH)"
+        local modeName = v8Enabled and "V8(TOUCH-HEAD)"
+            or (v7Enabled and "V7(NOTOUCH)"
             or (v6Enabled and "V6(HIGH)"
             or (v5Enabled and "V5(YEET)"
             or (v4Enabled and "V4(DROP)"
             or (v3Enabled and "V3(SELF)"
-            or (v2Enabled and "V2" or "V1")))))
+            or (v2Enabled and "V2" or "V1"))))))
         local fpsEst = math.clamp(math.floor(1 / math.max(dt, 1 / 240) + 0.5), 1, 240)
         VerLbl.Text = string.format("v2.9 • %s | %dfps | rope:%d", modeName, fpsEst, ropeBrokenTotal)
     end
@@ -899,12 +918,13 @@ RunService.Heartbeat:Connect(function(dt)
         return a.distSq < b.distSq
     end)
 
-    local cap = v7Enabled and V7_PARTS_PER_TICK
+    local cap = v8Enabled and V8_PARTS_PER_TICK
+        or (v7Enabled and V7_PARTS_PER_TICK
         or (v6Enabled and V6_PARTS_PER_TICK
         or (v5Enabled and V5_PARTS_PER_TICK
         or (v4Enabled and V4_PARTS_PER_TICK
         or (v3Enabled and V3_PARTS_PER_TICK
-        or (v2Enabled and V2_PARTS_PER_TICK or BASE_PARTS_PER_TICK)))))
+        or (v2Enabled and V2_PARTS_PER_TICK or BASE_PARTS_PER_TICK))))))
     if dt > 0.035 then
         cap = math.max(18, math.floor(cap * 0.6))
     end
@@ -933,7 +953,59 @@ RunService.Heartbeat:Connect(function(dt)
         local distSq = item.distSq
         local pack = ensurePartConstraints(part)
 
-        if v7Enabled then
+        if v8Enabled then
+            breakRopesConnectedToPart(part, pack, tickStart)
+            local rootAtt = getPooledRootAttachment(targetRoot)
+            local mass = part.AssemblyMass
+
+            if pack.mode ~= "V8" then
+                pack.mode = "V8"
+                pack.touchedPart = false
+                pack.av.Enabled = false
+                pack.vf.Enabled = true
+            end
+
+            if distSq <= V8_TOUCH_DIST_SQ then
+                pack.touchedPart = true
+            end
+
+            if not pack.touchedPart then
+                -- Fase 1: sentuh part unanchored dulu (tarik ke posisi kontak root)
+                rootAtt.Position = Vector3.zero
+                pack.lv.Enabled = false
+                pack.ap.Mode = Enum.PositionAlignmentMode.TwoAttachment
+                pack.ap.Enabled = true
+                pack.ap.Responsiveness = 220 + speedAlpha * 40
+                pack.ap.MaxVelocity = 380 + speedAlpha * 520
+                pack.ap.Attachment1 = rootAtt
+                pack.vf.Force = mass > 0 and Vector3.new(0, mass * gravity * 0.35, 0) or Vector3.zero
+
+                if tickStart - pack.lastWake >= WAKE_COOLDOWN then
+                    pack.lastWake = tickStart
+                    local delta = targetRoot.Position - part.Position
+                    if delta.Magnitude > 0.01 then
+                        part.AssemblyLinearVelocity = delta.Unit * (85 + speedAlpha * 160)
+                    end
+                end
+            else
+                -- Fase 2: sudah tersentuh -> letakkan di atas kepala
+                local slotAngle = orbitClock * 0.8 + i * 1.15
+                local spread = 1.4 + (i % 3) * 1.35
+                rootAtt.Position = Vector3.new(
+                    math.cos(slotAngle) * spread,
+                    V8_HEAD_HEIGHT + (i % 2) * 1.4,
+                    math.sin(slotAngle) * spread
+                )
+                pack.lv.Enabled = false
+                pack.ap.Mode = Enum.PositionAlignmentMode.TwoAttachment
+                pack.ap.Enabled = true
+                pack.ap.Responsiveness = 180 + speedAlpha * 60
+                pack.ap.MaxVelocity = 260 + speedAlpha * 340
+                pack.ap.Attachment1 = rootAtt
+                pack.vf.Force = mass > 0 and Vector3.new(0, mass * gravity * 1.02, 0) or Vector3.zero
+            end
+
+        elseif v7Enabled then
             if pack.mode ~= "V7" then
                 pack.mode = "V7"
                 pack.ap.Enabled = false
