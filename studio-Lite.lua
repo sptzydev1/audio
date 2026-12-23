@@ -1,771 +1,478 @@
--- ==== SCRIPT IMPOORT by ikyy PAKE INI
+--[[
+========================================================================
+  _  __      _                  ______           
+ | |/ /     (_)                |  ____|          
+ | ' /  __ _ _ _______   ___   | |__   _ ____   __
+ |  <  / _` | |_  / _ \ / _ \  |  __| | '_ \ \ / /
+ | . \| (_| | |/ / (_) | (_) | | |____| | | \ V / 
+ |_|\_\__,_|_/___\___/ \___/  |______|_| |_|\_/  
+                                                 
+ [*] Protocol    : Kaizoo Environment API
+ [*] Operation   : Deobfuscation & Optimization + IKYY UI
+========================================================================
+]]--
 
-if not game:IsLoaded() then
-    game.Loaded:Wait()
-end
+local runService = game:GetService("RunService")
+local tweenService = game:GetService("TweenService")
+local userInputService = game:GetService("UserInputService")
+local coreGui = game:GetService("CoreGui")
+local insertService = game:GetService("InsertService")
+local players = game:GetService("Players")
+local localPlayer = players.LocalPlayer
+local character = localPlayer.Character or localPlayer.CharacterAdded:Wait()
+local humanoid = character:WaitForChild("Humanoid")
+local animator = humanoid:WaitForChild("Animator")
+local humanoidRootPart = character:WaitForChild("HumanoidRootPart")
 
-local ALLOWED_PLACE_ID = 0
-if ALLOWED_PLACE_ID ~= 0 and game.PlaceId ~= ALLOWED_PLACE_ID then
-    warn("[IKYY Importer] PlaceId tidak diizinkan: " .. tostring(game.PlaceId))
-    return
-end
-
-local Players           = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local HttpService       = game:GetService("HttpService")
-local InsertService     = game:GetService("InsertService")
-local CoreGui           = game:GetService("CoreGui")
-local TweenService      = game:GetService("TweenService")
-
-local LocalPlayer = Players.LocalPlayer
-while not LocalPlayer do
-    Players:GetPropertyChangedSignal("LocalPlayer"):Wait()
-    LocalPlayer = Players.LocalPlayer
-end
-
-local CoreDest = (pcall(function() return CoreGui.Name end) and CoreGui)
-    or LocalPlayer:WaitForChild("PlayerGui")
 local VERSION = "v20.1"
 
-_G.MA_IMPORTER_SOURCES = _G.MA_IMPORTER_SOURCES or {}
+local CoreDest = (pcall(function() return coreGui.Name end) and coreGui)
+    or localPlayer:WaitForChild("PlayerGui")
 
 -- ════════════════════════════════
 --   PALETTE (White & Soft Gray — IKYY Style)
 -- ════════════════════════════════
 local C = {
-    bg0        = Color3.fromRGB(255, 255, 255),
-    bg1        = Color3.fromRGB(250, 250, 252),
-    bg2        = Color3.fromRGB(244, 244, 247),
-    bg3        = Color3.fromRGB(238, 238, 242),
-    bg4        = Color3.fromRGB(230, 230, 236),
-    border     = Color3.fromRGB(215, 215, 222),
-    borderHi   = Color3.fromRGB(190, 190, 200),
-    borderGlow = Color3.fromRGB(220, 220, 228),
-    btnWhite   = Color3.fromRGB(242, 242, 246),
-    btnWhiteH  = Color3.fromRGB(228, 228, 235),
-    txt0       = Color3.fromRGB(15,  15,  15),
-    txt1       = Color3.fromRGB(25,  25,  25),
-    txt2       = Color3.fromRGB(55,  55,  55),
-    txt3       = Color3.fromRGB(90,  90,  90),
-    hiWhite    = Color3.fromRGB(255, 255, 255),
-    ok         = Color3.fromRGB(20,  120, 70),
-    warn       = Color3.fromRGB(140, 95,  10),
+  bg0        = Color3.fromRGB(255, 255, 255),
+  bg1        = Color3.fromRGB(250, 250, 252),
+  bg2        = Color3.fromRGB(244, 244, 247),
+  bg3        = Color3.fromRGB(238, 238, 242),
+  bg4        = Color3.fromRGB(230, 230, 236),
+  border     = Color3.fromRGB(215, 215, 222),
+  borderHi   = Color3.fromRGB(190, 190, 200),
+  borderGlow = Color3.fromRGB(220, 220, 228),
+  btnWhite   = Color3.fromRGB(242, 242, 246),
+  btnWhiteH  = Color3.fromRGB(228, 228, 235),
+  txt0       = Color3.fromRGB(15,  15,  15),
+  txt1       = Color3.fromRGB(25,  25,  25),
+  txt2       = Color3.fromRGB(55,  55,  55),
+  txt3       = Color3.fromRGB(90,  90,  90),
+  hiWhite    = Color3.fromRGB(255, 255, 255),
+  ok         = Color3.fromRGB(20,  120, 70),
+  warn       = Color3.fromRGB(140, 95,  10),
+  danger     = Color3.fromRGB(185, 45,  45),
 }
 
-local totalLoaded = 0
-
--- ════════════════════════════════
---   RBXM PARSER
--- ════════════════════════════════
-local function Buffer(str, allowOverflows)
-    local S = {
-        Offset = 0,
-        Source = str or "",
-        Length = #(str or ""),
-        AllowOverflows = (allowOverflows == nil) and true or allowOverflows,
-    }
-
-    function S:read(len, shift)
-        len = len or 1
-        shift = (shift == nil) and true or shift
-        if len <= 0 then return "" end
-        local d = string.sub(self.Source, self.Offset + 1, self.Offset + len)
-        if shift then self:seek(len) end
-        return d
-    end
-
-    function S:seek(len)
-        self.Offset = math.clamp(self.Offset + (len or 0), 0, self.Length)
-    end
-
-    function S:readNumber(fmt, shift)
-        fmt = fmt or "I1"
-        local sz = string.packsize(fmt)
-        local c = self:read(sz, shift)
-        if #c < sz then return 0 end
-        return string.unpack(fmt, c)
-    end
-
-    function S:append(s)
-        self.Source = self.Source .. s
-        self.Length = #self.Source
-    end
-
-    function S:toEnd()
-        self.Offset = self.Length
-    end
-
-    return S
-end
-
-local function transformInt(x)
-    return (x % 2 == 0) and (x / 2) or (-(x + 1) / 2)
-end
-
-local function rbxF32(x)
-    x = bit32.rrotate(x, 1)
-    return string.unpack(">f", string.pack(">I4", x))
-end
-
-local basicTypes = {}
-
-function basicTypes.String(b)
-    local len = b:readNumber("<I4")
-    if len <= 0 then return "" end
-    return b:read(len)
-end
-
-function basicTypes.Int32(b)
-    return transformInt(b:readNumber(">I4"))
-end
-
-function basicTypes.Int64(b)
-    return transformInt(b:readNumber(">I8"))
-end
-
-function basicTypes.Float32(b)
-    return rbxF32(b:readNumber(">I4"))
-end
-
-function basicTypes.Float64(b)
-    return b:readNumber("<d")
-end
-
-function basicTypes.InterleaveArrayWithSize(b, count, sizeof)
-    if count < 0 then return Buffer("", false) end
-    local stream = b:read(count * sizeof)
-    local out = table.create(count)
-    for i = 1, count do
-        local chunk = table.create(sizeof)
-        for s = 0, sizeof - 1 do
-            local bp = i + (count * s)
-            chunk[s + 1] = string.sub(stream, bp, bp)
-        end
-        out[i] = table.concat(chunk)
-    end
-    return Buffer(table.concat(out), false)
-end
-
-function basicTypes.Int32Array(b, count)
-    if count < 1 then return {} end
-    local o = table.create(count)
-    local s = basicTypes.InterleaveArrayWithSize(b, count, 4)
-    for i = 1, count do o[i] = basicTypes.Int32(s) end
-    return o
-end
-
-function basicTypes.Int64Array(b, count)
-    if count < 1 then return {} end
-    local o = table.create(count)
-    local s = basicTypes.InterleaveArrayWithSize(b, count, 8)
-    for i = 1, count do o[i] = basicTypes.Int64(s) end
-    return o
-end
-
-function basicTypes.RbxF32Array(b, count)
-    if count < 1 then return {} end
-    local o = table.create(count)
-    local s = basicTypes.InterleaveArrayWithSize(b, count, 4)
-    for i = 1, count do o[i] = basicTypes.Float32(s) end
-    return o
-end
-
-function basicTypes.RefArray(b, count)
-    if count < 1 then return {} end
-    local o = table.create(count)
-    local refs = basicTypes.Int32Array(b, count)
-    local last = 0
-    for i = 1, count do
-        local r = last + (refs[i] or 0)
-        o[i] = r
-        last = r
-    end
-    return o
-end
-
-local function lz4(data)
-    local is = Buffer(data, false)
-    local compLen = string.unpack("<I4", is:read(4))
-    local decLen = string.unpack("<I4", is:read(4))
-    local reserved = string.unpack("<I4", is:read(4))
-    if reserved ~= 0 then error("not lz4") end
-    if compLen == 0 then return is:read(decLen) end
-
-    local out = {}
-    local outLen = 0
-
-    while outLen < decLen and is.Offset < is.Length do
-        local tokenByte = is:read(1)
-        if #tokenByte == 0 then break end
-        local token = string.byte(tokenByte)
-        local litLen = bit32.rshift(token, 4)
-        local matLen = bit32.band(token, 15) + 4
-
-        if litLen >= 15 then
-            repeat
-                local nbByte = is:read(1)
-                if #nbByte == 0 then break end
-                local nb = string.byte(nbByte)
-                litLen = litLen + nb
-            until nb ~= 0xFF
-        end
-
-        if litLen > 0 then
-            local lit = is:read(litLen)
-            for i = 1, #lit do
-                outLen = outLen + 1
-                out[outLen] = string.sub(lit, i, i)
-            end
-        end
-
-        if outLen >= decLen or is.Offset + 2 > is.Length then break end
-
-        local offset = string.unpack("<I2", is:read(2))
-        if matLen >= 19 then
-            repeat
-                local nbByte = is:read(1)
-                if #nbByte == 0 then break end
-                local nb = string.byte(nbByte)
-                matLen = matLen + nb
-            until nb ~= 0xFF
-        end
-
-        local startIdx = outLen - offset + 1
-        for i = 0, matLen - 1 do
-            if outLen >= decLen then break end
-            local srcChar = out[startIdx + (i % offset)]
-            if srcChar then
-                outLen = outLen + 1
-                out[outLen] = srcChar
-            end
-        end
-    end
-
-    return table.concat(out)
-end
-
-local function b64encode(str)
-    local chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-    local out = {}
-    for i = 1, #str, 3 do
-        local b0, b1, b2 = string.byte(str, i, i + 2)
-        local b = bit32.lshift(b0 or 0, 16) + bit32.lshift(b1 or 0, 8) + (b2 or 0)
-        table.insert(out, chars:sub(bit32.extract(b, 18, 6) + 1, bit32.extract(b, 18, 6) + 1))
-        table.insert(out, chars:sub(bit32.extract(b, 12, 6) + 1, bit32.extract(b, 12, 6) + 1))
-        table.insert(out, b1 and chars:sub(bit32.extract(b, 6, 6) + 1, bit32.extract(b, 6, 6) + 1) or "=")
-        table.insert(out, b2 and chars:sub(bit32.band(b, 63) + 1, bit32.band(b, 63) + 1) or "=")
-    end
-    return table.concat(out)
-end
-
-local function zstd(stream)
-    local z = b64encode(stream)
-    local json = '{"m":null,"t":"buffer","zbase64":"' .. z .. '"}'
-    return buffer.tostring(HttpService:JSONDecode(json))
-end
-
-local function parseRBXMForSources(data)
-    local sources = {}
-    local rb = Buffer(data, false)
-    if rb:read(8) ~= "<roblox!" or rb:read(6) ~= string.char(137, 255, 13, 10, 26, 10) then
-        return sources, "Invalid header"
-    end
-    if rb:read(2) ~= (string.char(0) .. string.char(0)) then
-        return sources, "Invalid version"
-    end
-
-    rb:readNumber("<i4")
-    rb:readNumber("<i4")
-    if rb:read(8) ~= string.char(0, 0, 0, 0, 0, 0, 0, 0) then
-        return sources, "Invalid reserved header"
-    end
-
-    local classRefs, virtualInstances, chunkInfo = {}, {}, {}
-    local _EC = "END" .. string.char(0)
-    local valid = {
-        [_EC] = true, ["INST"] = true, ["META"] = true,
-        ["PRNT"] = true, ["PROP"] = true, ["SIGN"] = true, ["SSTR"] = true,
-    }
-    for k in pairs(valid) do chunkInfo[k] = {} end
-
-    local last_chunk
-    repeat
-        local header = rb:read(4)
-        if not valid[header] then return sources, "Invalid chunk" end
-        local chunk = { Header = header }
-        local lz4Header = rb:read(16, false)
-        local compressed = string.unpack("<I4", string.sub(lz4Header, 1, 4))
-        local decompressed = string.unpack("<I4", string.sub(lz4Header, 5, 8))
-        local zstd_check = string.sub(lz4Header, 13, 16)
-        local dataChunk
-
-        if compressed == 0 then
-            dataChunk = rb:read(decompressed + 12)
-        else
-            if zstd_check == string.char(40, 181, 47, 253) then
-                rb:seek(12)
-                dataChunk = zstd(rb:read(compressed))
-            else
-                dataChunk = lz4(rb:read(compressed + 12))
-            end
-        end
-
-        chunk.Data = Buffer(dataChunk, false)
-        table.insert(chunkInfo[header], chunk)
-        last_chunk = chunk
-    until last_chunk and last_chunk.Header == _EC
-
-    for _, chunk in ipairs(chunkInfo["INST"] or {}) do
-        local buf = chunk.Data
-        local classID = buf:readNumber("<I4")
-        local className = basicTypes.String(buf)
-        if buf:read(1) == "\1" then return sources, "Contains services" end
-        local count = buf:readNumber("<I4")
-        local refs = basicTypes.RefArray(buf, count)
-        classRefs[classID] = { Name = className, Sizeof = count, Refs = refs }
-        for _, ref in ipairs(refs) do
-            virtualInstances[ref] = {
-                ClassId = classID,
-                ClassName = className,
-                Ref = ref,
-                Properties = {},
-                Children = {},
-            }
-        end
-    end
-
-    for _, chunk in ipairs(chunkInfo["PROP"] or {}) do
-        local buf = chunk.Data
-        local classID = buf:readNumber("<I4")
-        local classref = classRefs[classID]
-        if classref then
-            local refs = classref.Refs
-            local sizeof = classref.Sizeof
-            local name = basicTypes.String(buf)
-            if string.byte(buf:read(1, false) or "\0") == 0x1E then buf:seek(1) end
-            local typeByte = buf:read(1)
-            if #typeByte > 0 then
-                local typeID = string.byte(typeByte)
-                local props = {}
-                if typeID == 0x01 or typeID == 0x1D then
-                    for i = 1, sizeof do props[i] = basicTypes.String(buf) end
-                elseif typeID == 0x02 then
-                    for i = 1, sizeof do props[i] = (buf:read(1) ~= string.char(0)) end
-                elseif typeID == 0x03 then
-                    props = basicTypes.Int32Array(buf, sizeof)
-                elseif typeID == 0x04 then
-                    props = basicTypes.RbxF32Array(buf, sizeof)
-                elseif typeID == 0x05 then
-                    for i = 1, sizeof do props[i] = basicTypes.Float64(buf) end
-                elseif typeID == 0x13 then
-                    props = basicTypes.RefArray(buf, sizeof)
-                end
-
-                if name == "Source" or name == "ContentText" or name == "Name" then
-                    for i, v in ipairs(refs) do
-                        if virtualInstances[v] and props[i] ~= nil then
-                            virtualInstances[v].Properties[name] = props[i]
-                        end
-                    end
-                end
-            end
-        end
-    end
-
-    for _, chunk in ipairs(chunkInfo["PRNT"] or {}) do
-        local buf = chunk.Data
-        if buf:read(1) == string.char(0) then
-            local count = buf:readNumber("<I4")
-            local cr = basicTypes.RefArray(buf, count)
-            local pr = basicTypes.RefArray(buf, count)
-            for i = 1, count do
-                local child = virtualInstances[cr[i]]
-                local parent = virtualInstances[pr[i]]
-                if child and parent then table.insert(parent.Children, child) end
-            end
-        end
-    end
-
-    local hasParentSet = {}
-    for _, inst in pairs(virtualInstances) do
-        for _, child in ipairs(inst.Children or {}) do
-            hasParentSet[child.Ref] = true
-        end
-    end
-
-    local function buildSourceMap(node, path)
-        local src = node.Properties["Source"] or node.Properties["ContentText"]
-        if type(src) == "string" and #src > 0 then
-            sources[path] = src
-        end
-        for _, child in ipairs(node.Children or {}) do
-            local childName = child.Properties["Name"] or "unnamed"
-            buildSourceMap(child, path .. "." .. child.ClassName .. ":" .. childName)
-        end
-    end
-
-    for _, inst in pairs(virtualInstances) do
-        if not hasParentSet[inst.Ref] then
-            local rootName = inst.Properties["Name"] or "root"
-            buildSourceMap(inst, inst.ClassName .. ":" .. rootName)
-        end
-    end
-
-    return sources, nil
-end
-
--- ════════════════════════════════
---   STUDIO LITE INTEGRATION
--- ════════════════════════════════
-local slFolder    = ReplicatedStorage:FindFirstChild("StudioLiteFolder")
-local serverFuncs = slFolder and slFolder:FindFirstChild("ServerFunctions")
-
-local function triggerServerLoad(idStr)
-    if not serverFuncs or not idStr or idStr == "" then return end
-    local id = tostring(idStr):match("%d+")
-    if id then
-        pcall(function()
-            serverFuncs:InvokeServer("LoadMeshToRuntimeMeshes", tonumber(id))
-        end)
-    end
-end
-
-local SL_CACHE = {}
-
-local function injectStudioLiteUI(scr, sourceMap)
-    if not scr or not scr:IsA("LuaSourceContainer") then return end
-    local path = scr.ClassName .. ":" .. scr.Name
-    local realSource = sourceMap and sourceMap[path]
-    if not realSource then
-        pcall(function() realSource = scr.Source end)
-    end
-
-    if type(realSource) == "string" and #realSource > 0 then
-        local _np = string.char(0)
-        realSource = realSource:gsub(_np .. "*$", "")
-    else
-        realSource = "-- [IKYY Importer] Source tidak ditemukan."
-    end
-
-    _G.MA_IMPORTER_SOURCES[scr] = realSource
-    local UI_TEXT = realSource
-    if #UI_TEXT > 150000 then
-        UI_TEXT = "-- [IKYY Importer] Source terlalu panjang.\n\n"
-            .. string.sub(UI_TEXT, 1, 150000)
-            .. "\n\n... [TERPOTONG]"
-    end
-
-    local existingTB = scr:FindFirstChild("SL_CodeTextBox")
-    if existingTB then
-        pcall(function() existingTB.Text = UI_TEXT end)
-        if scr.ClassName == "ModuleScript" then
-            local ro = scr:FindFirstChild("SL_1ReadOnly")
-            if ro then
-                pcall(function()
-                    ro.ContentText = UI_TEXT
-                    ro.Text = UI_TEXT
-                end)
-            end
-        end
-        return
-    end
-
-    if not serverFuncs then return end
-    local map = {
-        Script = "InsertScriptScript",
-        LocalScript = "InsertLocalScriptLocalScript",
-        ModuleScript = "InsertModuleScriptModuleScript",
-    }
-    local assetName = map[scr.ClassName]
-    if not assetName then return end
-
-    if not SL_CACHE[assetName] then
-        pcall(function()
-            serverFuncs:InvokeServer("LoadAssetToPlayerGui", assetName)
-            local guiF = LocalPlayer:WaitForChild("PlayerGui"):WaitForChild(assetName, 3)
-            if guiF then
-                SL_CACHE[assetName] = {}
-                for _, c in ipairs(guiF:GetChildren()) do
-                    table.insert(SL_CACHE[assetName], c:Clone())
-                end
-                serverFuncs:InvokeServer("ClearAssetFromPlayerGui", assetName)
-            end
-        end)
-    end
-
-    if not SL_CACHE[assetName] then return end
-    pcall(function()
-        for _, c in ipairs(SL_CACHE[assetName]) do
-            c:Clone().Parent = scr
-        end
-        local tb = scr:FindFirstChild("SL_CodeTextBox")
-        if tb then
-            tb.Text = UI_TEXT
-            if scr.ClassName == "ModuleScript" then
-                local ro = scr:FindFirstChild("SL_1ReadOnly")
-                if ro then
-                    ro.ContentText = UI_TEXT
-                    ro.Text = UI_TEXT
-                end
-            end
-        end
-    end)
-end
-
-local function injectAllScripts(root, sourceMap)
-    if not root then return 0 end
-    local list = {}
-    if root:IsA("LuaSourceContainer") then table.insert(list, root) end
-    for _, d in ipairs(root:GetDescendants()) do
-        if d:IsA("LuaSourceContainer") then table.insert(list, d) end
-    end
-    local count = 0
-    for _, s in ipairs(list) do
-        pcall(injectStudioLiteUI, s, sourceMap)
-        count += 1
-        task.wait(0.02)
-    end
-    return count
-end
-
-local function ApplyStudioLiteProperties(obj)
-    if not obj then return end
-    pcall(function()
-        if obj:IsA("BasePart") then
-            local oa, oc = obj.Anchored, obj.CanCollide
-            obj.Anchored = true
-            if obj:GetAttribute("SL_Anchored") == nil then obj:SetAttribute("SL_Anchored", oa) end
-            if obj:GetAttribute("SL_CanCollide") == nil then obj:SetAttribute("SL_CanCollide", oc) end
-        end
-    end)
-    for _, child in ipairs(obj:GetChildren()) do
-        ApplyStudioLiteProperties(child)
-    end
-end
-
-local function LoadAssetsToSLServer(obj)
-    if not obj then return end
-    local function scan(node)
-        pcall(function()
-            if node:IsA("MeshPart") then
-                triggerServerLoad(node.MeshId)
-                triggerServerLoad(node.TextureID)
-            elseif node:IsA("Decal") or node:IsA("Texture") then
-                triggerServerLoad(node.Texture)
-            elseif node:IsA("SpecialMesh") then
-                triggerServerLoad(node.MeshId)
-                triggerServerLoad(node.TextureId)
-            elseif node:IsA("Clothing") or node:IsA("ShirtGraphic") then
-                local prop = (node.ClassName == "ShirtGraphic") and node.Graphic or node[node.ClassName .. "Template"]
-                triggerServerLoad(prop)
-            elseif node:IsA("UnionOperation") or node:IsA("PartOperation") then
-                triggerServerLoad(node.AssetId)
-            end
-        end)
-        for _, child in ipairs(node:GetChildren()) do
-            scan(child)
-        end
-    end
-    scan(obj)
-end
-
-local function insertObjects(objects, sourceMap)
-    local count = 0
-    for _, obj in ipairs(objects) do
-        pcall(function()
-            local target = obj:IsA("Service") and ReplicatedStorage or workspace
-            obj.Parent = target
-            injectAllScripts(obj, sourceMap)
-            ApplyStudioLiteProperties(obj)
-            LoadAssetsToSLServer(obj)
-            count += 1
-        end)
-    end
-    return count
-end
-
-local function safeReadFile(p)
-    if type(readfile) ~= "function" then return nil end
-    local ok, d = pcall(readfile, p)
-    return (ok and type(d) == "string") and d or nil
-end
-
-local function loadFile(fileInfo)
-    local data = safeReadFile(fileInfo.path)
-    if not data or #data == 0 then
-        return false, "readfile gagal"
-    end
-
-    local sourceMap = {}
-    local ok, sources = pcall(parseRBXMForSources, data)
-    if ok and type(sources) == "table" then sourceMap = sources end
-
-    if type(getcustomasset) == "function" then
-        local ok1, aid = pcall(getcustomasset, fileInfo.path)
-        if ok1 and aid then
-            local ok2, objs = pcall(function() return game:GetObjects(aid) end)
-            if ok2 and objs and #objs > 0 then
-                return true, insertObjects(objs, sourceMap) .. " object(s) loaded"
-            end
-        end
-    end
-
-    local ok3, o3 = pcall(function() return game:GetObjects("rbxasset://" .. fileInfo.path) end)
-    if ok3 and o3 and #o3 > 0 then
-        return true, insertObjects(o3, sourceMap) .. " object(s) loaded"
-    end
-
-    return false, "Semua metode load gagal"
-end
-
--- ════════════════════════════════
---   ANIMATION PLAYER (INPUT ID)
--- ════════════════════════════════
-local currentTrack = nil
-local currentAnimId = ""
-local loopEnabled = false
-
-local function getAnimator()
-    local char = LocalPlayer.Character
-    if not char then return nil, "Character belum ada" end
-    local humanoid = char:FindFirstChildOfClass("Humanoid")
-    if not humanoid then return nil, "Humanoid tidak ditemukan" end
-    local animator = humanoid:FindFirstChildOfClass("Animator")
-    if not animator then
-        animator = Instance.new("Animator")
-        animator.Parent = humanoid
-    end
-    return animator, nil
-end
-
-local function normalizeAnimId(raw)
-    local digits = tostring(raw or ""):match("%d+")
-    if not digits then return nil end
-    return "rbxassetid://" .. digits, digits
-end
-
-local function stopCurrentAnimation()
-    if currentTrack then
-        pcall(function()
-            currentTrack:Stop(0.15)
-            currentTrack:Destroy()
-        end)
-        currentTrack = nil
-    end
-end
-
-local function playAnimationById(rawId, speedNum)
-    local animId, digits = normalizeAnimId(rawId)
-    if not animId then
-        return false, "ID animasi tidak valid"
-    end
-    local animator, err = getAnimator()
-    if not animator then
-        return false, err
-    end
-
-    stopCurrentAnimation()
-
-    local anim = Instance.new("Animation")
-    anim.AnimationId = animId
-
-    local ok, track = pcall(function()
-        return animator:LoadAnimation(anim)
-    end)
-    if not ok or not track then
-        return false, "Gagal LoadAnimation (cek akses ID)"
-    end
-
-    local speed = tonumber(speedNum)
-    if not speed or speed <= 0 then speed = 1 end
-
-    track.Looped = loopEnabled
-    track:Play(0.15, 1, speed)
-    currentTrack = track
-    currentAnimId = digits
-    return true, "Playing ID " .. digits .. " (x" .. tostring(speed) .. ")"
-end
-
-LocalPlayer.CharacterAdded:Connect(function()
-    currentTrack = nil
-end)
-
--- ════════════════════════════════
---   FILE SCANNER (RBXM ONLY)
--- ════════════════════════════════
-local function safeListFiles(p)
-    if type(listfiles) ~= "function" then return nil end
-    local ok, f = pcall(listfiles, p)
-    return (ok and type(f) == "table") and f or nil
-end
-
-local function getFileName(p)
-    return tostring(p):match("([^/\\]+)$") or tostring(p)
-end
-
-local function getFileType(n)
-    n = tostring(n):lower()
-    if n:match("%.rbxmx?$") then return "RBXM" end
-    return nil
-end
-
-local function looksFolder(p)
-    return not getFileName(p):match("%.[%a%d]+$")
-end
-
-local SCAN_PATHS = {
-    "workspace",
-    "Delta/workspace",
-    "delta/workspace",
-    "Android/Delta/workspace",
-    "/sdcard/Delta/workspace",
-    "/sdcard/Android/Delta/workspace",
-    "../workspace",
-    ".",
-    "",
+local v2 = {
+  Active = false,
+  Mode = 1,
+  Speed = 1,
+  AnimTrack1 = nil,
+  AnimTrack2 = nil,
+  SpinConnection = nil,
+  SwimConnection = nil,
+  FlyEnabled = false,
+  FlyBodyVel = nil,
+  FlyBodyGyro = nil,
+  RainbowConnection = nil,
+  Minimized = false,
+  NoclipEnabled = false,
+  NoclipConnection = nil,
+  FlashConnection = nil,
+  SoundConnection = nil,
+  ParticleConnection = nil,
 }
 
-local function scanDeep(folder, depth, results, seen)
-    if depth > 4 or seen[folder] then return end
-    seen[folder] = true
-    local list = safeListFiles(folder)
-    if not list then return end
+local v4 = { { name = "LASERV3", id1 = "70883871260184", id2 = nil } }
 
-    for _, path in ipairs(list) do
-        local name = getFileName(path)
-        local ftype = getFileType(name)
-        if ftype and not seen[path] then
-            seen[path] = true
-            local raw = safeReadFile(path)
-            table.insert(results, {
-                name = name,
-                path = path,
-                ftype = ftype,
-                folder = folder,
-                sizeBytes = raw and #raw or 0,
-            })
-        elseif looksFolder(path) then
-            scanDeep(path, depth + 1, results, seen)
-        end
-    end
+local function f6()
+  return gethui and gethui() or CoreDest
 end
 
-local function scanAll()
-    local results, seen = {}, {}
-    for _, p in ipairs(SCAN_PATHS) do
-        if safeListFiles(p) then
-            scanDeep(p, 0, results, seen)
-        end
+local function f7(text, text2, p1)
+  local screenGui = Instance.new("ScreenGui")
+  screenGui.Name = "LaserByKing_Notif_" .. math.random(1000, 9999)
+  screenGui.DisplayOrder = 1000
+  screenGui.Parent = f6()
+
+  local frame = Instance.new("Frame")
+  frame.Size = UDim2.new(0, 260, 0, 62)
+  frame.Position = UDim2.new(1, 280, 0.85, 0)
+  frame.BackgroundColor3 = C.bg0
+  frame.BorderSizePixel = 0
+  frame.Parent = screenGui
+
+  Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 8)
+
+  local strokeInst = Instance.new("UIStroke", frame)
+  strokeInst.Color = C.border
+  strokeInst.Thickness = 1.2
+
+  local textLabel = Instance.new("TextLabel")
+  textLabel.Size = UDim2.new(1, -20, 0, 18)
+  textLabel.Position = UDim2.new(0, 10, 0, 8)
+  textLabel.BackgroundTransparency = 1
+  textLabel.Text = text
+  textLabel.Font = Enum.Font.GothamBold
+  textLabel.TextSize = 11
+  textLabel.TextColor3 = C.txt0
+  textLabel.TextXAlignment = Enum.TextXAlignment.Left
+  textLabel.Parent = frame
+
+  local textLabel2 = Instance.new("TextLabel")
+  textLabel2.Size = UDim2.new(1, -20, 0, 26)
+  textLabel2.Position = UDim2.new(0, 10, 0, 28)
+  textLabel2.BackgroundTransparency = 1
+  textLabel2.Text = text2
+  textLabel2.Font = Enum.Font.Gotham
+  textLabel2.TextSize = 10
+  textLabel2.TextColor3 = C.txt2
+  textLabel2.TextXAlignment = Enum.TextXAlignment.Left
+  textLabel2.TextWrapped = true
+  textLabel2.Parent = frame
+
+  tweenService:Create(frame, TweenInfo.new(0.35, Enum.EasingStyle.Quad), {
+    Position = UDim2.new(1, -276, 0.85, 0),
+  }):Play()
+
+  task.delay(p1 or 2, function()
+    if frame and frame.Parent then
+      tweenService:Create(frame, TweenInfo.new(0.35, Enum.EasingStyle.Quad), {
+        Position = UDim2.new(1, 280, 0.85, 0),
+      }):Play()
     end
-    return results
+    task.wait(0.45)
+    if screenGui and screenGui.Parent then
+      screenGui:Destroy()
+    end
+  end)
 end
 
 -- ════════════════════════════════
---   DESTROY OLD GUI & BUILD GUI
+--   FITUR KARAKTER & BRUTAL ENGINE
 -- ════════════════════════════════
-for _, name in ipairs({ "MA_Importer", "LANGZImporterUI", "VNY_Importer", "IKYY_Importer" }) do
-    local old = CoreDest:FindFirstChild(name)
-    if old then old:Destroy() end
+local function f1()
+  if v2.SwimConnection then
+    v2.SwimConnection:Disconnect()
+    v2.SwimConnection = nil
+    if humanoid then
+      pcall(function() humanoid:ChangeState(Enum.HumanoidStateType.GettingUp) end)
+    end
+    return false
+  end
+
+  if humanoid then
+    pcall(function() humanoid:ChangeState(Enum.HumanoidStateType.Swimming) end)
+  end
+
+  v2.SwimConnection = runService.Heartbeat:Connect(function()
+    if humanoid and humanoid:GetState() ~= Enum.HumanoidStateType.Swimming then
+      pcall(function() humanoid:ChangeState(Enum.HumanoidStateType.Swimming) end)
+    end
+  end)
+
+  return true
+end
+
+local function f2()
+  if v2.RainbowConnection then
+    v2.RainbowConnection:Disconnect()
+    v2.RainbowConnection = nil
+
+    if character then
+      for _, value in pairs(character:GetDescendants()) do
+        if value:IsA("BasePart") and value.Name ~= "HumanoidRootPart" then
+          value.Color = Color3.fromRGB(163, 162, 165)
+        end
+      end
+    end
+    return false
+  end
+
+  local v3 = 0
+  v2.RainbowConnection = runService.Heartbeat:Connect(function()
+    v3 = (v3 + 0.02) % 1
+    local color = Color3.fromHSV(v3, 0.9, 1)
+
+    if character then
+      for _, value2 in pairs(character:GetDescendants()) do
+        if value2:IsA("BasePart") and value2.Name ~= "HumanoidRootPart" then
+          value2.Color = color
+        end
+      end
+    end
+  end)
+
+  return true
+end
+
+local function f3()
+  if v2.FlyEnabled then
+    v2.FlyEnabled = false
+    if v2.FlyBodyVel then v2.FlyBodyVel:Destroy() v2.FlyBodyVel = nil end
+    if v2.FlyBodyGyro then v2.FlyBodyGyro:Destroy() v2.FlyBodyGyro = nil end
+    if humanoid then humanoid.PlatformStand = false end
+    return false
+  end
+
+  if not humanoidRootPart then return false end
+
+  v2.FlyEnabled = true
+  v2.FlyBodyGyro = Instance.new("BodyGyro")
+  v2.FlyBodyGyro.P = 90000
+  v2.FlyBodyGyro.MaxTorque = Vector3.new(9000000000, 9000000000, 9000000000)
+  v2.FlyBodyGyro.CFrame = humanoidRootPart.CFrame
+  v2.FlyBodyGyro.Parent = humanoidRootPart
+
+  v2.FlyBodyVel = Instance.new("BodyVelocity")
+  v2.FlyBodyVel.Velocity = Vector3.new(0, 0, 0)
+  v2.FlyBodyVel.MaxForce = Vector3.new(9000000000, 9000000000, 9000000000)
+  v2.FlyBodyVel.Parent = humanoidRootPart
+
+  if humanoid then humanoid.PlatformStand = true end
+
+  task.spawn(function()
+    while v2.FlyEnabled and v2.FlyBodyVel and v2.FlyBodyGyro do
+      local currentCamera = workspace.CurrentCamera
+      local vector = Vector3.new()
+
+      if userInputService:IsKeyDown(Enum.KeyCode.W) then vector += currentCamera.CFrame.LookVector end
+      if userInputService:IsKeyDown(Enum.KeyCode.S) then vector -= currentCamera.CFrame.LookVector end
+      if userInputService:IsKeyDown(Enum.KeyCode.A) then vector -= currentCamera.CFrame.RightVector end
+      if userInputService:IsKeyDown(Enum.KeyCode.D) then vector += currentCamera.CFrame.RightVector end
+      if userInputService:IsKeyDown(Enum.KeyCode.Space) then vector += Vector3.new(0, 1, 0) end
+      if userInputService:IsKeyDown(Enum.KeyCode.LeftShift) then vector -= Vector3.new(0, 1, 0) end
+
+      v2.FlyBodyVel.Velocity = vector * 50
+      v2.FlyBodyGyro.CFrame = currentCamera.CFrame
+      task.wait()
+    end
+  end)
+
+  return true
+end
+
+local function f4()
+  if v2.NoclipEnabled then
+    v2.NoclipEnabled = false
+    if v2.NoclipConnection then
+      v2.NoclipConnection:Disconnect()
+      v2.NoclipConnection = nil
+    end
+    if character then
+      for _, value3 in pairs(character:GetDescendants()) do
+        if value3:IsA("BasePart") then value3.CanCollide = true end
+      end
+    end
+    return false
+  end
+
+  v2.NoclipEnabled = true
+  v2.NoclipConnection = runService.Stepped:Connect(function()
+    if character then
+      for _, value4 in pairs(character:GetDescendants()) do
+        if value4:IsA("BasePart") then value4.CanCollide = false end
+      end
+    end
+  end)
+
+  return true
+end
+
+local function f5()
+  if v2.SpinConnection then
+    v2.SpinConnection:Disconnect()
+    v2.SpinConnection = nil
+    return false
+  end
+  if not humanoidRootPart then return false end
+
+  v2.SpinConnection = runService.Heartbeat:Connect(function()
+    if humanoidRootPart then
+      humanoidRootPart.CFrame = humanoidRootPart.CFrame * CFrame.Angles(0, math.rad(90), 0)
+    end
+  end)
+
+  return true
+end
+
+local function f8()
+  if v2.AnimTrack1 then
+    pcall(function() v2.AnimTrack1:Stop(0.1) end)
+    v2.AnimTrack1 = nil
+  end
+  if v2.AnimTrack2 then
+    pcall(function() v2.AnimTrack2:Stop(0.1) end)
+    v2.AnimTrack2 = nil
+  end
+end
+
+local function f9()
+  if not v2.FlashConnection then
+    local brutalFlash = Instance.new("ScreenGui")
+    brutalFlash.Name = "BrutalFlash"
+    brutalFlash.ResetOnSpawn = false
+    brutalFlash.DisplayOrder = 2147483647
+    brutalFlash.IgnoreGuiInset = true
+    brutalFlash.Parent = f6()
+
+    local flashFrame = Instance.new("Frame")
+    flashFrame.Name = "FlashFrame"
+    flashFrame.Size = UDim2.new(1, 0, 1, 0)
+    flashFrame.BackgroundTransparency = 1
+    flashFrame.BackgroundColor3 = Color3.fromRGB(255, 0, 0)
+    flashFrame.BorderSizePixel = 0
+    flashFrame.ZIndex = 2147483647
+    flashFrame.Parent = brutalFlash
+
+    local v5 = 0
+    v2.FlashConnection = runService.Heartbeat:Connect(function()
+      if not flashFrame or not flashFrame.Parent then return end
+      v5 = (v5 + 0.02) % 1
+      flashFrame.BackgroundColor3 = Color3.fromHSV(v5, 1, 1)
+      flashFrame.BackgroundTransparency = math.random() < 0.4 and 0.3 or 1
+    end)
+  end
+
+  if not v2.SoundConnection then
+    local sound = Instance.new("Sound")
+    sound.SoundId = "rbxassetid://9120263686"
+    sound.Volume = 0.7
+    sound.Looped = true
+    sound.PlayOnRemove = false
+    sound.Parent = humanoidRootPart or character
+
+    local clone = sound:Clone()
+    clone.SoundId = "rbxassetid://148601743"
+    clone.Volume = 0.3
+    clone.Parent = humanoidRootPart or character
+
+    task.spawn(function()
+      pcall(function() sound:Play() end)
+      task.wait(0.1)
+      pcall(function() clone:Play() end)
+    end)
+
+    v2.SoundConnection = { sound, clone }
+  end
+
+  if not v2.ParticleConnection and humanoidRootPart then
+    local brutalParticles = Instance.new("ParticleEmitter")
+    brutalParticles.Name = "BrutalParticles"
+    brutalParticles.Texture = "rbxassetid://2785106315"
+    brutalParticles.Color = ColorSequence.new({
+      ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 0, 0)),
+      ColorSequenceKeypoint.new(0.33, Color3.fromRGB(0, 255, 0)),
+      ColorSequenceKeypoint.new(0.66, Color3.fromRGB(0, 0, 255)),
+      ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 0, 255)),
+    })
+    brutalParticles.Size = NumberSequence.new(3, 0.1)
+    brutalParticles.Transparency = NumberSequence.new(0.5, 1)
+    brutalParticles.Rate = 500
+    brutalParticles.Lifetime = NumberRange.new(0.5, 1)
+    brutalParticles.SpreadAngle = Vector2.new(360, 360)
+    brutalParticles.VelocityInheritance = 0
+    brutalParticles.Acceleration = Vector3.new(0, -10, 0)
+    brutalParticles.Speed = NumberRange.new(15, 30)
+    brutalParticles.Rotation = NumberRange.new(-180, 180)
+    brutalParticles.Enabled = true
+    brutalParticles.Parent = humanoidRootPart
+
+    v2.ParticleConnection = brutalParticles
+  end
+end
+
+local function f10(p2)
+  local ok, asset = pcall(function() return game:GetObjects("rbxassetid://" .. p2)[1] end)
+  if not ok or not asset then
+    ok, asset = pcall(function() return insertService:LoadAsset(p2) end)
+  end
+
+  if ok and asset then
+    local animChild = asset:FindFirstChildWhichIsA("Animation")
+    if animChild then return animChild end
+  end
+
+  local anim = Instance.new("Animation")
+  anim.AnimationId = "rbxassetid://" .. p2
+  return anim
+end
+
+local function f11()
+  if v2.FlashConnection then
+    v2.FlashConnection:Disconnect()
+    v2.FlashConnection = nil
+    local brutalFlash2 = f6():FindFirstChild("BrutalFlash")
+    if brutalFlash2 then brutalFlash2:Destroy() end
+  end
+
+  if v2.SoundConnection then
+    for _, s in pairs(v2.SoundConnection) do
+      pcall(function() s:Stop() s:Destroy() end)
+    end
+    v2.SoundConnection = nil
+  end
+
+  if v2.ParticleConnection then
+    pcall(function() v2.ParticleConnection:Destroy() end)
+    v2.ParticleConnection = nil
+  end
+end
+
+local function f12(p3, p4, p5)
+  if not animator and humanoid then
+    animator = Instance.new("Animator")
+    animator.Parent = humanoid
+  end
+  local animObj = f10(p3)
+  if not animObj or not animator then return nil end
+
+  local track = animator:LoadAnimation(animObj)
+  track.Priority = p4 == "Action4" and Enum.AnimationPriority.Action4 or Enum.AnimationPriority.Action3
+  track:Play(0.1, 1, p5 or v2.Speed)
+  return track
+end
+
+local function f13()
+  local hrp = character and character:FindFirstChild("HumanoidRootPart")
+  local cf = hrp and hrp.CFrame
+
+  if cf then
+    localPlayer.CharacterAdded:Once(function(newChar)
+      task.wait(0.5)
+      local newHrp = newChar:WaitForChild("HumanoidRootPart", 3)
+      if newHrp then newHrp.CFrame = cf end
+    end)
+    if humanoid then humanoid.Health = 0 end
+    f7("/RE", "Respawning at current position...", 2)
+  else
+    if humanoid then humanoid.Health = 0 end
+    f7("/RE", "Respawning...", 2)
+  end
+end
+
+local updateBrutalButtonUI
+
+local function f16()
+  if v2.Active then return end
+  local modeData = v4[v2.Mode]
+  if not modeData then return end
+
+  v2.Active = true
+  if modeData.id1 then v2.AnimTrack1 = f12(modeData.id1, "Action4", v2.Speed) end
+  if modeData.id2 then v2.AnimTrack2 = f12(modeData.id2, "Action3", v2.Speed) end
+
+  f9()
+  if updateBrutalButtonUI then updateBrutalButtonUI() end
+  f7("LaserByKing", modeData.name .. " — BRUTAL AKTIF!", 2)
+end
+
+local function f17()
+  if not v2.Active then return end
+  v2.Active = false
+  f8()
+  if humanoid then pcall(function() humanoid:ChangeState(Enum.HumanoidStateType.Running) end) end
+  f11()
+  if updateBrutalButtonUI then updateBrutalButtonUI() end
+  f7("LaserByKing", "GLITCH DIMATIKAN", 2)
+end
+
+-- ════════════════════════════════
+--   DESTROY OLD GUI & BUILD IKYY UI
+-- ════════════════════════════════
+for _, name in ipairs({ "MA_Importer", "LANGZImporterUI", "VNY_Importer", "IKYY_Importer", "LaserByKing_GLITCHER" }) do
+  local old = CoreDest:FindFirstChild(name)
+  if old then old:Destroy() end
 end
 
 local ScreenGui = Instance.new("ScreenGui")
@@ -777,122 +484,120 @@ ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 ScreenGui.Parent = CoreDest
 
 local function corner(p, r)
-    local c = Instance.new("UICorner")
-    c.CornerRadius = UDim.new(0, r or 7)
-    c.Parent = p
-    return c
+  local c = Instance.new("UICorner")
+  c.CornerRadius = UDim.new(0, r or 7)
+  c.Parent = p
+  return c
 end
 
 local function glow(p, col, th)
-    local s = Instance.new("UIStroke")
-    s.Color = col or C.borderGlow
-    s.Thickness = (th or 1) + 1
-    s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-    s.Transparency = 0.35
-    s.Parent = p
-    return s
+  local s = Instance.new("UIStroke")
+  s.Color = col or C.borderGlow
+  s.Thickness = (th or 1) + 1
+  s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+  s.Transparency = 0.35
+  s.Parent = p
+  return s
 end
 
 local function stroke(p, col, th)
-    local s = Instance.new("UIStroke")
-    s.Color = col or C.border
-    s.Thickness = th or 1.2
-    s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-    s.Parent = p
+  local s = Instance.new("UIStroke")
+  s.Color = col or C.border
+  s.Thickness = th or 1.2
+  s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+  s.Parent = p
 
-    local gradient = Instance.new("UIGradient")
-    gradient.Name = "IKYYShimmer"
-    gradient.Color = ColorSequence.new({
-        ColorSequenceKeypoint.new(0,   Color3.fromRGB(225, 225, 232)),
-        ColorSequenceKeypoint.new(0.4, Color3.fromRGB(245, 245, 250)),
-        ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 255, 255)),
-        ColorSequenceKeypoint.new(0.6, Color3.fromRGB(245, 245, 250)),
-        ColorSequenceKeypoint.new(1,   Color3.fromRGB(225, 225, 232)),
-    })
-    gradient.Rotation = 120
-    gradient.Parent = s
+  local gradient = Instance.new("UIGradient")
+  gradient.Name = "IKYYShimmer"
+  gradient.Color = ColorSequence.new({
+    ColorSequenceKeypoint.new(0,   Color3.fromRGB(225, 225, 232)),
+    ColorSequenceKeypoint.new(0.4, Color3.fromRGB(245, 245, 250)),
+    ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 255, 255)),
+    ColorSequenceKeypoint.new(0.6, Color3.fromRGB(245, 245, 250)),
+    ColorSequenceKeypoint.new(1,   Color3.fromRGB(225, 225, 232)),
+  })
+  gradient.Rotation = 120
+  gradient.Parent = s
 
-    task.spawn(function()
-        gradient.Offset = Vector2.new(-1, 0)
-        local tween = TweenService:Create(
-            gradient,
-            TweenInfo.new(2.5, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1),
-            { Offset = Vector2.new(1, 0) }
-        )
-        tween:Play()
-    end)
+  task.spawn(function()
+    gradient.Offset = Vector2.new(-1, 0)
+    tweenService:Create(
+      gradient,
+      TweenInfo.new(2.5, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1),
+      { Offset = Vector2.new(1, 0) }
+    ):Play()
+  end)
 
-    return s
+  return s
 end
 
 local function shimmerBtn(btn)
-    local gradient = Instance.new("UIGradient")
-    gradient.Name = "IKYYBtnShimmer"
-    gradient.Color = ColorSequence.new({
-        ColorSequenceKeypoint.new(0,    Color3.fromRGB(236, 236, 242)),
-        ColorSequenceKeypoint.new(0.35, Color3.fromRGB(246, 246, 250)),
-        ColorSequenceKeypoint.new(0.5,  Color3.fromRGB(255, 255, 255)),
-        ColorSequenceKeypoint.new(0.65, Color3.fromRGB(246, 246, 250)),
-        ColorSequenceKeypoint.new(1,    Color3.fromRGB(236, 236, 242)),
-    })
-    gradient.Rotation = 45
-    gradient.Parent = btn
+  local gradient = Instance.new("UIGradient")
+  gradient.Name = "IKYYBtnShimmer"
+  gradient.Color = ColorSequence.new({
+    ColorSequenceKeypoint.new(0,    Color3.fromRGB(236, 236, 242)),
+    ColorSequenceKeypoint.new(0.35, Color3.fromRGB(246, 246, 250)),
+    ColorSequenceKeypoint.new(0.5,  Color3.fromRGB(255, 255, 255)),
+    ColorSequenceKeypoint.new(0.65, Color3.fromRGB(246, 246, 250)),
+    ColorSequenceKeypoint.new(1,    Color3.fromRGB(236, 236, 242)),
+  })
+  gradient.Rotation = 45
+  gradient.Parent = btn
 
-    task.spawn(function()
-        gradient.Offset = Vector2.new(-1.2, 0)
-        local tween = TweenService:Create(
-            gradient,
-            TweenInfo.new(2.8, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1),
-            { Offset = Vector2.new(1.2, 0) }
-        )
-        tween:Play()
-    end)
+  task.spawn(function()
+    gradient.Offset = Vector2.new(-1.2, 0)
+    tweenService:Create(
+      gradient,
+      TweenInfo.new(2.8, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1),
+      { Offset = Vector2.new(1.2, 0) }
+    ):Play()
+  end)
 
-    return gradient
+  return gradient
 end
 
 local function lbl(parent, txt, sz, pos, col, fs, font, xalign)
-    local l = Instance.new("TextLabel")
-    l.Size = sz
-    l.Position = pos
-    l.BackgroundTransparency = 1
-    l.Text = txt
-    l.TextColor3 = col or C.txt0
-    l.TextSize = fs or 10
-    l.Font = font or Enum.Font.Gotham
-    l.TextXAlignment = xalign or Enum.TextXAlignment.Left
-    l.TextTruncate = Enum.TextTruncate.AtEnd
-    l.ZIndex = 18
-    l.Parent = parent
-    return l
+  local l = Instance.new("TextLabel")
+  l.Size = sz
+  l.Position = pos
+  l.BackgroundTransparency = 1
+  l.Text = txt
+  l.TextColor3 = col or C.txt0
+  l.TextSize = fs or 10
+  l.Font = Enum.Font[font or "Gotham"]
+  l.TextXAlignment = Enum.TextXAlignment[xalign or "Left"]
+  l.TextTruncate = Enum.TextTruncate.AtEnd
+  l.ZIndex = 18
+  l.Parent = parent
+  return l
 end
 
 local function mkBtn(parent, txt, sz, pos, bg, tc, fs)
-    local b = Instance.new("TextButton")
-    b.Size = sz
-    b.Position = pos
-    b.BackgroundColor3 = bg
-    b.BorderSizePixel = 0
-    b.Text = txt
-    b.TextColor3 = tc or C.txt0
-    b.TextSize = fs or 10
-    b.Font = Enum.Font.GothamBold
-    b.AutoButtonColor = false
-    b.ZIndex = 18
-    b.Parent = parent
-    return b
+  local b = Instance.new("TextButton")
+  b.Size = sz
+  b.Position = pos
+  b.BackgroundColor3 = bg
+  b.BorderSizePixel = 0
+  b.Text = txt
+  b.TextColor3 = tc or C.txt0
+  b.TextSize = fs or 10
+  b.Font = Enum.Font.GothamBold
+  b.AutoButtonColor = false
+  b.ZIndex = 18
+  b.Parent = parent
+  return b
 end
 
 local function addHover(btn, n, h)
-    btn.MouseEnter:Connect(function()
-        TweenService:Create(btn, TweenInfo.new(0.12), { BackgroundColor3 = h }):Play()
-    end)
-    btn.MouseLeave:Connect(function()
-        TweenService:Create(btn, TweenInfo.new(0.12), { BackgroundColor3 = n }):Play()
-    end)
+  btn.MouseEnter:Connect(function()
+    tweenService:Create(btn, TweenInfo.new(0.12), { BackgroundColor3 = h }):Play()
+  end)
+  btn.MouseLeave:Connect(function()
+    tweenService:Create(btn, TweenInfo.new(0.12), { BackgroundColor3 = n }):Play()
+  end)
 end
 
--- Letak icon tetap seperti sebelumnya
+-- Toolbar Icon (IKYY Style)
 local ToolbarBtn = mkBtn(ScreenGui, "IKYY", UDim2.new(0, 52, 0, 30), UDim2.new(0, 710, 0, 38), C.bg0, C.txt0, 10)
 corner(ToolbarBtn, 7)
 glow(ToolbarBtn, C.borderGlow, 0.5)
@@ -908,7 +613,7 @@ ActiveDot.ZIndex = 21
 ActiveDot.Parent = ToolbarBtn
 corner(ActiveDot, 10)
 
--- Panel utama persegi empat (360 x 360)
+-- Panel utama (360 x 360)
 local Panel = Instance.new("Frame")
 Panel.Name = "MainPanel"
 Panel.Size = UDim2.new(0, 360, 0, 360)
@@ -925,15 +630,14 @@ stroke(Panel, C.border, 1.5)
 
 local mainCard = Instance.new("Frame")
 mainCard.Size = UDim2.new(1, 0, 1, 0)
-mainCard.Position = UDim2.new(0, 0, 0, 0)
 mainCard.BackgroundColor3 = C.bg1
 mainCard.BorderSizePixel = 0
 mainCard.ZIndex = 16
 mainCard.Parent = Panel
 corner(mainCard, 12)
 
-lbl(mainCard, "IKYY IMPORTER", UDim2.new(1, -52, 0, 18), UDim2.new(0, 12, 0, 10), C.txt0, 12, "GothamBold", "Left")
-lbl(mainCard, "RBXM + PLAY ANIM (" .. VERSION .. ")", UDim2.new(1, -52, 0, 11), UDim2.new(0, 12, 0, 27), C.txt2, 8, "Gotham", "Left")
+lbl(mainCard, "LASERBYKING", UDim2.new(1, -52, 0, 18), UDim2.new(0, 12, 0, 10), C.txt0, 12, "GothamBold", "Left")
+lbl(mainCard, "BRUTAL GLITCHER (" .. VERSION .. ")", UDim2.new(1, -52, 0, 11), UDim2.new(0, 12, 0, 27), C.txt2, 8, "Gotham", "Left")
 
 local CloseBtn = mkBtn(Panel, "X", UDim2.new(0, 26, 0, 26), UDim2.new(1, -36, 0, 9), C.bg2, C.txt0, 11)
 corner(CloseBtn, 6)
@@ -951,603 +655,330 @@ tabBar.Parent = mainCard
 corner(tabBar, 7)
 stroke(tabBar, C.border, 1)
 
-local tabImportBtn = mkBtn(tabBar, "IMPORTER", UDim2.new(0.5, -3, 1, -4), UDim2.new(0, 2, 0, 2), C.bg0, C.txt0, 9)
-corner(tabImportBtn, 5)
-addHover(tabImportBtn, C.bg0, C.bg4)
+local tabMainBtn = mkBtn(tabBar, "BRUTAL", UDim2.new(0.5, -3, 1, -4), UDim2.new(0, 2, 0, 2), C.bg0, C.txt0, 9)
+corner(tabMainBtn, 5)
+addHover(tabMainBtn, C.bg0, C.bg4)
 
-local tabAnimBtn = mkBtn(tabBar, "PLAY ANIM", UDim2.new(0.5, -3, 1, -4), UDim2.new(0.5, 1, 0, 2), C.bg2, C.txt2, 9)
-corner(tabAnimBtn, 5)
-addHover(tabAnimBtn, C.bg2, C.bg4)
+local tabFeaturesBtn = mkBtn(tabBar, "FEATURES", UDim2.new(0.5, -3, 1, -4), UDim2.new(0.5, 1, 0, 2), C.bg2, C.txt2, 9)
+corner(tabFeaturesBtn, 5)
+addHover(tabFeaturesBtn, C.bg2, C.bg4)
 
 -- ════════════════════════════════
---   TAB 1: IMPORTER (RBXM ONLY)
+--   TAB 1: BRUTAL (MODE, TOGGLE, SPEED)
 -- ════════════════════════════════
-local importTab = Instance.new("Frame")
-importTab.Size = UDim2.new(1, 0, 1, -74)
-importTab.Position = UDim2.new(0, 0, 0, 74)
-importTab.BackgroundTransparency = 1
-importTab.ZIndex = 17
-importTab.Parent = mainCard
+local brutalTab = Instance.new("Frame")
+brutalTab.Size = UDim2.new(1, 0, 1, -74)
+brutalTab.Position = UDim2.new(0, 0, 0, 74)
+brutalTab.BackgroundTransparency = 1
+brutalTab.ZIndex = 17
+brutalTab.Parent = mainCard
 
-local leftSearchRow = Instance.new("Frame")
-leftSearchRow.Size = UDim2.new(1, -24, 0, 26)
-leftSearchRow.Position = UDim2.new(0, 12, 0, 0)
-leftSearchRow.BackgroundColor3 = C.bg2
-leftSearchRow.BorderSizePixel = 0
-leftSearchRow.ZIndex = 17
-leftSearchRow.Parent = importTab
-corner(leftSearchRow, 7)
-stroke(leftSearchRow, C.border, 1.2)
+local modeCard = Instance.new("Frame")
+modeCard.Size = UDim2.new(1, -24, 0, 88)
+modeCard.Position = UDim2.new(0, 12, 0, 0)
+modeCard.BackgroundColor3 = C.bg2
+modeCard.BorderSizePixel = 0
+modeCard.ZIndex = 17
+modeCard.Parent = brutalTab
+corner(modeCard, 7)
+stroke(modeCard, C.border, 1.2)
 
-local leftSearchInput = Instance.new("TextBox")
-leftSearchInput.Size = UDim2.new(1, -14, 1, 0)
-leftSearchInput.Position = UDim2.new(0, 7, 0, 0)
-leftSearchInput.BackgroundTransparency = 1
-leftSearchInput.Text = ""
-leftSearchInput.PlaceholderText = "Search .rbxm files..."
-leftSearchInput.PlaceholderColor3 = C.txt3
-leftSearchInput.TextColor3 = C.txt0
-leftSearchInput.Font = Enum.Font.Gotham
-leftSearchInput.TextSize = 10
-leftSearchInput.TextXAlignment = Enum.TextXAlignment.Left
-leftSearchInput.ClearTextOnFocus = false
-leftSearchInput.ZIndex = 18
-leftSearchInput.Parent = leftSearchRow
+lbl(modeCard, "ACTIVE MODE", UDim2.new(1, -16, 0, 14), UDim2.new(0, 8, 0, 8), C.txt2, 9, "GothamBold", "Left")
 
-local leftFileScroll = Instance.new("ScrollingFrame")
-leftFileScroll.Size = UDim2.new(1, -24, 0, 114)
-leftFileScroll.Position = UDim2.new(0, 12, 0, 32)
-leftFileScroll.BackgroundColor3 = C.bg2
-leftFileScroll.BorderSizePixel = 0
-leftFileScroll.ScrollBarThickness = 3
-leftFileScroll.ScrollBarImageColor3 = C.borderHi
-leftFileScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
-leftFileScroll.ZIndex = 17
-leftFileScroll.Parent = importTab
-corner(leftFileScroll, 7)
-stroke(leftFileScroll, C.border, 1.2)
+local modeBanner = Instance.new("Frame")
+modeBanner.Size = UDim2.new(1, -16, 0, 32)
+modeBanner.Position = UDim2.new(0, 8, 0, 24)
+modeBanner.BackgroundColor3 = C.bg0
+modeBanner.BorderSizePixel = 0
+modeBanner.ZIndex = 18
+modeBanner.Parent = modeCard
+corner(modeBanner, 6)
+stroke(modeBanner, C.border, 1)
 
-local leftFileLayout = Instance.new("UIListLayout")
-leftFileLayout.Padding = UDim.new(0, 5)
-leftFileLayout.SortOrder = Enum.SortOrder.LayoutOrder
-leftFileLayout.Parent = leftFileScroll
+lbl(modeBanner, "LASERV3 — BRUTAL", UDim2.new(1, 0, 1, 0), UDim2.new(0, 0, 0, 0), C.txt0, 12, "GothamBold", "Center")
+lbl(modeCard, "ID: " .. v4[1].id1, UDim2.new(1, -16, 0, 14), UDim2.new(0, 8, 0, 62), C.txt3, 8, "Gotham", "Center")
 
-local leftFilePad = Instance.new("UIPadding")
-leftFilePad.PaddingLeft = UDim.new(0, 6)
-leftFilePad.PaddingRight = UDim.new(0, 6)
-leftFilePad.PaddingTop = UDim.new(0, 6)
-leftFilePad.PaddingBottom = UDim.new(0, 6)
-leftFilePad.Parent = leftFileScroll
+local brutalToggleBtn = mkBtn(brutalTab, "▶ AKTIFKAN BRUTAL", UDim2.new(1, -24, 0, 36), UDim2.new(0, 12, 0, 96), C.btnWhite, C.txt0, 11)
+corner(brutalToggleBtn, 7)
+stroke(brutalToggleBtn, C.border, 1.2)
+shimmerBtn(brutalToggleBtn)
 
-leftFileLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
-    leftFileScroll.CanvasSize = UDim2.new(0, 0, 0, leftFileLayout.AbsoluteContentSize.Y + 12)
+updateBrutalButtonUI = function()
+  if v2.Active then
+    brutalToggleBtn.Text = "⏹ MATIKAN BRUTAL"
+    brutalToggleBtn.BackgroundColor3 = Color3.fromRGB(252, 232, 232)
+    brutalToggleBtn.TextColor3 = C.danger
+  else
+    brutalToggleBtn.Text = "▶ AKTIFKAN BRUTAL"
+    brutalToggleBtn.BackgroundColor3 = C.btnWhite
+    brutalToggleBtn.TextColor3 = C.txt0
+  end
+end
+
+brutalToggleBtn.MouseButton1Click:Connect(function()
+  if not v2.Active then f16() else f17() end
 end)
 
-local leftEmptyLbl = Instance.new("TextLabel")
-leftEmptyLbl.Size = UDim2.new(1, -12, 1, 0)
-leftEmptyLbl.Position = UDim2.new(0, 6, 0, 0)
-leftEmptyLbl.BackgroundTransparency = 1
-leftEmptyLbl.Text = "Tekan SCAN untuk mencari file .rbxm"
-leftEmptyLbl.TextColor3 = C.txt2
-leftEmptyLbl.Font = Enum.Font.Gotham
-leftEmptyLbl.TextSize = 10
-leftEmptyLbl.TextWrapped = true
-leftEmptyLbl.TextXAlignment = Enum.TextXAlignment.Center
-leftEmptyLbl.TextYAlignment = Enum.TextYAlignment.Center
-leftEmptyLbl.ZIndex = 18
-leftEmptyLbl.Parent = leftFileScroll
+-- Speed Card + Slider
+local speedCard = Instance.new("Frame")
+speedCard.Size = UDim2.new(1, -24, 0, 68)
+speedCard.Position = UDim2.new(0, 12, 0, 140)
+speedCard.BackgroundColor3 = C.bg2
+speedCard.BorderSizePixel = 0
+speedCard.ZIndex = 17
+speedCard.Parent = brutalTab
+corner(speedCard, 7)
+stroke(speedCard, C.border, 1.2)
 
-local scanBtn = mkBtn(importTab, "SCAN", UDim2.new(1, -24, 0, 32), UDim2.new(0, 12, 0, 152), C.btnWhite, C.txt0, 11)
-corner(scanBtn, 7)
-stroke(scanBtn, C.border, 1.2)
-shimmerBtn(scanBtn)
-addHover(scanBtn, C.btnWhite, C.btnWhiteH)
+local speedLabel = lbl(speedCard, "SPEED: 1.0x", UDim2.new(1, -16, 0, 16), UDim2.new(0, 8, 0, 8), C.txt0, 9, "GothamBold", "Left")
 
-local progContainer = Instance.new("Frame")
-progContainer.Size = UDim2.new(1, -24, 0, 86)
-progContainer.Position = UDim2.new(0, 12, 0, 190)
-progContainer.BackgroundColor3 = C.bg2
-progContainer.BorderSizePixel = 0
-progContainer.ZIndex = 17
-progContainer.Parent = importTab
-corner(progContainer, 7)
-stroke(progContainer, C.border, 1.2)
+local trackBg = Instance.new("Frame")
+trackBg.Size = UDim2.new(1, -24, 0, 6)
+trackBg.Position = UDim2.new(0, 12, 0, 40)
+trackBg.BackgroundColor3 = C.bg4
+trackBg.BorderSizePixel = 0
+trackBg.ZIndex = 18
+trackBg.Parent = speedCard
+corner(trackBg, 3)
 
-local progText = lbl(progContainer, "READY — " .. (serverFuncs and "Studio Lite" or "Standalone"), UDim2.new(1, -14, 0, 14), UDim2.new(0, 7, 0, 6), C.txt0, 9, "GothamBold", "Left")
+local trackFill = Instance.new("Frame")
+trackFill.Size = UDim2.new(0.2, 0, 1, 0)
+trackFill.BackgroundColor3 = C.txt0
+trackFill.BorderSizePixel = 0
+trackFill.ZIndex = 19
+trackFill.Parent = trackBg
+corner(trackFill, 3)
 
-local progBarBg = Instance.new("Frame")
-progBarBg.Size = UDim2.new(1, -14, 0, 13)
-progBarBg.Position = UDim2.new(0, 7, 0, 23)
-progBarBg.BackgroundColor3 = C.bg3
-progBarBg.BorderSizePixel = 0
-progBarBg.ZIndex = 17
-progBarBg.Parent = progContainer
-corner(progBarBg, 5)
-stroke(progBarBg, C.border, 1)
+local knob = Instance.new("Frame")
+knob.Size = UDim2.new(0, 14, 0, 14)
+knob.AnchorPoint = Vector2.new(0.5, 0.5)
+knob.Position = UDim2.new(0.2, 0, 0.5, 0)
+knob.BackgroundColor3 = C.bg0
+knob.BorderSizePixel = 0
+knob.ZIndex = 20
+knob.Parent = trackBg
+corner(knob, 7)
+stroke(knob, C.borderHi, 1.5)
 
-local progBarFill = Instance.new("Frame")
-progBarFill.Size = UDim2.new(0, 0, 1, 0)
-progBarFill.BackgroundColor3 = C.bg0
-progBarFill.BorderSizePixel = 0
-progBarFill.ZIndex = 18
-progBarFill.Parent = progBarBg
-corner(progBarFill, 4)
-shimmerBtn(progBarFill)
+local function setSpeedFromRatio(ratio)
+  local clamped = math.clamp(ratio or 0, 0, 1)
+  local spd = 0.1 + clamped * 4.9
+  v2.Speed = spd
+  speedLabel.Text = string.format("SPEED: %.1fx", spd)
+  trackFill.Size = UDim2.new(clamped, 0, 1, 0)
+  knob.Position = UDim2.new(clamped, 0, 0.5, 0)
 
-local progPercent = lbl(progContainer, "0%", UDim2.new(1, -14, 0, 11), UDim2.new(0, 7, 0, 39), C.txt1, 8, "GothamBold", "Right")
-local selectedInfo = lbl(progContainer, "File: Belum dipilih", UDim2.new(1, -14, 0, 13), UDim2.new(0, 7, 0, 51), C.txt1, 8, "Gotham", "Left")
+  if v2.AnimTrack1 and v2.AnimTrack1.IsPlaying then
+    pcall(function() v2.AnimTrack1:AdjustSpeed(spd) end)
+  end
+  if v2.AnimTrack2 and v2.AnimTrack2.IsPlaying then
+    pcall(function() v2.AnimTrack2:AdjustSpeed(spd) end)
+  end
+end
 
-local infoBar = Instance.new("Frame")
-infoBar.Size = UDim2.new(1, -14, 0, 14)
-infoBar.Position = UDim2.new(0, 7, 0, 67)
-infoBar.BackgroundTransparency = 1
-infoBar.BorderSizePixel = 0
-infoBar.ZIndex = 17
-infoBar.Parent = progContainer
+local draggingSlider = false
+local function updateSliderInput(input)
+  local ratio = (input.Position.X - trackBg.AbsolutePosition.X) / math.max(trackBg.AbsoluteSize.X, 1)
+  setSpeedFromRatio(ratio)
+end
 
-local filesInfo = lbl(infoBar, "FILES 0", UDim2.new(0, 72, 1, 0), UDim2.new(0, 0, 0, 0), C.txt1, 8, "Gotham", "Left")
-local mbInfo = lbl(infoBar, "MB: 0.00", UDim2.new(0, 86, 1, 0), UDim2.new(0, 76, 0, 0), C.txt1, 8, "Gotham", "Left")
-local statusInfo = lbl(infoBar, "LOADED: 0", UDim2.new(0, 92, 1, 0), UDim2.new(1, -92, 0, 0), C.txt1, 8, "Gotham", "Right")
+knob.InputBegan:Connect(function(input)
+  if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+    draggingSlider = true
+    updateSliderInput(input)
+  end
+end)
+
+trackBg.InputBegan:Connect(function(input)
+  if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+    draggingSlider = true
+    updateSliderInput(input)
+  end
+end)
+
+userInputService.InputChanged:Connect(function(input)
+  if draggingSlider and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+    updateSliderInput(input)
+  end
+end)
+
+userInputService.InputEnded:Connect(function(input)
+  if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+    draggingSlider = false
+  end
+end)
+
+setSpeedFromRatio(0.2)
+
+local footerCard = Instance.new("Frame")
+footerCard.Size = UDim2.new(1, -24, 0, 46)
+footerCard.Position = UDim2.new(0, 12, 0, 218)
+footerCard.BackgroundColor3 = C.bg2
+footerCard.BorderSizePixel = 0
+footerCard.ZIndex = 17
+footerCard.Parent = brutalTab
+corner(footerCard, 7)
+stroke(footerCard, C.border, 1.2)
+
+lbl(footerCard, "STATUS: READY", UDim2.new(1, -16, 0, 16), UDim2.new(0, 8, 0, 6), C.txt0, 9, "GothamBold", "Left")
+lbl(footerCard, "LaserByKing — BRUTAL EDITION", UDim2.new(1, -16, 0, 14), UDim2.new(0, 8, 0, 24), C.txt3, 8, "Gotham", "Left")
 
 -- ════════════════════════════════
---   TAB 2: PLAY ANIM (INPUT ID)
+--   TAB 2: FEATURES (SPIN/SWIM/FLY/RE/NOCLIP/RAINBOW)
 -- ════════════════════════════════
-local animTab = Instance.new("Frame")
-animTab.Size = UDim2.new(1, 0, 1, -74)
-animTab.Position = UDim2.new(0, 0, 0, 74)
-animTab.BackgroundTransparency = 1
-animTab.Visible = false
-animTab.ZIndex = 17
-animTab.Parent = mainCard
+local featuresTab = Instance.new("Frame")
+featuresTab.Size = UDim2.new(1, 0, 1, -74)
+featuresTab.Position = UDim2.new(0, 0, 0, 74)
+featuresTab.BackgroundTransparency = 1
+featuresTab.Visible = false
+featuresTab.ZIndex = 17
+featuresTab.Parent = mainCard
 
-local animCard = Instance.new("Frame")
-animCard.Size = UDim2.new(1, -24, 0, 184)
-animCard.Position = UDim2.new(0, 12, 0, 0)
-animCard.BackgroundColor3 = C.bg2
-animCard.BorderSizePixel = 0
-animCard.ZIndex = 17
-animCard.Parent = animTab
-corner(animCard, 7)
-stroke(animCard, C.border, 1.2)
+local featCard = Instance.new("Frame")
+featCard.Size = UDim2.new(1, -24, 0, 198)
+featCard.Position = UDim2.new(0, 12, 0, 0)
+featCard.BackgroundColor3 = C.bg2
+featCard.BorderSizePixel = 0
+featCard.ZIndex = 17
+featCard.Parent = featuresTab
+corner(featCard, 7)
+stroke(featCard, C.border, 1.2)
 
-lbl(animCard, "ANIMATION ID", UDim2.new(1, -16, 0, 14), UDim2.new(0, 8, 0, 8), C.txt1, 9, "GothamBold", "Left")
+lbl(featCard, "CHARACTER FEATURES", UDim2.new(1, -16, 0, 16), UDim2.new(0, 8, 0, 8), C.txt1, 9, "GothamBold", "Left")
 
-local animIdBoxFrame = Instance.new("Frame")
-animIdBoxFrame.Size = UDim2.new(1, -16, 0, 32)
-animIdBoxFrame.Position = UDim2.new(0, 8, 0, 24)
-animIdBoxFrame.BackgroundColor3 = C.bg0
-animIdBoxFrame.BorderSizePixel = 0
-animIdBoxFrame.ZIndex = 18
-animIdBoxFrame.Parent = animCard
-corner(animIdBoxFrame, 6)
-stroke(animIdBoxFrame, C.border, 1)
+local function mkFeatBtn(labelTxt, iconTxt, pos, fn)
+  local btn = mkBtn(featCard, iconTxt .. "  " .. labelTxt, UDim2.new(0.5, -14, 0, 44), pos, C.bg0, C.txt0, 10)
+  corner(btn, 6)
+  stroke(btn, C.border, 1)
+  shimmerBtn(btn)
 
-local animIdInput = Instance.new("TextBox")
-animIdInput.Size = UDim2.new(1, -14, 1, 0)
-animIdInput.Position = UDim2.new(0, 7, 0, 0)
-animIdInput.BackgroundTransparency = 1
-animIdInput.Text = ""
-animIdInput.PlaceholderText = "Masukkan ID (contoh: 507770239 atau rbxassetid://...)"
-animIdInput.PlaceholderColor3 = C.txt3
-animIdInput.TextColor3 = C.txt0
-animIdInput.Font = Enum.Font.Gotham
-animIdInput.TextSize = 10
-animIdInput.TextXAlignment = Enum.TextXAlignment.Left
-animIdInput.ClearTextOnFocus = false
-animIdInput.ZIndex = 19
-animIdInput.Parent = animIdBoxFrame
+  btn.MouseButton1Click:Connect(function()
+    local active = fn()
+    if active then
+      btn.BackgroundColor3 = Color3.fromRGB(225, 245, 235)
+      btn.TextColor3 = C.ok
+    else
+      btn.BackgroundColor3 = C.bg0
+      btn.TextColor3 = C.txt0
+    end
+  end)
 
-lbl(animCard, "SPEED", UDim2.new(0, 110, 0, 14), UDim2.new(0, 8, 0, 64), C.txt1, 9, "GothamBold", "Left")
+  return btn
+end
 
-local speedBoxFrame = Instance.new("Frame")
-speedBoxFrame.Size = UDim2.new(0, 110, 0, 30)
-speedBoxFrame.Position = UDim2.new(0, 8, 0, 80)
-speedBoxFrame.BackgroundColor3 = C.bg0
-speedBoxFrame.BorderSizePixel = 0
-speedBoxFrame.ZIndex = 18
-speedBoxFrame.Parent = animCard
-corner(speedBoxFrame, 6)
-stroke(speedBoxFrame, C.border, 1)
+mkFeatBtn("SPIN", "🔄", UDim2.new(0, 8, 0, 32), f5)
+mkFeatBtn("SWIM", "🏊", UDim2.new(0.5, 6, 0, 32), f1)
+mkFeatBtn("FLY", "🚀", UDim2.new(0, 8, 0, 84), f3)
+mkFeatBtn("/RE", "♻️", UDim2.new(0.5, 6, 0, 84), function()
+  f13()
+  return true
+end)
+mkFeatBtn("NOCLIP", "👻", UDim2.new(0, 8, 0, 136), f4)
+mkFeatBtn("RAINBOW", "🌈", UDim2.new(0.5, 6, 0, 136), f2)
 
-local speedInput = Instance.new("TextBox")
-speedInput.Size = UDim2.new(1, -12, 1, 0)
-speedInput.Position = UDim2.new(0, 6, 0, 0)
-speedInput.BackgroundTransparency = 1
-speedInput.Text = "1"
-speedInput.PlaceholderText = "1.0"
-speedInput.PlaceholderColor3 = C.txt3
-speedInput.TextColor3 = C.txt0
-speedInput.Font = Enum.Font.GothamBold
-speedInput.TextSize = 10
-speedInput.ClearTextOnFocus = false
-speedInput.ZIndex = 19
-speedInput.Parent = speedBoxFrame
+local featInfoCard = Instance.new("Frame")
+featInfoCard.Size = UDim2.new(1, -24, 0, 62)
+featInfoCard.Position = UDim2.new(0, 12, 0, 206)
+featInfoCard.BackgroundColor3 = C.bg2
+featInfoCard.BorderSizePixel = 0
+featInfoCard.ZIndex = 17
+featInfoCard.Parent = featuresTab
+corner(featInfoCard, 7)
+stroke(featInfoCard, C.border, 1.2)
 
-local loopBtn = mkBtn(animCard, "LOOP: OFF", UDim2.new(1, -134, 0, 30), UDim2.new(0, 126, 0, 80), C.bg3, C.txt2, 9)
-corner(loopBtn, 6)
-stroke(loopBtn, C.border, 1)
-addHover(loopBtn, C.bg3, C.bg4)
+local featHint = lbl(featInfoCard, "FLY Controls: W/A/S/D, Space (Up), LeftShift (Down).", UDim2.new(1, -16, 0, 18), UDim2.new(0, 8, 0, 8), C.txt1, 8, "GothamBold", "Left")
+featHint.TextWrapped = true
+lbl(featInfoCard, "Tutup panel (X) akan membersihkan semua koneksi & efek.", UDim2.new(1, -16, 0, 16), UDim2.new(0, 8, 0, 32), C.txt3, 8, "Gotham", "Left")
 
-local playAnimBtn = mkBtn(animCard, "PLAY", UDim2.new(0.5, -12, 0, 34), UDim2.new(0, 8, 0, 120), C.btnWhite, C.txt0, 10)
-corner(playAnimBtn, 6)
-stroke(playAnimBtn, C.border, 1)
-shimmerBtn(playAnimBtn)
-addHover(playAnimBtn, C.btnWhite, C.btnWhiteH)
-
-local stopAnimBtn = mkBtn(animCard, "STOP", UDim2.new(0.5, -12, 0, 34), UDim2.new(0.5, 4, 0, 120), C.bg3, C.txt0, 10)
-corner(stopAnimBtn, 6)
-stroke(stopAnimBtn, C.border, 1)
-addHover(stopAnimBtn, C.bg3, C.bg4)
-
-local animStatusCard = Instance.new("Frame")
-animStatusCard.Size = UDim2.new(1, -24, 0, 84)
-animStatusCard.Position = UDim2.new(0, 12, 0, 192)
-animStatusCard.BackgroundColor3 = C.bg2
-animStatusCard.BorderSizePixel = 0
-animStatusCard.ZIndex = 17
-animStatusCard.Parent = animTab
-corner(animStatusCard, 7)
-stroke(animStatusCard, C.border, 1.2)
-
-local animStatusLbl = lbl(animStatusCard, "ANIM STATUS: IDLE", UDim2.new(1, -16, 0, 16), UDim2.new(0, 8, 0, 8), C.txt0, 9, "GothamBold", "Left")
-local animLastLbl = lbl(animStatusCard, "Active ID: -", UDim2.new(1, -16, 0, 14), UDim2.new(0, 8, 0, 28), C.txt2, 8, "Gotham", "Left")
-local animHintLbl = lbl(animStatusCard, "Catatan: ID harus dapat diakses karakter di game ini.", UDim2.new(1, -16, 0, 24), UDim2.new(0, 8, 0, 48), C.txt3, 8, "Gotham", "Left")
-animHintLbl.TextWrapped = true
-
+-- Tab switching
 local function setTab(tabName)
-    local isImport = (tabName == "import")
-    importTab.Visible = isImport
-    animTab.Visible = not isImport
+  local isBrutal = (tabName == "brutal")
+  brutalTab.Visible = isBrutal
+  featuresTab.Visible = not isBrutal
 
-    tabImportBtn.BackgroundColor3 = isImport and C.bg0 or C.bg2
-    tabImportBtn.TextColor3 = isImport and C.txt0 or C.txt2
+  tabMainBtn.BackgroundColor3 = isBrutal and C.bg0 or C.bg2
+  tabMainBtn.TextColor3 = isBrutal and C.txt0 or C.txt2
 
-    tabAnimBtn.BackgroundColor3 = (not isImport) and C.bg0 or C.bg2
-    tabAnimBtn.TextColor3 = (not isImport) and C.txt0 or C.txt2
+  tabFeaturesBtn.BackgroundColor3 = (not isBrutal) and C.bg0 or C.bg2
+  tabFeaturesBtn.TextColor3 = (not isBrutal) and C.txt0 or C.txt2
 end
 
-tabImportBtn.MouseButton1Click:Connect(function() setTab("import") end)
-tabAnimBtn.MouseButton1Click:Connect(function() setTab("anim") end)
+tabMainBtn.MouseButton1Click:Connect(function() setTab("brutal") end)
+tabFeaturesBtn.MouseButton1Click:Connect(function() setTab("features") end)
 
-loopBtn.MouseButton1Click:Connect(function()
-    loopEnabled = not loopEnabled
-    loopBtn.Text = loopEnabled and "LOOP: ON" or "LOOP: OFF"
-    loopBtn.BackgroundColor3 = loopEnabled and Color3.fromRGB(225, 245, 235) or C.bg3
-    loopBtn.TextColor3 = loopEnabled and C.ok or C.txt2
-    if currentTrack then
-        pcall(function() currentTrack.Looped = loopEnabled end)
-    end
-end)
-
-playAnimBtn.MouseButton1Click:Connect(function()
-    local ok, msg = playAnimationById(animIdInput.Text, speedInput.Text)
-    animStatusLbl.Text = ok and "ANIM STATUS: PLAYING" or "ANIM STATUS: ERROR"
-    animStatusLbl.TextColor3 = ok and C.ok or C.warn
-    animLastLbl.Text = ok and ("Active ID: " .. currentAnimId) or msg
-end)
-
-stopAnimBtn.MouseButton1Click:Connect(function()
-    stopCurrentAnimation()
-    animStatusLbl.Text = "ANIM STATUS: STOPPED"
-    animStatusLbl.TextColor3 = C.txt1
-    animLastLbl.Text = "Active ID: -"
-end)
-
--- ════════════════════════════════
---   FILE CARDS & SCAN LOGIC
--- ════════════════════════════════
-local allFileCards = {}
-
-local function buildFileCard(fileInfo)
-    leftEmptyLbl.Visible = false
-
-    local row = Instance.new("Frame")
-    row.Size = UDim2.new(1, 0, 0, 36)
-    row.BackgroundColor3 = C.bg3
-    row.BorderSizePixel = 0
-    row.ZIndex = 18
-    row.Parent = leftFileScroll
-    corner(row, 6)
-    stroke(row, C.border, 1)
-
-    table.insert(allFileCards, { fileInfo = fileInfo, row = row })
-
-    local badge = Instance.new("Frame")
-    badge.Size = UDim2.new(0, 38, 0, 18)
-    badge.Position = UDim2.new(0, 5, 0.5, -9)
-    badge.BackgroundColor3 = C.bg0
-    badge.BorderSizePixel = 0
-    badge.ZIndex = 19
-    badge.Parent = row
-    corner(badge, 4)
-    stroke(badge, C.border, 1)
-
-    local badgeLbl = Instance.new("TextLabel")
-    badgeLbl.Size = UDim2.new(1, 0, 1, 0)
-    badgeLbl.BackgroundTransparency = 1
-    badgeLbl.Text = fileInfo.ftype
-    badgeLbl.TextColor3 = C.txt0
-    badgeLbl.Font = Enum.Font.GothamBold
-    badgeLbl.TextSize = 8
-    badgeLbl.ZIndex = 20
-    badgeLbl.Parent = badge
-
-    local nameLbl = Instance.new("TextLabel")
-    nameLbl.Size = UDim2.new(1, -104, 0, 14)
-    nameLbl.Position = UDim2.new(0, 48, 0, 3)
-    nameLbl.BackgroundTransparency = 1
-    nameLbl.Text = fileInfo.name
-    nameLbl.TextColor3 = C.txt0
-    nameLbl.Font = Enum.Font.GothamBold
-    nameLbl.TextSize = 9
-    nameLbl.TextXAlignment = Enum.TextXAlignment.Left
-    nameLbl.TextTruncate = Enum.TextTruncate.AtEnd
-    nameLbl.ZIndex = 19
-    nameLbl.Parent = row
-
-    local pathLbl = Instance.new("TextLabel")
-    pathLbl.Size = UDim2.new(1, -104, 0, 11)
-    pathLbl.Position = UDim2.new(0, 48, 0, 19)
-    pathLbl.BackgroundTransparency = 1
-    pathLbl.Text = fileInfo.path
-    pathLbl.TextColor3 = C.txt2
-    pathLbl.Font = Enum.Font.Gotham
-    pathLbl.TextSize = 7
-    pathLbl.TextXAlignment = Enum.TextXAlignment.Left
-    pathLbl.TextTruncate = Enum.TextTruncate.AtEnd
-    pathLbl.ZIndex = 19
-    pathLbl.Parent = row
-
-    local selBtn = mkBtn(row, "SELECT", UDim2.new(0, 50, 0, 24), UDim2.new(1, -55, 0.5, -12), C.bg0, C.txt0, 8)
-    corner(selBtn, 5)
-    stroke(selBtn, C.border, 1)
-    shimmerBtn(selBtn)
-    addHover(selBtn, C.bg0, C.bg4)
-
-    selBtn.MouseButton1Click:Connect(function()
-        if selBtn.Text == "LOADING..." then return end
-        selBtn.Text = "LOADING..."
-        selBtn.TextColor3 = C.txt1
-        selectedInfo.Text = "File: " .. fileInfo.name
-
-        task.spawn(function()
-            local ok, msg = loadFile(fileInfo)
-            if ok then
-                selBtn.Text = "DONE"
-                selBtn.TextColor3 = C.ok
-                selBtn.BackgroundColor3 = Color3.fromRGB(225, 245, 235)
-                totalLoaded += 1
-                statusInfo.Text = "LOADED: " .. tostring(totalLoaded)
-                progText.Text = msg
-                progText.TextColor3 = C.ok
-            else
-                selBtn.Text = "FAIL"
-                selBtn.TextColor3 = C.warn
-                selBtn.BackgroundColor3 = Color3.fromRGB(250, 238, 215)
-                progText.Text = tostring(msg)
-                progText.TextColor3 = C.warn
-            end
-
-            task.wait(1.5)
-            selBtn.Text = "SELECT"
-            selBtn.TextColor3 = C.txt0
-            selBtn.BackgroundColor3 = C.bg0
-        end)
-    end)
-end
-
-local function filterCards(query)
-    query = tostring(query or ""):lower():gsub("^%s*", ""):gsub("%s*$", "")
-    local anyVisible = false
-    for _, entry in ipairs(allFileCards) do
-        local n = entry.fileInfo.name:lower()
-        local p = entry.fileInfo.path:lower()
-        local vis = (query == "") or (n:find(query, 1, true) ~= nil) or (p:find(query, 1, true) ~= nil)
-        entry.row.Visible = vis
-        if vis then anyVisible = true end
-    end
-    leftEmptyLbl.Visible = not anyVisible
-end
-
-leftSearchInput:GetPropertyChangedSignal("Text"):Connect(function()
-    filterCards(leftSearchInput.Text)
-end)
-
-local function setProgress(pct, text, filesCount, totalBytes)
-    pct = math.clamp(pct or 0, 0, 1)
-    TweenService:Create(
-        progBarFill,
-        TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-        { Size = UDim2.new(pct, 0, 1, 0) }
-    ):Play()
-    progPercent.Text = math.floor(pct * 100) .. "%"
-    if text then progText.Text = text end
-    if filesCount ~= nil then filesInfo.Text = "FILES " .. tostring(filesCount) end
-    if totalBytes ~= nil then
-        mbInfo.Text = string.format("MB: %.2f", totalBytes / (1024 * 1024))
-    end
-end
-
-scanBtn.MouseButton1Click:Connect(function()
-    if not scanBtn.Active then return end
-    scanBtn.Text = "SCANNING..."
-    scanBtn.TextColor3 = C.txt1
-    scanBtn.Active = false
-    progText.TextColor3 = C.warn
-
-    setProgress(0.1, "SCANNING...", 0, 0)
-
-    for _, c in ipairs(leftFileScroll:GetChildren()) do
-        if c:IsA("Frame") then c:Destroy() end
-    end
-    allFileCards = {}
-    leftEmptyLbl.Visible = true
-    leftEmptyLbl.Text = "Memindai folder..."
-    totalLoaded = 0
-    statusInfo.Text = "LOADED: 0"
-
-    task.spawn(function()
-        setProgress(0.35, "SCANNING 35%...", 0, 0)
-        task.wait(0.1)
-        setProgress(0.65, "SCANNING 65%...", 0, 0)
-        task.wait(0.1)
-
-        local found = scanAll()
-        local totalBytes = 0
-        for _, f in ipairs(found) do
-            totalBytes += (f.sizeBytes or 0)
-        end
-
-        setProgress(0.85, "LOADING FILES...", #found, totalBytes)
-        for _, f in ipairs(found) do
-            buildFileCard(f)
-        end
-
-        if #found == 0 then
-            leftEmptyLbl.Visible = true
-            leftEmptyLbl.Text = "Tidak ditemukan file .rbxm"
-            setProgress(1, "NO FILES FOUND", 0, 0)
-            progText.TextColor3 = C.warn
-        else
-            setProgress(1, "DONE — " .. #found .. " FILE(S)", #found, totalBytes)
-            progText.TextColor3 = C.ok
-        end
-
-        scanBtn.Text = "SCAN"
-        scanBtn.TextColor3 = C.txt0
-        scanBtn.Active = true
-    end)
-end)
-
+-- Toggle & Close (cleanup lengkap seperti scriptlaser.txt)
 local panelOpen = false
 local function togglePanel(f)
-    if f ~= nil then
-        panelOpen = f
-    else
-        panelOpen = not panelOpen
-    end
-    Panel.Visible = panelOpen
-    ActiveDot.BackgroundColor3 = panelOpen and C.ok or C.txt3
+  if f ~= nil then
+    panelOpen = f
+  else
+    panelOpen = not panelOpen
+  end
+  Panel.Visible = panelOpen
+  v2.Minimized = not panelOpen
+  ActiveDot.BackgroundColor3 = panelOpen and C.ok or C.txt3
 end
 
 ToolbarBtn.MouseButton1Click:Connect(function() togglePanel() end)
-CloseBtn.MouseButton1Click:Connect(function() togglePanel(false) end)
 
+CloseBtn.MouseButton1Click:Connect(function()
+  f17()
+  if v2.SpinConnection then v2.SpinConnection:Disconnect() v2.SpinConnection = nil end
+  if v2.SwimConnection then v2.SwimConnection:Disconnect() v2.SwimConnection = nil end
+  if v2.FlyEnabled then f3() end
+  if v2.RainbowConnection then f2() end
+  if v2.NoclipEnabled then f4() end
+
+  tweenService:Create(Panel, TweenInfo.new(0.25), {
+    Size = UDim2.new(0, 0, 0, 0),
+    Position = UDim2.new(
+      Panel.Position.X.Scale, Panel.Position.X.Offset + 180,
+      Panel.Position.Y.Scale, Panel.Position.Y.Offset + 180
+    ),
+  }):Play()
+
+  task.wait(0.3)
+  if ScreenGui and ScreenGui.Parent then ScreenGui:Destroy() end
+end)
+
+-- Dragging Panel
 local drag, dragStart, startPos
 Panel.InputBegan:Connect(function(i)
-    if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 then
-        drag = true
-        dragStart = i.Position
-        startPos = Panel.Position
-    end
+  if draggingSlider then return end
+  if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 then
+    drag = true
+    dragStart = i.Position
+    startPos = Panel.Position
+  end
 end)
 
 Panel.InputChanged:Connect(function(i)
-    if drag and (i.UserInputType == Enum.UserInputType.Touch or i.UserInputType.MouseMovement) then
-        local d = i.Position - dragStart
-        Panel.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
-    end
+  if drag and (i.UserInputType == Enum.UserInputType.Touch or i.UserInputType.MouseMovement) then
+    local d = i.Position - dragStart
+    Panel.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+  end
 end)
 
 Panel.InputEnded:Connect(function(i)
-    if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 then
-        drag = false
-    end
+  if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 then
+    drag = false
+  end
 end)
 
-task.spawn(function()
-    if type(hookmetamethod) == "function" and type(getnamecallmethod) == "function" and type(checkcaller) == "function" then
-        local oldNamecall
-        oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
-            local method = getnamecallmethod()
-            local args = { ... }
-            if not checkcaller() and method == "InvokeServer" and typeof(self) == "Instance" then
-                if self.Name == "GetScriptSourceServerFunction" then
-                    local target = tostring(args[1] or "")
-                    for obj, src in pairs(_G.MA_IMPORTER_SOURCES) do
-                        if typeof(obj) == "Instance" and (obj.ClassName .. obj.Name) == target then
-                            if type(src) == "string" and src ~= "" then return src end
-                        end
-                    end
-                    for _, place in ipairs({
-                        workspace, ReplicatedStorage, _G.sss, _G.ss,
-                        game:GetService("StarterGui"), game:GetService("StarterPlayer"),
-                        LocalPlayer:FindFirstChild("PlayerGui"), LocalPlayer:FindFirstChild("Backpack"),
-                    }) do
-                        if place then
-                            for _, obj in ipairs(place:GetDescendants()) do
-                                if obj:IsA("LuaSourceContainer") and (obj.ClassName .. obj.Name) == target then
-                                    local src = _G.MA_IMPORTER_SOURCES[obj]
-                                    if type(src) == "string" and src ~= "" then return src end
-                                end
-                            end
-                        end
-                    end
-                elseif self.Name == "SaveScriptSourceServerFunction" then
-                    local target = tostring(args[1] or "")
-                    local newSource = tostring(args[2] or "")
-                    for obj, _ in pairs(_G.MA_IMPORTER_SOURCES) do
-                        if typeof(obj) == "Instance" and (obj.ClassName .. obj.Name) == target then
-                            _G.MA_IMPORTER_SOURCES[obj] = newSource
-                            break
-                        end
-                    end
-                end
-            end
-            return oldNamecall(self, ...)
-        end)
-    end
+-- Re-bind saat respawn
+localPlayer.CharacterAdded:Connect(function(newChar)
+  character = newChar
+  humanoid = character:WaitForChild("Humanoid")
+  animator = humanoid:WaitForChild("Animator")
+  humanoidRootPart = character:WaitForChild("HumanoidRootPart")
 
-    if type(hookfunction) == "function" then
-        local targetRequire = (type(getrenv) == "function" and getrenv().require) or require
-        if targetRequire then
-            local oldRequire
-            oldRequire = hookfunction(targetRequire, function(module)
-                if typeof(module) == "Instance" and module:IsA("ModuleScript") then
-                    local src = _G.MA_IMPORTER_SOURCES[module]
-                    if type(src) == "string" and src ~= "" then
-                        local fn = loadstring(src)
-                        if fn then
-                            local ok, res = pcall(fn)
-                            if ok then return res end
-                        end
-                    end
-                end
-                return oldRequire(module)
-            end)
-        end
-
-        local oldGetObjects
-        oldGetObjects = hookfunction(game.GetObjects, function(self, url, ...)
-            local assetId = tostring(url or ""):match("%d+")
-            if assetId then triggerServerLoad(assetId) end
-            local objects = oldGetObjects(self, url, ...)
-            if type(objects) == "table" then
-                for _, obj in ipairs(objects) do
-                    pcall(function() injectAllScripts(obj, {}) end)
-                    pcall(function() ApplyStudioLiteProperties(obj) end)
-                    pcall(function() LoadAssetsToSLServer(obj) end)
-                end
-            end
-            return objects
-        end)
-
-        if InsertService then
-            local oldLoadAsset
-            oldLoadAsset = hookfunction(InsertService.LoadAsset, function(self, assetId, ...)
-                triggerServerLoad(tostring(assetId or ""))
-                local obj = oldLoadAsset(self, assetId, ...)
-                if obj then
-                    pcall(function() injectAllScripts(obj, {}) end)
-                    pcall(function() ApplyStudioLiteProperties(obj) end)
-                    pcall(function() LoadAssetsToSLServer(obj) end)
-                end
-                return obj
-            end)
-        end
-    end
+  if v2.Active then
+    task.wait(1)
+    v2.Active = false
+    f16()
+  end
 end)
 
-togglePanel(false)
-print("[IKYY Studio] RBXM Importer + Play Anim " .. VERSION .. " loaded!")
--- ====by ikyy
+togglePanel(true)
+f7("LaserByKing", "BRUTAL Glitcher v1 (IKYY UI) Ready!", 3)
+print("=== LaserByKing BRUTAL GLITCHER v1 (IKYY UI) ===")
