@@ -1,4 +1,4 @@
-fungsi nya apa nih
+
 
 -- IKYY PANEL (version 3.1) | by ikyyXD / @sptzyy
 -- V7 focused no-touch + FallenPartsDestroyHeight anti-void guard + auto-restore on CLR
