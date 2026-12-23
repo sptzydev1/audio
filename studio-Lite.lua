@@ -1,7 +1,5 @@
-
-
--- IKYY PANEL (version 3.1) | by ikyyXD / @sptzyy
--- V7 focused no-touch + FallenPartsDestroyHeight anti-void guard + auto-restore on CLR
+-- IKYY PANEL (version 2.9) | by ikyyXD / @sptzyy
+-- Strict No-Visual Phys: V1 Throw | V2 Lock Spin | V3 Overhead Carry | V4 Glitch Drop | V5 Phys Void Yeet | V6 High-Head Sticky Bug | V7 No-Touch + CLR
 
 if not game:IsLoaded() then
     game.Loaded:Wait()
@@ -110,7 +108,7 @@ local VerLbl = Instance.new("TextLabel")
 VerLbl.Size = UDim2.new(1, -64, 0, 12)
 VerLbl.Position = UDim2.new(0, 10, 0, 24)
 VerLbl.BackgroundTransparency = 1
-VerLbl.Text = "version 3.1 • V7 void-guard"
+VerLbl.Text = "version 2.9 • no-visual"
 VerLbl.TextColor3 = C.txt1
 VerLbl.Font = Enum.Font.Gotham
 VerLbl.TextSize = 9
@@ -270,8 +268,6 @@ local V5_PARTS_PER_TICK = 68
 local V6_PARTS_PER_TICK = 48
 local V7_PARTS_PER_TICK = 120
 local MAX_DISTANCE = 420
-local V7_RADIUS = 95
-local V7_VOID_MARGIN = 35
 local SIM_RADIUS = 2500
 local WAKE_COOLDOWN = 0.45
 local HEAD_ABOVE_HEIGHT = 12.5
@@ -295,8 +291,6 @@ local partConstraints = {}
 local rootAttachments = {}
 local activeChar = nil
 local ropeBrokenTotal = 0
-local v7AppliedCount = 0
-local v7VoidSavedCount = 0
 
 local function nowServerTime()
     local ok, t = pcall(function()
@@ -364,33 +358,6 @@ local function isAttachmentOnPart(att, part)
     return att.Parent == part or att:IsDescendantOf(part)
 end
 
-local function guardVoidFall(part, pack, gravity)
-    local destroyY = Workspace.FallenPartsDestroyHeight
-    if type(destroyY) ~= "number" then return end
-    local safeY = destroyY + V7_VOID_MARGIN
-    if part.Position.Y <= safeY then
-        local mass = part.AssemblyMass
-        if pack.vf then
-            pack.vf.Enabled = true
-            pack.vf.Force = mass > 0 and Vector3.new(0, mass * gravity * 1.35, 0) or Vector3.zero
-        end
-        local vel = part.AssemblyLinearVelocity
-        if vel.Y < 0 then
-            part.AssemblyLinearVelocity = Vector3.new(vel.X * 0.85, math.max(vel.Y * -0.2, 24), vel.Z * 0.85)
-        end
-        if not pack.voidGuarded then
-            pack.voidGuarded = true
-            v7VoidSavedCount += 1
-        end
-    elseif pack.voidGuarded and part.Position.Y > safeY + V7_VOID_MARGIN * 1.5 then
-        pack.voidGuarded = false
-        if pack.vf then
-            pack.vf.Force = Vector3.zero
-            pack.vf.Enabled = false
-        end
-    end
-end
-
 local function setPartNoTouch(part, pack, enabled)
     if not part or not part.Parent then return end
     if enabled then
@@ -399,29 +366,17 @@ local function setPartNoTouch(part, pack, enabled)
             pack.origCollide = part.CanCollide
             local ok, t = pcall(function() return part.CanTouch end)
             pack.origTouch = ok and t or true
-            v7AppliedCount += 1
         end
-        if part.CanCollide then
-            pcall(function() part.CanCollide = false end)
-        end
-        local okT, curT = pcall(function() return part.CanTouch end)
-        if okT and curT then
-            pcall(function() part.CanTouch = false end)
-        end
-        guardVoidFall(part, pack, Workspace.Gravity)
-    else
-        pack.voidGuarded = false
-        if pack.vf then
-            pack.vf.Force = Vector3.zero
-            pack.vf.Enabled = false
-        end
-        if pack.touchSaved then
-            pcall(function()
-                part.CanCollide = pack.origCollide
-                part.CanTouch = pack.origTouch
-            end)
-            pack.touchSaved = false
-        end
+        pcall(function()
+            if part.CanCollide then part.CanCollide = false end
+            part.CanTouch = false
+        end)
+    elseif pack.touchSaved then
+        pcall(function()
+            part.CanCollide = pack.origCollide
+            part.CanTouch = pack.origTouch
+        end)
+        pack.touchSaved = false
     end
 end
 
@@ -651,7 +606,6 @@ local function ensurePartConstraints(part)
         att = att, ap = ap, lv = lv, av = av, vf = vf,
         mode = "", lastWake = 0, lastRopeBreak = 0,
         touchSaved = false, origCollide = part.CanCollide, origTouch = true,
-        voidGuarded = false,
     }
     partConstraints[part] = pack
     return pack
@@ -773,7 +727,7 @@ local function onModeChanged(prevMode)
         scheduleRopeScan(now, true)
     else
         cleanupConstraints(prevMode == "V6")
-        VerLbl.Text = (prevMode == "V6") and "version 3.1 • V6 sticky bug left" or "version 3.1 • idle"
+        VerLbl.Text = (prevMode == "V6") and "version 2.9 • V6 sticky bug left" or "version 2.9 • idle"
     end
 end
 
@@ -815,9 +769,7 @@ ClearBtn.MouseButton1Click:Connect(function()
     resetModeButtons(nil)
     syncSliderColor()
     cleanupConstraints(false)
-    v7AppliedCount = 0
-    v7VoidSavedCount = 0
-    VerLbl.Text = "version 3.1 • cleared & restored"
+    VerLbl.Text = "version 2.9 • cleared & restored"
 end)
 
 SearchBox:GetPropertyChangedSignal("Text"):Connect(refreshPlayerList)
@@ -873,8 +825,7 @@ CloseBtn.MouseButton1Click:Connect(function()
 end)
 
 local radiusTick, pruneTick, statusTick = 0, 0, 0
-local maxDist = v7Enabled and math.min(MAX_DISTANCE, V7_RADIUS) or MAX_DISTANCE
-local maxDistSq = maxDist * maxDist
+local maxDistSq = MAX_DISTANCE * MAX_DISTANCE
 local candidates = {}
 
 RunService.Heartbeat:Connect(function(dt)
@@ -885,9 +836,6 @@ RunService.Heartbeat:Connect(function(dt)
     local serverNow = nowServerTime()
     local orbitClock = serverNow * (2.2 + speedAlpha * 8)
     local v4Clock = serverNow * (3.5 + speedAlpha * 10)
-
-    local activeRadius = v7Enabled and math.min(MAX_DISTANCE, V7_RADIUS) or MAX_DISTANCE
-    maxDistSq = activeRadius * activeRadius
 
     radiusTick += clampedDt
     if radiusTick >= RADIUS_INTERVAL then
@@ -902,9 +850,7 @@ RunService.Heartbeat:Connect(function(dt)
     end
 
     schedulePartScan(tickStart, false)
-    if not v7Enabled then
-        scheduleRopeScan(tickStart, false)
-    end
+    scheduleRopeScan(tickStart, false)
 
     local totalParts = #cachedParts
     local targets = getTargetRoots()
@@ -920,7 +866,7 @@ RunService.Heartbeat:Connect(function(dt)
             or (v3Enabled and "V3(SELF)"
             or (v2Enabled and "V2" or "V1")))))
         local fpsEst = math.clamp(math.floor(1 / math.max(dt, 1 / 240) + 0.5), 1, 240)
-        VerLbl.Text = string.format("v3.1 • %s | %dfps | v7:%d void:%d", modeName, fpsEst, v7AppliedCount, v7VoidSavedCount)
+        VerLbl.Text = string.format("v2.9 • %s | %dfps | rope:%d", modeName, fpsEst, ropeBrokenTotal)
     end
 
     if totalParts == 0 or numTargets == 0 then return end
@@ -993,6 +939,7 @@ RunService.Heartbeat:Connect(function(dt)
                 pack.ap.Enabled = false
                 pack.lv.Enabled = false
                 pack.av.Enabled = false
+                pack.vf.Enabled = false
             end
             setPartNoTouch(part, pack, true)
 
