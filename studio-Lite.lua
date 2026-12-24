@@ -25,7 +25,7 @@ end
 
 local CoreDest = (pcall(function() return CoreGui.Name end) and CoreGui)
     or LocalPlayer:WaitForChild("PlayerGui")
-local VERSION = "v20.3"
+local VERSION = "v20.4"
 
 _G.MA_IMPORTER_SOURCES = _G.MA_IMPORTER_SOURCES or {}
 
@@ -434,10 +434,24 @@ local SL_CACHE = {}
 
 local function getScriptSourceText(scr)
     if not scr or not scr:IsA("LuaSourceContainer") then return "" end
-    local cached = _G.MA_IMPORTER_SOURCES[scr]
-    if type(cached) == "string" and #cached > 0 then
-        return cached
+
+    local gSources = _G.MA_IMPORTER_SOURCES
+    if type(gSources) == "table" then
+        if type(gSources[scr]) == "string" and #gSources[scr] > 0 then
+            return gSources[scr]
+        end
+        local keys = { scr.Name, scr.ClassName .. scr.Name }
+        local fullOk, fullPath = pcall(function() return scr:GetFullName() end)
+        if fullOk and type(fullPath) == "string" then
+            table.insert(keys, fullPath)
+        end
+        for _, k in ipairs(keys) do
+            if type(gSources[k]) == "string" and #gSources[k] > 0 then
+                return gSources[k]
+            end
+        end
     end
+
     local tb = scr:FindFirstChild("SL_CodeTextBox")
     if tb and type(tb.Text) == "string" and #tb.Text > 0 then
         return tb.Text
@@ -446,6 +460,15 @@ local function getScriptSourceText(scr)
     if ro and type(ro.ContentText) == "string" and #ro.ContentText > 0 then
         return ro.ContentText
     end
+
+    for _, d in ipairs(scr:GetDescendants()) do
+        if d:IsA("TextBox") and type(d.Text) == "string" and #d.Text > 20 then
+            return d.Text
+        elseif d:IsA("TextLabel") and type(d.ContentText) == "string" and #d.ContentText > 20 then
+            return d.ContentText
+        end
+    end
+
     local ok, src = pcall(function() return scr.Source end)
     return (ok and type(src) == "string") and src or ""
 end
@@ -739,6 +762,8 @@ local function getSearchRoots()
         safeService("ServerScriptService"),
         safeService("ServerStorage"),
         safeService("UIDragDetectorService"),
+        CoreDest,
+        LocalPlayer:FindFirstChild("PlayerGui"),
         _G.sss,
         _G.ss,
     }
@@ -1574,13 +1599,20 @@ local function refreshTypeButtons()
     end
 end
 
+local function getTypeLabel()
+    if slTypeFilter == "ALL" then return "TXT" end
+    if slTypeFilter == "Script" then return "SC" end
+    if slTypeFilter == "LocalScript" then return "LS" end
+    return "MS"
+end
+
 local function renderSearchResults()
     for _, c in ipairs(slResultScroll:GetChildren()) do
         if c:IsA("Frame") then c:Destroy() end
     end
 
     local items = lastSearchResults
-    slStatusLbl.Text = "FOUND: " .. tostring(#items) .. " | " .. slSearchScope .. "/" .. slTypeFilter
+    slStatusLbl.Text = "FOUND: " .. tostring(#items) .. " | " .. slSearchScope .. "/" .. getTypeLabel()
 
     if #items == 0 then
         slEmptyLbl.Visible = true
