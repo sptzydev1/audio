@@ -25,7 +25,7 @@ end
 
 local CoreDest = (pcall(function() return CoreGui.Name end) and CoreGui)
     or LocalPlayer:WaitForChild("PlayerGui")
-local VERSION = "v20.2"
+local VERSION = "v20.3"
 
 _G.MA_IMPORTER_SOURCES = _G.MA_IMPORTER_SOURCES or {}
 
@@ -1344,7 +1344,7 @@ local animHintLbl = lbl(animStatusCard, "Catatan: ID harus dapat diakses karakte
 animHintLbl.TextWrapped = true
 
 -- ════════════════════════════════
---   TAB 3: SEARCH SL (OUT / IN)
+--   TAB 3: SEARCH SL (OUT / IN + VIEW)
 -- ════════════════════════════════
 local searchTab = Instance.new("Frame")
 searchTab.Size = UDim2.new(1, 0, 1, -74)
@@ -1384,7 +1384,7 @@ corner(slFindBtn, 7)
 stroke(slFindBtn, C.border, 1.2)
 addHover(slFindBtn, C.btnWhite, C.btnWhiteH)
 
--- Filter scope (ALL / OUT / IN)
+-- Filter scope (ALL / LUAR / DALAM)
 local scopeAllBtn = mkBtn(searchTab, "ALL", UDim2.new(0, 44, 0, 22), UDim2.new(0, 12, 0, 30), C.bg0, C.txt0, 8)
 corner(scopeAllBtn, 5); stroke(scopeAllBtn, C.border, 1)
 
@@ -1394,7 +1394,7 @@ corner(scopeOutBtn, 5); stroke(scopeOutBtn, C.border, 1)
 local scopeInBtn = mkBtn(searchTab, "DALAM", UDim2.new(0, 52, 0, 22), UDim2.new(0, 110, 0, 30), C.bg2, C.txt2, 8)
 corner(scopeInBtn, 5); stroke(scopeInBtn, C.border, 1)
 
--- Filter class (SC / LS / MS)
+-- Filter class (TXT / SC / LS / MS)
 local typeAllBtn = mkBtn(searchTab, "TXT", UDim2.new(0, 36, 0, 22), UDim2.new(0, 168, 0, 30), C.bg0, C.txt0, 8)
 corner(typeAllBtn, 5); stroke(typeAllBtn, C.border, 1)
 
@@ -1448,6 +1448,84 @@ slEmptyLbl.TextWrapped = true
 slEmptyLbl.ZIndex = 18
 slEmptyLbl.Parent = slResultScroll
 
+-- View / Source Inspector overlay di dalam searchTab (muncul otomatis saat INJECT diklik)
+local viewOverlay = Instance.new("Frame")
+viewOverlay.Name = "SLViewOverlay"
+viewOverlay.Size = UDim2.new(1, -24, 0, 220)
+viewOverlay.Position = UDim2.new(0, 12, 0, 57)
+viewOverlay.BackgroundColor3 = C.bg0
+viewOverlay.BorderSizePixel = 0
+viewOverlay.Visible = false
+viewOverlay.ZIndex = 25
+viewOverlay.Parent = searchTab
+corner(viewOverlay, 7)
+stroke(viewOverlay, C.borderHi, 1.4)
+
+local viewTitleLbl = lbl(viewOverlay, "VIEW: -", UDim2.new(1, -122, 0, 22), UDim2.new(0, 8, 0, 4), C.txt0, 9, "GothamBold", "Left")
+
+local viewCopyBtn = mkBtn(viewOverlay, "COPY", UDim2.new(0, 48, 0, 20), UDim2.new(1, -108, 0, 5), C.bg2, C.txt0, 8)
+corner(viewCopyBtn, 5); stroke(viewCopyBtn, C.border, 1); viewCopyBtn.ZIndex = 26
+
+local viewCloseBtn = mkBtn(viewOverlay, "TUTUP", UDim2.new(0, 50, 0, 20), UDim2.new(1, -56, 0, 5), C.bg3, C.txt0, 8)
+corner(viewCloseBtn, 5); stroke(viewCloseBtn, C.border, 1); viewCloseBtn.ZIndex = 26
+
+local viewCodeScroll = Instance.new("ScrollingFrame")
+viewCodeScroll.Size = UDim2.new(1, -16, 1, -34)
+viewCodeScroll.Position = UDim2.new(0, 8, 0, 28)
+viewCodeScroll.BackgroundColor3 = C.bg1
+viewCodeScroll.BorderSizePixel = 0
+viewCodeScroll.ScrollBarThickness = 3
+viewCodeScroll.ScrollBarImageColor3 = C.borderHi
+viewCodeScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+viewCodeScroll.ZIndex = 26
+viewCodeScroll.Parent = viewOverlay
+corner(viewCodeScroll, 6)
+stroke(viewCodeScroll, C.border, 1)
+
+local viewCodeBox = Instance.new("TextBox")
+viewCodeBox.Size = UDim2.new(1, -12, 0, 180)
+viewCodeBox.Position = UDim2.new(0, 6, 0, 4)
+viewCodeBox.BackgroundTransparency = 1
+viewCodeBox.TextEditable = false
+viewCodeBox.ClearTextOnFocus = false
+viewCodeBox.MultiLine = true
+viewCodeBox.TextWrapped = true
+viewCodeBox.Text = ""
+viewCodeBox.TextColor3 = C.txt0
+viewCodeBox.Font = Enum.Font.Code
+viewCodeBox.TextSize = 8.5
+viewCodeBox.TextXAlignment = Enum.TextXAlignment.Left
+viewCodeBox.TextYAlignment = Enum.TextYAlignment.Top
+viewCodeBox.ZIndex = 27
+viewCodeBox.Parent = viewCodeScroll
+
+local function openScriptView(entry)
+    local src = getScriptSourceText(entry.instance)
+    if src == "" then
+        src = "-- [IKYY Importer] Source kosong atau belum ter-cache."
+    end
+    viewTitleLbl.Text = "VIEW [" .. entry.badge .. "]: " .. entry.name
+    viewCodeBox.Text = src
+    local lines = select(2, src:gsub("\n", "")) + 1
+    local h = math.max(170, lines * 12 + 24)
+    viewCodeBox.Size = UDim2.new(1, -12, 0, h)
+    viewCodeScroll.CanvasSize = UDim2.new(0, 0, 0, h + 12)
+    viewOverlay.Visible = true
+end
+
+viewCloseBtn.MouseButton1Click:Connect(function()
+    viewOverlay.Visible = false
+end)
+
+viewCopyBtn.MouseButton1Click:Connect(function()
+    if type(setclipboard) == "function" then
+        pcall(setclipboard, viewCodeBox.Text)
+        viewCopyBtn.Text = "COPIED"
+        task.wait(1)
+        viewCopyBtn.Text = "COPY"
+    end
+end)
+
 local slFooter = Instance.new("Frame")
 slFooter.Size = UDim2.new(1, -24, 0, 46)
 slFooter.Position = UDim2.new(0, 12, 0, 231)
@@ -1459,7 +1537,7 @@ corner(slFooter, 7)
 stroke(slFooter, C.border, 1.2)
 
 local slStatusLbl = lbl(slFooter, "FOUND: 0 | SCOPE: ALL", UDim2.new(1, -110, 0, 16), UDim2.new(0, 8, 0, 5), C.txt0, 8.5, "GothamBold", "Left")
-local slSubLbl = lbl(slFooter, "Pilih hasil untuk INJECT SL atau INJECT ALL", UDim2.new(1, -110, 0, 14), UDim2.new(0, 8, 0, 24), C.txt2, 8, "Gotham", "Left")
+local slSubLbl = lbl(slFooter, "INJECT membuka VIEW otomatis", UDim2.new(1, -110, 0, 14), UDim2.new(0, 8, 0, 24), C.txt2, 8, "Gotham", "Left")
 
 local injectAllBtn = mkBtn(slFooter, "INJECT ALL", UDim2.new(0, 92, 0, 30), UDim2.new(1, -100, 0.5, -15), C.btnWhite, C.txt0, 8.5)
 corner(injectAllBtn, 6)
@@ -1522,7 +1600,7 @@ local function renderSearchResults()
         stroke(row, C.border, 1)
 
         local badge = Instance.new("Frame")
-        badge.Size = UDim2.new(0, 34, 0, 18)
+        badge.Size = UDim2.new(0, 32, 0, 18)
         badge.Position = UDim2.new(0, 5, 0.5, -9)
         badge.BackgroundColor3 = C.bg0
         badge.BorderSizePixel = 0
@@ -1541,8 +1619,8 @@ local function renderSearchResults()
         bLbl.Parent = badge
 
         local nLbl = Instance.new("TextLabel")
-        nLbl.Size = UDim2.new(1, -108, 0, 14)
-        nLbl.Position = UDim2.new(0, 44, 0, 3)
+        nLbl.Size = UDim2.new(1, -142, 0, 14)
+        nLbl.Position = UDim2.new(0, 42, 0, 3)
         nLbl.BackgroundTransparency = 1
         nLbl.Text = entry.name .. " [" .. entry.matchTag .. "]"
         nLbl.TextColor3 = C.txt0
@@ -1554,8 +1632,8 @@ local function renderSearchResults()
         nLbl.Parent = row
 
         local pLbl = Instance.new("TextLabel")
-        pLbl.Size = UDim2.new(1, -108, 0, 12)
-        pLbl.Position = UDim2.new(0, 44, 0, 20)
+        pLbl.Size = UDim2.new(1, -142, 0, 12)
+        pLbl.Position = UDim2.new(0, 42, 0, 20)
         pLbl.BackgroundTransparency = 1
         pLbl.Text = entry.path
         pLbl.TextColor3 = C.txt2
@@ -1566,9 +1644,18 @@ local function renderSearchResults()
         pLbl.ZIndex = 19
         pLbl.Parent = row
 
-        local injBtn = mkBtn(row, entry.hasSL and "RE-INJ" or "INJECT", UDim2.new(0, 56, 0, 24), UDim2.new(1, -61, 0.5, -12), C.bg0, C.txt0, 8)
+        local viewBtn = mkBtn(row, "VIEW", UDim2.new(0, 38, 0, 24), UDim2.new(1, -98, 0.5, -12), C.bg2, C.txt0, 7.5)
+        corner(viewBtn, 5); stroke(viewBtn, C.border, 1)
+        addHover(viewBtn, C.bg2, C.bg4)
+
+        local injBtn = mkBtn(row, entry.hasSL and "RE-INJ" or "INJECT", UDim2.new(0, 52, 0, 24), UDim2.new(1, -56, 0.5, -12), C.bg0, C.txt0, 7.5)
         corner(injBtn, 5); stroke(injBtn, C.border, 1)
         addHover(injBtn, C.bg0, C.bg4)
+
+        viewBtn.MouseButton1Click:Connect(function()
+            if not entry.instance or not entry.instance.Parent then return end
+            openScriptView(entry)
+        end)
 
         injBtn.MouseButton1Click:Connect(function()
             if not entry.instance or not entry.instance.Parent then return end
@@ -1576,9 +1663,10 @@ local function renderSearchResults()
             task.spawn(function()
                 local ok = pcall(injectStudioLiteUI, entry.instance, nil)
                 entry.hasSL = ok or entry.hasSL
-                injBtn.Text = ok and "DONE" or "FAIL"
+                openScriptView(entry)
+                injBtn.Text = ok and "VIEWED" or "FAIL"
                 injBtn.TextColor3 = ok and C.ok or C.warn
-                slSubLbl.Text = (ok and "Injected SL: " or "Gagal inject: ") .. entry.name
+                slSubLbl.Text = (ok and "Inject + View: " or "View (gagal inject): ") .. entry.name
                 task.wait(1.2)
                 injBtn.Text = entry.hasSL and "RE-INJ" or "INJECT"
                 injBtn.TextColor3 = C.txt0
@@ -1588,6 +1676,7 @@ local function renderSearchResults()
 end
 
 local function runSearchSL()
+    viewOverlay.Visible = false
     lastSearchResults = searchStudioLiteScripts(slSearchInput.Text)
     renderSearchResults()
 end
@@ -1614,18 +1703,23 @@ injectAllBtn.MouseButton1Click:Connect(function()
     injectAllBtn.Text = "INJECTING..."
     task.spawn(function()
         local okCount = 0
+        local lastEntry = nil
         for _, entry in ipairs(lastSearchResults) do
             if entry.instance and entry.instance.Parent then
                 local ok = pcall(injectStudioLiteUI, entry.instance, nil)
                 if ok then
                     entry.hasSL = true
                     okCount += 1
+                    lastEntry = entry
                 end
                 task.wait(0.02)
             end
         end
         slSubLbl.Text = "Inject SL selesai: " .. tostring(okCount) .. "/" .. tostring(#lastSearchResults)
         renderSearchResults()
+        if lastEntry then
+            openScriptView(lastEntry)
+        end
         injectAllBtn.Text = "INJECT ALL"
     end)
 end)
@@ -1993,5 +2087,5 @@ task.spawn(function()
 end)
 
 togglePanel(false)
-print("[IKYY Studio] RBXM Importer + Play Anim + Search SL " .. VERSION .. " loaded!")
+print("[IKYY Studio] RBXM Importer + Play Anim + Search SL View " .. VERSION .. " loaded!")
 -- ====by ikyy
