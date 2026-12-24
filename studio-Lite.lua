@@ -25,7 +25,7 @@ end
 
 local CoreDest = (pcall(function() return CoreGui.Name end) and CoreGui)
     or LocalPlayer:WaitForChild("PlayerGui")
-local VERSION = "v20.1"
+local VERSION = "v20.2"
 
 _G.MA_IMPORTER_SOURCES = _G.MA_IMPORTER_SOURCES or {}
 
@@ -432,12 +432,30 @@ end
 
 local SL_CACHE = {}
 
+local function getScriptSourceText(scr)
+    if not scr or not scr:IsA("LuaSourceContainer") then return "" end
+    local cached = _G.MA_IMPORTER_SOURCES[scr]
+    if type(cached) == "string" and #cached > 0 then
+        return cached
+    end
+    local tb = scr:FindFirstChild("SL_CodeTextBox")
+    if tb and type(tb.Text) == "string" and #tb.Text > 0 then
+        return tb.Text
+    end
+    local ro = scr:FindFirstChild("SL_1ReadOnly")
+    if ro and type(ro.ContentText) == "string" and #ro.ContentText > 0 then
+        return ro.ContentText
+    end
+    local ok, src = pcall(function() return scr.Source end)
+    return (ok and type(src) == "string") and src or ""
+end
+
 local function injectStudioLiteUI(scr, sourceMap)
-    if not scr or not scr:IsA("LuaSourceContainer") then return end
+    if not scr or not scr:IsA("LuaSourceContainer") then return false end
     local path = scr.ClassName .. ":" .. scr.Name
     local realSource = sourceMap and sourceMap[path]
     if not realSource then
-        pcall(function() realSource = scr.Source end)
+        realSource = getScriptSourceText(scr)
     end
 
     if type(realSource) == "string" and #realSource > 0 then
@@ -467,17 +485,17 @@ local function injectStudioLiteUI(scr, sourceMap)
                 end)
             end
         end
-        return
+        return true
     end
 
-    if not serverFuncs then return end
+    if not serverFuncs then return false end
     local map = {
         Script = "InsertScriptScript",
         LocalScript = "InsertLocalScriptLocalScript",
         ModuleScript = "InsertModuleScriptModuleScript",
     }
     local assetName = map[scr.ClassName]
-    if not assetName then return end
+    if not assetName then return false end
 
     if not SL_CACHE[assetName] then
         pcall(function()
@@ -493,7 +511,8 @@ local function injectStudioLiteUI(scr, sourceMap)
         end)
     end
 
-    if not SL_CACHE[assetName] then return end
+    if not SL_CACHE[assetName] then return false end
+    local injected = false
     pcall(function()
         for _, c in ipairs(SL_CACHE[assetName]) do
             c:Clone().Parent = scr
@@ -508,8 +527,10 @@ local function injectStudioLiteUI(scr, sourceMap)
                     ro.Text = UI_TEXT
                 end
             end
+            injected = true
         end
     end)
+    return injected
 end
 
 local function injectAllScripts(root, sourceMap)
@@ -691,53 +712,129 @@ LocalPlayer.CharacterAdded:Connect(function()
 end)
 
 -- ════════════════════════════════
---   DECODE / INSPECT HELPER
+--   STUDIO LITE SEARCH & INJECT
 -- ════════════════════════════════
-local DEFAULT_BINDING = "24557d4669f8e5686c8ee66d259e02ff7f8dcf8fe1fa1d2a"
+local slSearchScope = "ALL" -- "ALL" | "OUT" | "IN"
+local slTypeFilter  = "ALL" -- "ALL" | "Script" | "LocalScript" | "ModuleScript"
 
-local function computeBootToken(gameId, binding)
-    local text = tostring(gameId or "") .. "|" .. tostring(binding or DEFAULT_BINDING)
-    local hash = 2166136261
-    for i = 1, #text do
-        hash = bit32.bxor(hash, string.byte(text, i))
-        hash = bit32.band(hash * 403 + bit32.lshift(hash, 24), 0xffffffff)
-    end
-    return string.format("%08x", hash)
+local function safeService(name)
+    local ok, svc = pcall(function() return game:GetService(name) end)
+    return ok and svc or nil
 end
 
-local function decodeHexPreview(raw)
-    local clean = tostring(raw or ""):gsub("%s+", ""):gsub("^0x", "")
-    if #clean == 0 or #clean % 2 ~= 0 or clean:match("[^%x]") then
-        return false, "Bukan hex valid (harus genap 0-9/a-f)"
-    end
-    local bytes = {}
-    local printable = 0
-    for i = 1, #clean, 2 do
-        local b = tonumber(clean:sub(i, i + 1), 16)
-        if b >= 32 and b <= 126 then
-            printable += 1
-            table.insert(bytes, string.char(b))
-        else
-            table.insert(bytes, ".")
+local function getSearchRoots()
+    local roots = {}
+    local candidates = {
+        workspace,
+        Players,
+        safeService("Lighting"),
+        safeService("ReplicatedFirst"),
+        ReplicatedStorage,
+        safeService("SoundService"),
+        safeService("StarterGui"),
+        safeService("StarterPack"),
+        safeService("StarterPlayer"),
+        safeService("Teams"),
+        safeService("TextChatService"),
+        safeService("ServerScriptService"),
+        safeService("ServerStorage"),
+        safeService("UIDragDetectorService"),
+        _G.sss,
+        _G.ss,
+    }
+    local seen = {}
+    for _, r in ipairs(candidates) do
+        if typeof(r) == "Instance" and not seen[r] then
+            seen[r] = true
+            table.insert(roots, r)
         end
     end
-    local total = #clean / 2
-    return true, string.format("[%dB, %d ASCII] %s", total, printable, table.concat(bytes))
+    return roots
 end
 
-local function decodeBase64(input)
-    local clean = tostring(input or ""):gsub("%s+", "")
-    if #clean == 0 or #clean % 4 ~= 0 then
-        return false, "Bukan Base64 valid"
+local function isLuaScriptClass(obj)
+    return obj:IsA("Script") or obj:IsA("LocalScript") or obj:IsA("ModuleScript")
+end
+
+local function matchesTypeFilter(obj)
+    if slTypeFilter == "ALL" then return true end
+    return obj.ClassName == slTypeFilter
+end
+
+local function getFullPath(obj)
+    local parts = {}
+    local cur = obj
+    while cur and cur ~= game do
+        table.insert(parts, 1, cur.Name)
+        cur = cur.Parent
     end
-    local ok, buf = pcall(function()
-        local json = '{"m":null,"t":"buffer","base64":"' .. clean .. '"}'
-        return buffer.tostring(HttpService:JSONDecode(json))
-    end)
-    if ok and type(buf) == "string" then
-        return true, buf:gsub("[^%g%s]", ".")
+    return table.concat(parts, ".")
+end
+
+local function searchStudioLiteScripts(query)
+    local q = tostring(query or ""):lower():gsub("^%s+", ""):gsub("%s+$", "")
+    local results = {}
+    local seen = {}
+
+    local function checkInstance(inst, isNested)
+        if seen[inst] or not isLuaScriptClass(inst) or not matchesTypeFilter(inst) then
+            return
+        end
+        if slSearchScope == "OUT" and isNested then return end
+        if slSearchScope == "IN" and not isNested then return end
+
+        local name = inst.Name
+        local fullPath = getFullPath(inst)
+        local src = getScriptSourceText(inst)
+        local hasSL = (inst:FindFirstChild("SL_CodeTextBox") ~= nil)
+            or (inst:FindFirstChild("SL_1ReadOnly") ~= nil)
+            or (_G.MA_IMPORTER_SOURCES[inst] ~= nil)
+
+        local matchedIn = false
+        local matchedOut = false
+
+        if q == "" then
+            matchedOut = true
+        else
+            if name:lower():find(q, 1, true) or fullPath:lower():find(q, 1, true) then
+                matchedOut = true
+            end
+            if src ~= "" and src:lower():find(q, 1, true) then
+                matchedIn = true
+            end
+        end
+
+        if matchedOut or matchedIn then
+            seen[inst] = true
+            local badge = (inst.ClassName == "LocalScript") and "LS"
+                or (inst.ClassName == "ModuleScript") and "MS"
+                or "SC"
+            table.insert(results, {
+                instance = inst,
+                badge = badge,
+                className = inst.ClassName,
+                name = name,
+                path = fullPath,
+                hasSL = hasSL,
+                matchTag = matchedIn and (matchedOut and "OUT+IN" or "IN") or "OUT",
+            })
+        end
     end
-    return false, "Gagal decode Base64"
+
+    for _, root in ipairs(getSearchRoots()) do
+        for _, child in ipairs(root:GetChildren()) do
+            if isLuaScriptClass(child) then
+                checkInstance(child, false)
+            end
+            for _, desc in ipairs(child:GetDescendants()) do
+                if isLuaScriptClass(desc) then
+                    checkInstance(desc, true)
+                end
+            end
+        end
+    end
+
+    return results
 end
 
 -- ════════════════════════════════
@@ -981,7 +1078,7 @@ mainCard.Parent = Panel
 corner(mainCard, 12)
 
 lbl(mainCard, "IKYY IMPORTER", UDim2.new(1, -52, 0, 18), UDim2.new(0, 12, 0, 10), C.txt0, 12, "GothamBold", "Left")
-lbl(mainCard, "RBXM + ANIM + DECODE (" .. VERSION .. ")", UDim2.new(1, -52, 0, 11), UDim2.new(0, 12, 0, 27), C.txt2, 8, "Gotham", "Left")
+lbl(mainCard, "RBXM + ANIM + SEARCH SL (" .. VERSION .. ")", UDim2.new(1, -52, 0, 11), UDim2.new(0, 12, 0, 27), C.txt2, 8, "Gotham", "Left")
 
 local CloseBtn = mkBtn(Panel, "X", UDim2.new(0, 26, 0, 26), UDim2.new(1, -36, 0, 9), C.bg2, C.txt0, 11)
 corner(CloseBtn, 6)
@@ -1007,9 +1104,9 @@ local tabAnimBtn = mkBtn(tabBar, "PLAY ANIM", UDim2.new(1/3, -3, 1, -4), UDim2.n
 corner(tabAnimBtn, 5)
 addHover(tabAnimBtn, C.bg2, C.bg4)
 
-local tabDecodeBtn = mkBtn(tabBar, "DECODE", UDim2.new(1/3, -3, 1, -4), UDim2.new(2/3, 1, 0, 2), C.bg2, C.txt2, 8.5)
-corner(tabDecodeBtn, 5)
-addHover(tabDecodeBtn, C.bg2, C.bg4)
+local tabSearchBtn = mkBtn(tabBar, "SEARCH SL", UDim2.new(1/3, -3, 1, -4), UDim2.new(2/3, 1, 0, 2), C.bg2, C.txt2, 8.5)
+corner(tabSearchBtn, 5)
+addHover(tabSearchBtn, C.bg2, C.bg4)
 
 -- ════════════════════════════════
 --   TAB 1: IMPORTER (RBXM ONLY)
@@ -1247,106 +1344,296 @@ local animHintLbl = lbl(animStatusCard, "Catatan: ID harus dapat diakses karakte
 animHintLbl.TextWrapped = true
 
 -- ════════════════════════════════
---   TAB 3: DECODE / INSPECT
+--   TAB 3: SEARCH SL (OUT / IN)
 -- ════════════════════════════════
-local decodeTab = Instance.new("Frame")
-decodeTab.Size = UDim2.new(1, 0, 1, -74)
-decodeTab.Position = UDim2.new(0, 0, 0, 74)
-decodeTab.BackgroundTransparency = 1
-decodeTab.Visible = false
-decodeTab.ZIndex = 17
-decodeTab.Parent = mainCard
+local searchTab = Instance.new("Frame")
+searchTab.Size = UDim2.new(1, 0, 1, -74)
+searchTab.Position = UDim2.new(0, 0, 0, 74)
+searchTab.BackgroundTransparency = 1
+searchTab.Visible = false
+searchTab.ZIndex = 17
+searchTab.Parent = mainCard
 
-local decodeCard = Instance.new("Frame")
-decodeCard.Size = UDim2.new(1, -24, 0, 124)
-decodeCard.Position = UDim2.new(0, 12, 0, 0)
-decodeCard.BackgroundColor3 = C.bg2
-decodeCard.BorderSizePixel = 0
-decodeCard.ZIndex = 17
-decodeCard.Parent = decodeTab
-corner(decodeCard, 7)
-stroke(decodeCard, C.border, 1.2)
+local slSearchRow = Instance.new("Frame")
+slSearchRow.Size = UDim2.new(1, -90, 0, 26)
+slSearchRow.Position = UDim2.new(0, 12, 0, 0)
+slSearchRow.BackgroundColor3 = C.bg2
+slSearchRow.BorderSizePixel = 0
+slSearchRow.ZIndex = 17
+slSearchRow.Parent = searchTab
+corner(slSearchRow, 7)
+stroke(slSearchRow, C.border, 1.2)
 
-lbl(decodeCard, "INPUT (HEX / BASE64 / GAMEID)", UDim2.new(1, -16, 0, 14), UDim2.new(0, 8, 0, 6), C.txt1, 8.5, "GothamBold", "Left")
+local slSearchInput = Instance.new("TextBox")
+slSearchInput.Size = UDim2.new(1, -12, 1, 0)
+slSearchInput.Position = UDim2.new(0, 6, 0, 0)
+slSearchInput.BackgroundTransparency = 1
+slSearchInput.Text = ""
+slSearchInput.PlaceholderText = "Cari nama / path / isi script..."
+slSearchInput.PlaceholderColor3 = C.txt3
+slSearchInput.TextColor3 = C.txt0
+slSearchInput.Font = Enum.Font.Gotham
+slSearchInput.TextSize = 9.5
+slSearchInput.TextXAlignment = Enum.TextXAlignment.Left
+slSearchInput.ClearTextOnFocus = false
+slSearchInput.ZIndex = 18
+slSearchInput.Parent = slSearchRow
 
-local decodeBoxFrame = Instance.new("Frame")
-decodeBoxFrame.Size = UDim2.new(1, -16, 0, 56)
-decodeBoxFrame.Position = UDim2.new(0, 8, 0, 22)
-decodeBoxFrame.BackgroundColor3 = C.bg0
-decodeBoxFrame.BorderSizePixel = 0
-decodeBoxFrame.ZIndex = 18
-decodeBoxFrame.Parent = decodeCard
-corner(decodeBoxFrame, 6)
-stroke(decodeBoxFrame, C.border, 1)
+local slFindBtn = mkBtn(searchTab, "CARI", UDim2.new(0, 62, 0, 26), UDim2.new(1, -74, 0, 0), C.btnWhite, C.txt0, 9)
+corner(slFindBtn, 7)
+stroke(slFindBtn, C.border, 1.2)
+addHover(slFindBtn, C.btnWhite, C.btnWhiteH)
 
-local decodeInput = Instance.new("TextBox")
-decodeInput.Size = UDim2.new(1, -12, 1, -8)
-decodeInput.Position = UDim2.new(0, 6, 0, 4)
-decodeInput.BackgroundTransparency = 1
-decodeInput.Text = DEFAULT_BINDING
-decodeInput.PlaceholderText = "Tempel hex, base64, atau GameId..."
-decodeInput.PlaceholderColor3 = C.txt3
-decodeInput.TextColor3 = C.txt0
-decodeInput.Font = Enum.Font.Code
-decodeInput.TextSize = 9
-decodeInput.MultiLine = true
-decodeInput.TextWrapped = true
-decodeInput.TextXAlignment = Enum.TextXAlignment.Left
-decodeInput.TextYAlignment = Enum.TextYAlignment.Top
-decodeInput.ClearTextOnFocus = false
-decodeInput.ZIndex = 19
-decodeInput.Parent = decodeBoxFrame
+-- Filter scope (ALL / OUT / IN)
+local scopeAllBtn = mkBtn(searchTab, "ALL", UDim2.new(0, 44, 0, 22), UDim2.new(0, 12, 0, 30), C.bg0, C.txt0, 8)
+corner(scopeAllBtn, 5); stroke(scopeAllBtn, C.border, 1)
 
-local hexBtn = mkBtn(decodeCard, "HEX", UDim2.new(1/3, -8, 0, 30), UDim2.new(0, 8, 0, 86), C.btnWhite, C.txt0, 9)
-corner(hexBtn, 6)
-stroke(hexBtn, C.border, 1)
-addHover(hexBtn, C.btnWhite, C.btnWhiteH)
+local scopeOutBtn = mkBtn(searchTab, "LUAR", UDim2.new(0, 48, 0, 22), UDim2.new(0, 59, 0, 30), C.bg2, C.txt2, 8)
+corner(scopeOutBtn, 5); stroke(scopeOutBtn, C.border, 1)
 
-local b64Btn = mkBtn(decodeCard, "B64", UDim2.new(1/3, -8, 0, 30), UDim2.new(1/3, 4, 0, 86), C.bg3, C.txt0, 9)
-corner(b64Btn, 6)
-stroke(b64Btn, C.border, 1)
-addHover(b64Btn, C.bg3, C.bg4)
+local scopeInBtn = mkBtn(searchTab, "DALAM", UDim2.new(0, 52, 0, 22), UDim2.new(0, 110, 0, 30), C.bg2, C.txt2, 8)
+corner(scopeInBtn, 5); stroke(scopeInBtn, C.border, 1)
 
-local tokBtn = mkBtn(decodeCard, "TOKEN", UDim2.new(1/3, -8, 0, 30), UDim2.new(2/3, 0, 0, 86), C.bg3, C.txt0, 9)
-corner(tokBtn, 6)
-stroke(tokBtn, C.border, 1)
-addHover(tokBtn, C.bg3, C.bg4)
+-- Filter class (SC / LS / MS)
+local typeAllBtn = mkBtn(searchTab, "TXT", UDim2.new(0, 36, 0, 22), UDim2.new(0, 168, 0, 30), C.bg0, C.txt0, 8)
+corner(typeAllBtn, 5); stroke(typeAllBtn, C.border, 1)
 
-local decodeOutCard = Instance.new("Frame")
-decodeOutCard.Size = UDim2.new(1, -24, 0, 144)
-decodeOutCard.Position = UDim2.new(0, 12, 0, 132)
-decodeOutCard.BackgroundColor3 = C.bg2
-decodeOutCard.BorderSizePixel = 0
-decodeOutCard.ZIndex = 17
-decodeOutCard.Parent = decodeTab
-corner(decodeOutCard, 7)
-stroke(decodeOutCard, C.border, 1.2)
+local typeScBtn = mkBtn(searchTab, "SC", UDim2.new(0, 34, 0, 22), UDim2.new(0, 207, 0, 30), C.bg2, C.txt2, 8)
+corner(typeScBtn, 5); stroke(typeScBtn, C.border, 1)
 
-local decodeStatusLbl = lbl(decodeOutCard, "RESULT: READY", UDim2.new(1, -16, 0, 16), UDim2.new(0, 8, 0, 6), C.txt0, 9, "GothamBold", "Left")
+local typeLsBtn = mkBtn(searchTab, "LS", UDim2.new(0, 34, 0, 22), UDim2.new(0, 244, 0, 30), C.bg2, C.txt2, 8)
+corner(typeLsBtn, 5); stroke(typeLsBtn, C.border, 1)
 
-local decodeOutBox = Instance.new("TextBox")
-decodeOutBox.Size = UDim2.new(1, -16, 1, -30)
-decodeOutBox.Position = UDim2.new(0, 8, 0, 24)
-decodeOutBox.BackgroundColor3 = C.bg0
-decodeOutBox.TextEditable = false
-decodeOutBox.ClearTextOnFocus = false
-decodeOutBox.MultiLine = true
-decodeOutBox.TextWrapped = true
-decodeOutBox.Text = "Hash 1 arah (Boot.token) tidak bisa di-decrypt. HEX = preview byte, B64 = decode base64, TOKEN = hitung ulang hash dari GameId."
-decodeOutBox.TextColor3 = C.txt1
-decodeOutBox.Font = Enum.Font.Code
-decodeOutBox.TextSize = 8.5
-decodeOutBox.TextXAlignment = Enum.TextXAlignment.Left
-decodeOutBox.TextYAlignment = Enum.TextYAlignment.Top
-decodeOutBox.ZIndex = 18
-decodeOutBox.Parent = decodeOutCard
-corner(decodeOutBox, 6)
-stroke(decodeOutBox, C.border, 1)
+local typeMsBtn = mkBtn(searchTab, "MS", UDim2.new(0, 34, 0, 22), UDim2.new(0, 281, 0, 30), C.bg2, C.txt2, 8)
+corner(typeMsBtn, 5); stroke(typeMsBtn, C.border, 1)
+
+local slResultScroll = Instance.new("ScrollingFrame")
+slResultScroll.Size = UDim2.new(1, -24, 0, 168)
+slResultScroll.Position = UDim2.new(0, 12, 0, 57)
+slResultScroll.BackgroundColor3 = C.bg2
+slResultScroll.BorderSizePixel = 0
+slResultScroll.ScrollBarThickness = 3
+slResultScroll.ScrollBarImageColor3 = C.borderHi
+slResultScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+slResultScroll.ZIndex = 17
+slResultScroll.Parent = searchTab
+corner(slResultScroll, 7)
+stroke(slResultScroll, C.border, 1.2)
+
+local slResultLayout = Instance.new("UIListLayout")
+slResultLayout.Padding = UDim.new(0, 5)
+slResultLayout.SortOrder = Enum.SortOrder.LayoutOrder
+slResultLayout.Parent = slResultScroll
+
+local slResultPad = Instance.new("UIPadding")
+slResultPad.PaddingLeft = UDim.new(0, 6)
+slResultPad.PaddingRight = UDim.new(0, 6)
+slResultPad.PaddingTop = UDim.new(0, 6)
+slResultPad.PaddingBottom = UDim.new(0, 6)
+slResultPad.Parent = slResultScroll
+
+slResultLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+    slResultScroll.CanvasSize = UDim2.new(0, 0, 0, slResultLayout.AbsoluteContentSize.Y + 12)
+end)
+
+local slEmptyLbl = Instance.new("TextLabel")
+slEmptyLbl.Size = UDim2.new(1, -12, 1, 0)
+slEmptyLbl.Position = UDim2.new(0, 6, 0, 0)
+slEmptyLbl.BackgroundTransparency = 1
+slEmptyLbl.Text = "Tekan CARI untuk scan Script / LocalScript / ModuleScript (Luar & Dalam)"
+slEmptyLbl.TextColor3 = C.txt2
+slEmptyLbl.Font = Enum.Font.Gotham
+slEmptyLbl.TextSize = 9.5
+slEmptyLbl.TextWrapped = true
+slEmptyLbl.ZIndex = 18
+slEmptyLbl.Parent = slResultScroll
+
+local slFooter = Instance.new("Frame")
+slFooter.Size = UDim2.new(1, -24, 0, 46)
+slFooter.Position = UDim2.new(0, 12, 0, 231)
+slFooter.BackgroundColor3 = C.bg2
+slFooter.BorderSizePixel = 0
+slFooter.ZIndex = 17
+slFooter.Parent = searchTab
+corner(slFooter, 7)
+stroke(slFooter, C.border, 1.2)
+
+local slStatusLbl = lbl(slFooter, "FOUND: 0 | SCOPE: ALL", UDim2.new(1, -110, 0, 16), UDim2.new(0, 8, 0, 5), C.txt0, 8.5, "GothamBold", "Left")
+local slSubLbl = lbl(slFooter, "Pilih hasil untuk INJECT SL atau INJECT ALL", UDim2.new(1, -110, 0, 14), UDim2.new(0, 8, 0, 24), C.txt2, 8, "Gotham", "Left")
+
+local injectAllBtn = mkBtn(slFooter, "INJECT ALL", UDim2.new(0, 92, 0, 30), UDim2.new(1, -100, 0.5, -15), C.btnWhite, C.txt0, 8.5)
+corner(injectAllBtn, 6)
+stroke(injectAllBtn, C.border, 1)
+shimmerBtn(injectAllBtn)
+addHover(injectAllBtn, C.btnWhite, C.btnWhiteH)
+
+local lastSearchResults = {}
+
+local function refreshScopeButtons()
+    local map = {
+        { scopeAllBtn, "ALL" },
+        { scopeOutBtn, "OUT" },
+        { scopeInBtn,  "IN"  },
+    }
+    for _, item in ipairs(map) do
+        local active = (slSearchScope == item[2])
+        item[1].BackgroundColor3 = active and C.bg0 or C.bg2
+        item[1].TextColor3 = active and C.txt0 or C.txt2
+    end
+end
+
+local function refreshTypeButtons()
+    local map = {
+        { typeAllBtn, "ALL" },
+        { typeScBtn,  "Script" },
+        { typeLsBtn,  "LocalScript" },
+        { typeMsBtn,  "ModuleScript" },
+    }
+    for _, item in ipairs(map) do
+        local active = (slTypeFilter == item[2])
+        item[1].BackgroundColor3 = active and C.bg0 or C.bg2
+        item[1].TextColor3 = active and C.txt0 or C.txt2
+    end
+end
+
+local function renderSearchResults()
+    for _, c in ipairs(slResultScroll:GetChildren()) do
+        if c:IsA("Frame") then c:Destroy() end
+    end
+
+    local items = lastSearchResults
+    slStatusLbl.Text = "FOUND: " .. tostring(#items) .. " | " .. slSearchScope .. "/" .. slTypeFilter
+
+    if #items == 0 then
+        slEmptyLbl.Visible = true
+        slEmptyLbl.Text = "Tidak ada Script/LocalScript/ModuleScript cocok"
+        return
+    end
+    slEmptyLbl.Visible = false
+
+    for _, entry in ipairs(items) do
+        local row = Instance.new("Frame")
+        row.Size = UDim2.new(1, 0, 0, 38)
+        row.BackgroundColor3 = C.bg3
+        row.BorderSizePixel = 0
+        row.ZIndex = 18
+        row.Parent = slResultScroll
+        corner(row, 6)
+        stroke(row, C.border, 1)
+
+        local badge = Instance.new("Frame")
+        badge.Size = UDim2.new(0, 34, 0, 18)
+        badge.Position = UDim2.new(0, 5, 0.5, -9)
+        badge.BackgroundColor3 = C.bg0
+        badge.BorderSizePixel = 0
+        badge.ZIndex = 19
+        badge.Parent = row
+        corner(badge, 4); stroke(badge, C.border, 1)
+
+        local bLbl = Instance.new("TextLabel")
+        bLbl.Size = UDim2.new(1, 0, 1, 0)
+        bLbl.BackgroundTransparency = 1
+        bLbl.Text = entry.badge
+        bLbl.TextColor3 = C.txt0
+        bLbl.Font = Enum.Font.GothamBold
+        bLbl.TextSize = 8
+        bLbl.ZIndex = 20
+        bLbl.Parent = badge
+
+        local nLbl = Instance.new("TextLabel")
+        nLbl.Size = UDim2.new(1, -108, 0, 14)
+        nLbl.Position = UDim2.new(0, 44, 0, 3)
+        nLbl.BackgroundTransparency = 1
+        nLbl.Text = entry.name .. " [" .. entry.matchTag .. "]"
+        nLbl.TextColor3 = C.txt0
+        nLbl.Font = Enum.Font.GothamBold
+        nLbl.TextSize = 8.5
+        nLbl.TextXAlignment = Enum.TextXAlignment.Left
+        nLbl.TextTruncate = Enum.TextTruncate.AtEnd
+        nLbl.ZIndex = 19
+        nLbl.Parent = row
+
+        local pLbl = Instance.new("TextLabel")
+        pLbl.Size = UDim2.new(1, -108, 0, 12)
+        pLbl.Position = UDim2.new(0, 44, 0, 20)
+        pLbl.BackgroundTransparency = 1
+        pLbl.Text = entry.path
+        pLbl.TextColor3 = C.txt2
+        pLbl.Font = Enum.Font.Gotham
+        pLbl.TextSize = 7
+        pLbl.TextXAlignment = Enum.TextXAlignment.Left
+        pLbl.TextTruncate = Enum.TextTruncate.AtEnd
+        pLbl.ZIndex = 19
+        pLbl.Parent = row
+
+        local injBtn = mkBtn(row, entry.hasSL and "RE-INJ" or "INJECT", UDim2.new(0, 56, 0, 24), UDim2.new(1, -61, 0.5, -12), C.bg0, C.txt0, 8)
+        corner(injBtn, 5); stroke(injBtn, C.border, 1)
+        addHover(injBtn, C.bg0, C.bg4)
+
+        injBtn.MouseButton1Click:Connect(function()
+            if not entry.instance or not entry.instance.Parent then return end
+            injBtn.Text = "..."
+            task.spawn(function()
+                local ok = pcall(injectStudioLiteUI, entry.instance, nil)
+                entry.hasSL = ok or entry.hasSL
+                injBtn.Text = ok and "DONE" or "FAIL"
+                injBtn.TextColor3 = ok and C.ok or C.warn
+                slSubLbl.Text = (ok and "Injected SL: " or "Gagal inject: ") .. entry.name
+                task.wait(1.2)
+                injBtn.Text = entry.hasSL and "RE-INJ" or "INJECT"
+                injBtn.TextColor3 = C.txt0
+            end)
+        end)
+    end
+end
+
+local function runSearchSL()
+    lastSearchResults = searchStudioLiteScripts(slSearchInput.Text)
+    renderSearchResults()
+end
+
+slFindBtn.MouseButton1Click:Connect(runSearchSL)
+slSearchInput.FocusLost:Connect(function(enterPressed)
+    if enterPressed then runSearchSL() end
+end)
+
+scopeAllBtn.MouseButton1Click:Connect(function() slSearchScope = "ALL"; refreshScopeButtons(); runSearchSL() end)
+scopeOutBtn.MouseButton1Click:Connect(function() slSearchScope = "OUT"; refreshScopeButtons(); runSearchSL() end)
+scopeInBtn.MouseButton1Click:Connect(function()  slSearchScope = "IN";  refreshScopeButtons(); runSearchSL() end)
+
+typeAllBtn.MouseButton1Click:Connect(function() slTypeFilter = "ALL";          refreshTypeButtons(); runSearchSL() end)
+typeScBtn.MouseButton1Click:Connect(function()  slTypeFilter = "Script";       refreshTypeButtons(); runSearchSL() end)
+typeLsBtn.MouseButton1Click:Connect(function()  slTypeFilter = "LocalScript";  refreshTypeButtons(); runSearchSL() end)
+typeMsBtn.MouseButton1Click:Connect(function()  slTypeFilter = "ModuleScript"; refreshTypeButtons(); runSearchSL() end)
+
+injectAllBtn.MouseButton1Click:Connect(function()
+    if #lastSearchResults == 0 then
+        runSearchSL()
+    end
+    if #lastSearchResults == 0 then return end
+    injectAllBtn.Text = "INJECTING..."
+    task.spawn(function()
+        local okCount = 0
+        for _, entry in ipairs(lastSearchResults) do
+            if entry.instance and entry.instance.Parent then
+                local ok = pcall(injectStudioLiteUI, entry.instance, nil)
+                if ok then
+                    entry.hasSL = true
+                    okCount += 1
+                end
+                task.wait(0.02)
+            end
+        end
+        slSubLbl.Text = "Inject SL selesai: " .. tostring(okCount) .. "/" .. tostring(#lastSearchResults)
+        renderSearchResults()
+        injectAllBtn.Text = "INJECT ALL"
+    end)
+end)
 
 local function setTab(tabName)
     importTab.Visible = (tabName == "import")
     animTab.Visible   = (tabName == "anim")
-    decodeTab.Visible = (tabName == "decode")
+    searchTab.Visible = (tabName == "search")
 
     tabImportBtn.BackgroundColor3 = (tabName == "import") and C.bg0 or C.bg2
     tabImportBtn.TextColor3     = (tabName == "import") and C.txt0 or C.txt2
@@ -1354,35 +1641,17 @@ local function setTab(tabName)
     tabAnimBtn.BackgroundColor3   = (tabName == "anim") and C.bg0 or C.bg2
     tabAnimBtn.TextColor3       = (tabName == "anim") and C.txt0 or C.txt2
 
-    tabDecodeBtn.BackgroundColor3 = (tabName == "decode") and C.bg0 or C.bg2
-    tabDecodeBtn.TextColor3     = (tabName == "decode") and C.txt0 or C.txt2
+    tabSearchBtn.BackgroundColor3 = (tabName == "search") and C.bg0 or C.bg2
+    tabSearchBtn.TextColor3     = (tabName == "search") and C.txt0 or C.txt2
+
+    if tabName == "search" and #lastSearchResults == 0 then
+        runSearchSL()
+    end
 end
 
 tabImportBtn.MouseButton1Click:Connect(function() setTab("import") end)
 tabAnimBtn.MouseButton1Click:Connect(function() setTab("anim") end)
-tabDecodeBtn.MouseButton1Click:Connect(function() setTab("decode") end)
-
-hexBtn.MouseButton1Click:Connect(function()
-    local ok, res = decodeHexPreview(decodeInput.Text)
-    decodeStatusLbl.Text = ok and "RESULT: HEX OK" or "RESULT: HEX ERR"
-    decodeStatusLbl.TextColor3 = ok and C.ok or C.warn
-    decodeOutBox.Text = res
-end)
-
-b64Btn.MouseButton1Click:Connect(function()
-    local ok, res = decodeBase64(decodeInput.Text)
-    decodeStatusLbl.Text = ok and "RESULT: B64 OK" or "RESULT: B64 ERR"
-    decodeStatusLbl.TextColor3 = ok and C.ok or C.warn
-    decodeOutBox.Text = res
-end)
-
-tokBtn.MouseButton1Click:Connect(function()
-    local gid = tostring(decodeInput.Text or ""):match("%d+") or tostring(game.GameId)
-    local tok = computeBootToken(gid, DEFAULT_BINDING)
-    decodeStatusLbl.Text = "RESULT: TOKEN"
-    decodeStatusLbl.TextColor3 = C.ok
-    decodeOutBox.Text = "GameId: " .. gid .. "\nToken : " .. tok
-end)
+tabSearchBtn.MouseButton1Click:Connect(function() setTab("search") end)
 
 loopBtn.MouseButton1Click:Connect(function()
     loopEnabled = not loopEnabled
@@ -1724,5 +1993,5 @@ task.spawn(function()
 end)
 
 togglePanel(false)
-print("[IKYY Studio] RBXM Importer + Play Anim + Decode " .. VERSION .. " loaded!")
+print("[IKYY Studio] RBXM Importer + Play Anim + Search SL " .. VERSION .. " loaded!")
 -- ====by ikyy
