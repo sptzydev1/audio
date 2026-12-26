@@ -25,7 +25,7 @@ end
 
 local CoreDest = (pcall(function() return CoreGui.Name end) and CoreGui)
     or LocalPlayer:WaitForChild("PlayerGui")
-local VERSION = "v20.4"
+local VERSION = "v20.5-TXT"
 
 _G.MA_IMPORTER_SOURCES = _G.MA_IMPORTER_SOURCES or {}
 
@@ -634,7 +634,77 @@ local function safeReadFile(p)
     return (ok and type(d) == "string") and d or nil
 end
 
-local function loadFile(fileInfo)
+local function cleanTxtSource(raw)
+    local s = tostring(raw or "")
+    s = s:gsub("\r\n", "\n"):gsub("\r", "\n")
+    s = s:gsub(string.char(0) .. "*$", "")
+    return s
+end
+
+local function createScriptInstance(className, name)
+    local ok, inst = pcall(Instance.new, className)
+    if ok and inst then
+        inst.Name = name
+        return inst
+    end
+    local folder = Instance.new("Folder")
+    folder.Name = name
+    folder:SetAttribute("SL_ScriptType", className)
+    return folder
+end
+
+local function importTxtToStudioLite(fileInfo, scriptClass)
+    local allowed = {
+        ModuleScript = true,
+        LocalScript = true,
+        Script = true,
+    }
+    if not allowed[scriptClass] then
+        return false, "Tipe script tidak valid"
+    end
+
+    local data = safeReadFile(fileInfo.path)
+    if not data then
+        return false, "readfile gagal"
+    end
+
+    local cleanSource = cleanTxtSource(data)
+    local baseName = tostring(fileInfo.name):gsub("%.txt$", "")
+    if baseName == "" then baseName = "ImportedScript" end
+
+    local inst = createScriptInstance(scriptClass, baseName)
+    local parentTarget = (scriptClass == "ModuleScript") and ReplicatedStorage or workspace
+    inst.Parent = parentTarget
+
+    _G.MA_IMPORTER_SOURCES[inst] = cleanSource
+    _G.MA_IMPORTER_SOURCES[inst.ClassName .. inst.Name] = cleanSource
+
+    local sourceMap = {
+        [inst.ClassName .. ":" .. inst.Name] = cleanSource,
+    }
+    local injected = false
+    if inst:IsA("LuaSourceContainer") then
+        injected = pcall(injectStudioLiteUI, inst, sourceMap)
+    end
+
+    return true, baseName .. " (" .. scriptClass .. ")" .. (injected and " + SL UI" or " [cached]")
+end
+
+local pendingTxtCallback = nil
+
+local function loadFile(fileInfo, onComplete)
+    if fileInfo.ftype == "TXT" then
+        pendingTxtCallback = function(scriptClass)
+            if not scriptClass then
+                if onComplete then onComplete(false, "Import TXT dibatalkan") end
+                return
+            end
+            local ok, msg = importTxtToStudioLite(fileInfo, scriptClass)
+            if onComplete then onComplete(ok, msg) end
+        end
+        return "PICK_TXT", nil
+    end
+
     local data = safeReadFile(fileInfo.path)
     if not data or #data == 0 then
         return false, "readfile gagal"
@@ -863,7 +933,7 @@ local function searchStudioLiteScripts(query)
 end
 
 -- ════════════════════════════════
---   FILE SCANNER (RBXM ONLY)
+--   FILE SCANNER (RBXM + TXT)
 -- ════════════════════════════════
 local function safeListFiles(p)
     if type(listfiles) ~= "function" then return nil end
@@ -878,6 +948,7 @@ end
 local function getFileType(n)
     n = tostring(n):lower()
     if n:match("%.rbxmx?$") then return "RBXM" end
+    if n:match("%.txt$") then return "TXT" end
     return nil
 end
 
@@ -1103,7 +1174,7 @@ mainCard.Parent = Panel
 corner(mainCard, 12)
 
 lbl(mainCard, "IKYY IMPORTER", UDim2.new(1, -52, 0, 18), UDim2.new(0, 12, 0, 10), C.txt0, 12, "GothamBold", "Left")
-lbl(mainCard, "RBXM + ANIM + SEARCH SL (" .. VERSION .. ")", UDim2.new(1, -52, 0, 11), UDim2.new(0, 12, 0, 27), C.txt2, 8, "Gotham", "Left")
+lbl(mainCard, "RBXM + TXT + ANIM + SL (" .. VERSION .. ")", UDim2.new(1, -52, 0, 11), UDim2.new(0, 12, 0, 27), C.txt2, 8, "Gotham", "Left")
 
 local CloseBtn = mkBtn(Panel, "X", UDim2.new(0, 26, 0, 26), UDim2.new(1, -36, 0, 9), C.bg2, C.txt0, 11)
 corner(CloseBtn, 6)
@@ -1134,7 +1205,7 @@ corner(tabSearchBtn, 5)
 addHover(tabSearchBtn, C.bg2, C.bg4)
 
 -- ════════════════════════════════
---   TAB 1: IMPORTER (RBXM ONLY)
+--   TAB 1: IMPORTER (RBXM + TXT)
 -- ════════════════════════════════
 local importTab = Instance.new("Frame")
 importTab.Size = UDim2.new(1, 0, 1, -74)
@@ -1158,7 +1229,7 @@ leftSearchInput.Size = UDim2.new(1, -14, 1, 0)
 leftSearchInput.Position = UDim2.new(0, 7, 0, 0)
 leftSearchInput.BackgroundTransparency = 1
 leftSearchInput.Text = ""
-leftSearchInput.PlaceholderText = "Search .rbxm files..."
+leftSearchInput.PlaceholderText = "Search .rbxm / .txt files..."
 leftSearchInput.PlaceholderColor3 = C.txt3
 leftSearchInput.TextColor3 = C.txt0
 leftSearchInput.Font = Enum.Font.Gotham
@@ -1201,7 +1272,7 @@ local leftEmptyLbl = Instance.new("TextLabel")
 leftEmptyLbl.Size = UDim2.new(1, -12, 1, 0)
 leftEmptyLbl.Position = UDim2.new(0, 6, 0, 0)
 leftEmptyLbl.BackgroundTransparency = 1
-leftEmptyLbl.Text = "Tekan SCAN untuk mencari file .rbxm"
+leftEmptyLbl.Text = "Tekan SCAN untuk mencari file .rbxm / .txt"
 leftEmptyLbl.TextColor3 = C.txt2
 leftEmptyLbl.Font = Enum.Font.Gotham
 leftEmptyLbl.TextSize = 10
@@ -1262,6 +1333,53 @@ infoBar.Parent = progContainer
 local filesInfo = lbl(infoBar, "FILES 0", UDim2.new(0, 72, 1, 0), UDim2.new(0, 0, 0, 0), C.txt1, 8, "Gotham", "Left")
 local mbInfo = lbl(infoBar, "MB: 0.00", UDim2.new(0, 86, 1, 0), UDim2.new(0, 76, 0, 0), C.txt1, 8, "Gotham", "Left")
 local statusInfo = lbl(infoBar, "LOADED: 0", UDim2.new(0, 92, 1, 0), UDim2.new(1, -92, 0, 0), C.txt1, 8, "Gotham", "Right")
+
+-- TXT Script Type Picker Overlay
+local txtPickerOverlay = Instance.new("Frame")
+txtPickerOverlay.Name = "TxtTypePicker"
+txtPickerOverlay.Size = UDim2.new(1, -24, 0, 138)
+txtPickerOverlay.Position = UDim2.new(0, 12, 0, 26)
+txtPickerOverlay.BackgroundColor3 = C.bg0
+txtPickerOverlay.BorderSizePixel = 0
+txtPickerOverlay.Visible = false
+txtPickerOverlay.ZIndex = 30
+txtPickerOverlay.Parent = importTab
+corner(txtPickerOverlay, 8)
+stroke(txtPickerOverlay, C.borderHi, 1.4)
+
+local txtPickerTitle = lbl(txtPickerOverlay, "IMPORT TXT SEBAGAI:", UDim2.new(1, -16, 0, 16), UDim2.new(0, 8, 0, 8), C.txt0, 9.5, "GothamBold", "Left")
+txtPickerTitle.ZIndex = 31
+
+local txtPickerFileLbl = lbl(txtPickerOverlay, "File: -", UDim2.new(1, -16, 0, 13), UDim2.new(0, 8, 0, 24), C.txt2, 8, "Gotham", "Left")
+txtPickerFileLbl.ZIndex = 31
+
+local pickModuleBtn = mkBtn(txtPickerOverlay, "ModuleScript", UDim2.new(1, -16, 0, 24), UDim2.new(0, 8, 0, 42), C.btnWhite, C.txt0, 9)
+corner(pickModuleBtn, 6); stroke(pickModuleBtn, C.border, 1); pickModuleBtn.ZIndex = 31
+addHover(pickModuleBtn, C.btnWhite, C.btnWhiteH)
+
+local pickLocalBtn = mkBtn(txtPickerOverlay, "LocalScript", UDim2.new(0.5, -12, 0, 24), UDim2.new(0, 8, 0, 72), C.bg2, C.txt0, 9)
+corner(pickLocalBtn, 6); stroke(pickLocalBtn, C.border, 1); pickLocalBtn.ZIndex = 31
+addHover(pickLocalBtn, C.bg2, C.bg4)
+
+local pickScriptBtn = mkBtn(txtPickerOverlay, "Script", UDim2.new(0.5, -12, 0, 24), UDim2.new(0.5, 4, 0, 72), C.bg2, C.txt0, 9)
+corner(pickScriptBtn, 6); stroke(pickScriptBtn, C.border, 1); pickScriptBtn.ZIndex = 31
+addHover(pickScriptBtn, C.bg2, C.bg4)
+
+local pickCancelBtn = mkBtn(txtPickerOverlay, "BATAL", UDim2.new(1, -16, 0, 22), UDim2.new(0, 8, 0, 104), C.bg3, C.txt2, 8.5)
+corner(pickCancelBtn, 6); stroke(pickCancelBtn, C.border, 1); pickCancelBtn.ZIndex = 31
+addHover(pickCancelBtn, C.bg3, C.bg4)
+
+local function resolveTxtPicker(scriptClass)
+    txtPickerOverlay.Visible = false
+    local cb = pendingTxtCallback
+    pendingTxtCallback = nil
+    if cb then cb(scriptClass) end
+end
+
+pickModuleBtn.MouseButton1Click:Connect(function() resolveTxtPicker("ModuleScript") end)
+pickLocalBtn.MouseButton1Click:Connect(function()  resolveTxtPicker("LocalScript")  end)
+pickScriptBtn.MouseButton1Click:Connect(function() resolveTxtPicker("Script")       end)
+pickCancelBtn.MouseButton1Click:Connect(function() resolveTxtPicker(nil)           end)
 
 -- ════════════════════════════════
 --   TAB 2: PLAY ANIM (INPUT ID)
@@ -1760,6 +1878,10 @@ local function setTab(tabName)
     importTab.Visible = (tabName == "import")
     animTab.Visible   = (tabName == "anim")
     searchTab.Visible = (tabName == "search")
+    if tabName ~= "import" then
+        txtPickerOverlay.Visible = false
+        pendingTxtCallback = nil
+    end
 
     tabImportBtn.BackgroundColor3 = (tabName == "import") and C.bg0 or C.bg2
     tabImportBtn.TextColor3     = (tabName == "import") and C.txt0 or C.txt2
@@ -1875,20 +1997,19 @@ local function buildFileCard(fileInfo)
     addHover(selBtn, C.bg0, C.bg4)
 
     selBtn.MouseButton1Click:Connect(function()
-        if selBtn.Text == "LOADING..." then return end
+        if selBtn.Text == "LOADING..." or selBtn.Text == "PICK..." then return end
         selBtn.Text = "LOADING..."
         selBtn.TextColor3 = C.txt1
         selectedInfo.Text = "File: " .. fileInfo.name
 
-        task.spawn(function()
-            local ok, msg = loadFile(fileInfo)
+        local function finishCard(ok, msg)
             if ok then
                 selBtn.Text = "DONE"
                 selBtn.TextColor3 = C.ok
                 selBtn.BackgroundColor3 = Color3.fromRGB(225, 245, 235)
                 totalLoaded += 1
                 statusInfo.Text = "LOADED: " .. tostring(totalLoaded)
-                progText.Text = msg
+                progText.Text = tostring(msg)
                 progText.TextColor3 = C.ok
             else
                 selBtn.Text = "FAIL"
@@ -1902,6 +2023,19 @@ local function buildFileCard(fileInfo)
             selBtn.Text = "SELECT"
             selBtn.TextColor3 = C.txt0
             selBtn.BackgroundColor3 = C.bg0
+        end
+
+        task.spawn(function()
+            local ok, msg = loadFile(fileInfo, function(tOk, tMsg)
+                finishCard(tOk, tMsg)
+            end)
+            if ok == "PICK_TXT" then
+                selBtn.Text = "PICK..."
+                txtPickerFileLbl.Text = "File: " .. fileInfo.name
+                txtPickerOverlay.Visible = true
+                return
+            end
+            finishCard(ok, msg)
         end)
     end)
 end
@@ -1940,6 +2074,8 @@ end
 
 scanBtn.MouseButton1Click:Connect(function()
     if not scanBtn.Active then return end
+    txtPickerOverlay.Visible = false
+    pendingTxtCallback = nil
     scanBtn.Text = "SCANNING..."
     scanBtn.TextColor3 = C.txt1
     scanBtn.Active = false
@@ -1975,7 +2111,7 @@ scanBtn.MouseButton1Click:Connect(function()
 
         if #found == 0 then
             leftEmptyLbl.Visible = true
-            leftEmptyLbl.Text = "Tidak ditemukan file .rbxm"
+            leftEmptyLbl.Text = "Tidak ditemukan file .rbxm / .txt"
             setProgress(1, "NO FILES FOUND", 0, 0)
             progText.TextColor3 = C.warn
         else
@@ -2119,5 +2255,5 @@ task.spawn(function()
 end)
 
 togglePanel(false)
-print("[IKYY Studio] RBXM Importer + Play Anim + Search SL View " .. VERSION .. " loaded!")
+print("[IKYY Studio] RBXM + TXT Importer + Play Anim + Search SL View " .. VERSION .. " loaded!")
 -- ====by ikyy
