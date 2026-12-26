@@ -25,7 +25,7 @@ end
 
 local CoreDest = (pcall(function() return CoreGui.Name end) and CoreGui)
     or LocalPlayer:WaitForChild("PlayerGui")
-local VERSION = "v20.5-TXT"
+local VERSION = "v20.6-TXT-SL"
 
 _G.MA_IMPORTER_SOURCES = _G.MA_IMPORTER_SOURCES or {}
 
@@ -420,6 +420,12 @@ end
 local slFolder    = ReplicatedStorage:FindFirstChild("StudioLiteFolder")
 local serverFuncs = slFolder and slFolder:FindFirstChild("ServerFunctions")
 
+local SL_CLASS_META = {
+    ModuleScript = { assetName = "InsertModuleScriptModuleScript", tag = "MS" },
+    LocalScript  = { assetName = "InsertLocalScriptLocalScript",  tag = "LS" },
+    Script       = { assetName = "InsertScriptScript",            tag = "SC" },
+}
+
 local function triggerServerLoad(idStr)
     if not serverFuncs or not idStr or idStr == "" then return end
     local id = tostring(idStr):match("%d+")
@@ -489,6 +495,7 @@ local function injectStudioLiteUI(scr, sourceMap)
     end
 
     _G.MA_IMPORTER_SOURCES[scr] = realSource
+    _G.MA_IMPORTER_SOURCES[scr.ClassName .. scr.Name] = realSource
     local UI_TEXT = realSource
     if #UI_TEXT > 150000 then
         UI_TEXT = "-- [IKYY Importer] Source terlalu panjang.\n\n"
@@ -512,12 +519,8 @@ local function injectStudioLiteUI(scr, sourceMap)
     end
 
     if not serverFuncs then return false end
-    local map = {
-        Script = "InsertScriptScript",
-        LocalScript = "InsertLocalScriptLocalScript",
-        ModuleScript = "InsertModuleScriptModuleScript",
-    }
-    local assetName = map[scr.ClassName]
+    local meta = SL_CLASS_META[scr.ClassName]
+    local assetName = meta and meta.assetName
     if not assetName then return false end
 
     if not SL_CACHE[assetName] then
@@ -554,6 +557,19 @@ local function injectStudioLiteUI(scr, sourceMap)
         end
     end)
     return injected
+end
+
+local function notifyStudioLiteSync(inst, sourceText)
+    if not slFolder or not inst then return end
+    for _, desc in ipairs(slFolder:GetDescendants()) do
+        if desc:IsA("RemoteFunction") and desc.Name == "SaveScriptSourceServerFunction" then
+            pcall(function()
+                desc:InvokeServer(inst.ClassName .. inst.Name, sourceText)
+            end)
+        elseif desc:IsA("BindableEvent") and desc.Name:lower():find("refresh") then
+            pcall(function() desc:Fire(inst) end)
+        end
+    end
 end
 
 local function injectAllScripts(root, sourceMap)
@@ -654,12 +670,8 @@ local function createScriptInstance(className, name)
 end
 
 local function importTxtToStudioLite(fileInfo, scriptClass)
-    local allowed = {
-        ModuleScript = true,
-        LocalScript = true,
-        Script = true,
-    }
-    if not allowed[scriptClass] then
+    local meta = SL_CLASS_META[scriptClass]
+    if not meta then
         return false, "Tipe script tidak valid"
     end
 
@@ -673,11 +685,10 @@ local function importTxtToStudioLite(fileInfo, scriptClass)
     if baseName == "" then baseName = "ImportedScript" end
 
     local inst = createScriptInstance(scriptClass, baseName)
-    local parentTarget = (scriptClass == "ModuleScript") and ReplicatedStorage or workspace
-    inst.Parent = parentTarget
-
-    _G.MA_IMPORTER_SOURCES[inst] = cleanSource
-    _G.MA_IMPORTER_SOURCES[inst.ClassName .. inst.Name] = cleanSource
+    inst:SetAttribute("SL_ImportedFromTxt", true)
+    inst:SetAttribute("SL_SourceFile", fileInfo.name)
+    inst:SetAttribute("SL_ScriptType", scriptClass)
+    inst.Parent = workspace
 
     local sourceMap = {
         [inst.ClassName .. ":" .. inst.Name] = cleanSource,
@@ -686,8 +697,10 @@ local function importTxtToStudioLite(fileInfo, scriptClass)
     if inst:IsA("LuaSourceContainer") then
         injected = pcall(injectStudioLiteUI, inst, sourceMap)
     end
+    notifyStudioLiteSync(inst, cleanSource)
 
-    return true, baseName .. " (" .. scriptClass .. ")" .. (injected and " + SL UI" or " [cached]")
+    fileInfo.convertedTag = meta.tag
+    return true, string.format("%s -> SL (%s)%s", baseName, scriptClass, injected and " [UI OK]" or " [CACHE]")
 end
 
 local pendingTxtCallback = nil
@@ -933,7 +946,7 @@ local function searchStudioLiteScripts(query)
 end
 
 -- ════════════════════════════════
---   FILE SCANNER (RBXM + TXT)
+--   FILE SCANNER (RBXM + TXT/SL)
 -- ════════════════════════════════
 local function safeListFiles(p)
     if type(listfiles) ~= "function" then return nil end
@@ -941,8 +954,13 @@ local function safeListFiles(p)
     return (ok and type(f) == "table") and f or nil
 end
 
+local function normPath(p)
+    return tostring(p or ""):gsub("\\", "/")
+end
+
 local function getFileName(p)
-    return tostring(p):match("([^/\\]+)$") or tostring(p)
+    local np = normPath(p)
+    return np:match("([^/]+)$") or np
 end
 
 local function getFileType(n)
@@ -953,7 +971,10 @@ local function getFileType(n)
 end
 
 local function looksFolder(p)
-    return not getFileName(p):match("%.[%a%d]+$")
+    local np = normPath(p)
+    if np == "" then return false end
+    if safeListFiles(np) ~= nil then return true end
+    return not getFileName(np):match("%.[%a%d]+$")
 end
 
 local SCAN_PATHS = {
@@ -969,21 +990,25 @@ local SCAN_PATHS = {
 }
 
 local function scanDeep(folder, depth, results, seen)
-    if depth > 4 or seen[folder] then return end
-    seen[folder] = true
+    local nf = normPath(folder)
+    if depth > 4 or seen[nf:lower()] then return end
+    seen[nf:lower()] = true
     local list = safeListFiles(folder)
     if not list then return end
 
     for _, path in ipairs(list) do
-        local name = getFileName(path)
+        local np = normPath(path)
+        local name = getFileName(np)
         local ftype = getFileType(name)
-        if ftype and not seen[path] then
-            seen[path] = true
+        if ftype and not seen[np:lower()] then
+            seen[np:lower()] = true
             local raw = safeReadFile(path)
             table.insert(results, {
                 name = name,
                 path = path,
                 ftype = ftype,
+                slSupport = (ftype == "TXT" and serverFuncs ~= nil),
+                convertedTag = nil,
                 folder = folder,
                 sizeBytes = raw and #raw or 0,
             })
@@ -1174,7 +1199,7 @@ mainCard.Parent = Panel
 corner(mainCard, 12)
 
 lbl(mainCard, "IKYY IMPORTER", UDim2.new(1, -52, 0, 18), UDim2.new(0, 12, 0, 10), C.txt0, 12, "GothamBold", "Left")
-lbl(mainCard, "RBXM + TXT + ANIM + SL (" .. VERSION .. ")", UDim2.new(1, -52, 0, 11), UDim2.new(0, 12, 0, 27), C.txt2, 8, "Gotham", "Left")
+lbl(mainCard, "RBXM + TXT/SL + ANIM (" .. VERSION .. ")", UDim2.new(1, -52, 0, 11), UDim2.new(0, 12, 0, 27), C.txt2, 8, "Gotham", "Left")
 
 local CloseBtn = mkBtn(Panel, "X", UDim2.new(0, 26, 0, 26), UDim2.new(1, -36, 0, 9), C.bg2, C.txt0, 11)
 corner(CloseBtn, 6)
@@ -1205,7 +1230,7 @@ corner(tabSearchBtn, 5)
 addHover(tabSearchBtn, C.bg2, C.bg4)
 
 -- ════════════════════════════════
---   TAB 1: IMPORTER (RBXM + TXT)
+--   TAB 1: IMPORTER (RBXM + TXT/SL)
 -- ════════════════════════════════
 local importTab = Instance.new("Frame")
 importTab.Size = UDim2.new(1, 0, 1, -74)
@@ -1272,7 +1297,7 @@ local leftEmptyLbl = Instance.new("TextLabel")
 leftEmptyLbl.Size = UDim2.new(1, -12, 1, 0)
 leftEmptyLbl.Position = UDim2.new(0, 6, 0, 0)
 leftEmptyLbl.BackgroundTransparency = 1
-leftEmptyLbl.Text = "Tekan SCAN untuk mencari file .rbxm / .txt"
+leftEmptyLbl.Text = "Tekan SCAN untuk mencari file .rbxm / .txt (SL Support)"
 leftEmptyLbl.TextColor3 = C.txt2
 leftEmptyLbl.Font = Enum.Font.Gotham
 leftEmptyLbl.TextSize = 10
@@ -1347,7 +1372,7 @@ txtPickerOverlay.Parent = importTab
 corner(txtPickerOverlay, 8)
 stroke(txtPickerOverlay, C.borderHi, 1.4)
 
-local txtPickerTitle = lbl(txtPickerOverlay, "IMPORT TXT SEBAGAI:", UDim2.new(1, -16, 0, 16), UDim2.new(0, 8, 0, 8), C.txt0, 9.5, "GothamBold", "Left")
+local txtPickerTitle = lbl(txtPickerOverlay, "UBAH TXT KE SCRIPT SL:", UDim2.new(1, -16, 0, 16), UDim2.new(0, 8, 0, 8), C.txt0, 9.5, "GothamBold", "Left")
 txtPickerTitle.ZIndex = 31
 
 local txtPickerFileLbl = lbl(txtPickerOverlay, "File: -", UDim2.new(1, -16, 0, 13), UDim2.new(0, 8, 0, 24), C.txt2, 8, "Gotham", "Left")
@@ -1945,9 +1970,9 @@ local function buildFileCard(fileInfo)
     table.insert(allFileCards, { fileInfo = fileInfo, row = row })
 
     local badge = Instance.new("Frame")
-    badge.Size = UDim2.new(0, 38, 0, 18)
+    badge.Size = UDim2.new(0, 44, 0, 18)
     badge.Position = UDim2.new(0, 5, 0.5, -9)
-    badge.BackgroundColor3 = C.bg0
+    badge.BackgroundColor3 = fileInfo.convertedTag and Color3.fromRGB(225, 245, 235) or C.bg0
     badge.BorderSizePixel = 0
     badge.ZIndex = 19
     badge.Parent = row
@@ -1957,16 +1982,17 @@ local function buildFileCard(fileInfo)
     local badgeLbl = Instance.new("TextLabel")
     badgeLbl.Size = UDim2.new(1, 0, 1, 0)
     badgeLbl.BackgroundTransparency = 1
-    badgeLbl.Text = fileInfo.ftype
-    badgeLbl.TextColor3 = C.txt0
+    badgeLbl.Text = fileInfo.convertedTag and ("SL:" .. fileInfo.convertedTag)
+        or (fileInfo.ftype == "TXT" and (fileInfo.slSupport and "TXT/SL" or "TXT") or "RBXM")
+    badgeLbl.TextColor3 = fileInfo.convertedTag and C.ok or C.txt0
     badgeLbl.Font = Enum.Font.GothamBold
-    badgeLbl.TextSize = 8
+    badgeLbl.TextSize = 7.5
     badgeLbl.ZIndex = 20
     badgeLbl.Parent = badge
 
     local nameLbl = Instance.new("TextLabel")
-    nameLbl.Size = UDim2.new(1, -104, 0, 14)
-    nameLbl.Position = UDim2.new(0, 48, 0, 3)
+    nameLbl.Size = UDim2.new(1, -112, 0, 14)
+    nameLbl.Position = UDim2.new(0, 54, 0, 3)
     nameLbl.BackgroundTransparency = 1
     nameLbl.Text = fileInfo.name
     nameLbl.TextColor3 = C.txt0
@@ -1978,11 +2004,11 @@ local function buildFileCard(fileInfo)
     nameLbl.Parent = row
 
     local pathLbl = Instance.new("TextLabel")
-    pathLbl.Size = UDim2.new(1, -104, 0, 11)
-    pathLbl.Position = UDim2.new(0, 48, 0, 19)
+    pathLbl.Size = UDim2.new(1, -112, 0, 11)
+    pathLbl.Position = UDim2.new(0, 54, 0, 19)
     pathLbl.BackgroundTransparency = 1
-    pathLbl.Text = fileInfo.path
-    pathLbl.TextColor3 = C.txt2
+    pathLbl.Text = (fileInfo.ftype == "TXT" and "Support Insert SL · " or "") .. normPath(fileInfo.path)
+    pathLbl.TextColor3 = fileInfo.ftype == "TXT" and C.ok or C.txt2
     pathLbl.Font = Enum.Font.Gotham
     pathLbl.TextSize = 7
     pathLbl.TextXAlignment = Enum.TextXAlignment.Left
@@ -1990,7 +2016,9 @@ local function buildFileCard(fileInfo)
     pathLbl.ZIndex = 19
     pathLbl.Parent = row
 
-    local selBtn = mkBtn(row, "SELECT", UDim2.new(0, 50, 0, 24), UDim2.new(1, -55, 0.5, -12), C.bg0, C.txt0, 8)
+    local selBtn = mkBtn(row, fileInfo.convertedTag and "IN SL" or "SELECT", UDim2.new(0, 52, 0, 24), UDim2.new(1, -57, 0.5, -12),
+        fileInfo.convertedTag and Color3.fromRGB(225, 245, 235) or C.bg0,
+        fileInfo.convertedTag and C.ok or C.txt0, 8)
     corner(selBtn, 5)
     stroke(selBtn, C.border, 1)
     shimmerBtn(selBtn)
@@ -2004,9 +2032,14 @@ local function buildFileCard(fileInfo)
 
         local function finishCard(ok, msg)
             if ok then
-                selBtn.Text = "DONE"
+                selBtn.Text = fileInfo.convertedTag and "IN SL" or "DONE"
                 selBtn.TextColor3 = C.ok
                 selBtn.BackgroundColor3 = Color3.fromRGB(225, 245, 235)
+                badge.BackgroundColor3 = Color3.fromRGB(225, 245, 235)
+                if fileInfo.convertedTag then
+                    badgeLbl.Text = "SL:" .. fileInfo.convertedTag
+                    badgeLbl.TextColor3 = C.ok
+                end
                 totalLoaded += 1
                 statusInfo.Text = "LOADED: " .. tostring(totalLoaded)
                 progText.Text = tostring(msg)
@@ -2020,9 +2053,11 @@ local function buildFileCard(fileInfo)
             end
 
             task.wait(1.5)
-            selBtn.Text = "SELECT"
-            selBtn.TextColor3 = C.txt0
-            selBtn.BackgroundColor3 = C.bg0
+            if not fileInfo.convertedTag then
+                selBtn.Text = "SELECT"
+                selBtn.TextColor3 = C.txt0
+                selBtn.BackgroundColor3 = C.bg0
+            end
         end
 
         task.spawn(function()
@@ -2255,5 +2290,5 @@ task.spawn(function()
 end)
 
 togglePanel(false)
-print("[IKYY Studio] RBXM + TXT Importer + Play Anim + Search SL View " .. VERSION .. " loaded!")
+print("[IKYY Studio] RBXM + TXT/SL Importer + Play Anim + Search SL View " .. VERSION .. " loaded!")
 -- ====by ikyy
