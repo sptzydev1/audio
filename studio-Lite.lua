@@ -21,7 +21,7 @@ end
 
 local CoreDest = (pcall(function() return CoreGui.Name end) and CoreGui)
     or LocalPlayer:WaitForChild("PlayerGui")
-local VERSION = "v1.3-PART-LIST-SNAP"
+local VERSION = "v1.4-PART-LIST-PROPS"
 
 local C = {
     bg0        = Color3.fromRGB(255, 255, 255),
@@ -57,36 +57,41 @@ local PART_PRESETS = {
     Blok = {
         ClassName = "Part",
         Shape = Enum.PartType.Block,
-        Size = Vector3.new(4, 1.2, 2),
+        Size = Vector3.new(4, 1, 2),
         Color = Color3.fromRGB(163, 162, 165),
-        Material = Enum.Material.SmoothPlastic,
+        Material = Enum.Material.Plastic,
+        Anchored = false,
     },
     Ball = {
         ClassName = "Part",
         Shape = Enum.PartType.Ball,
         Size = Vector3.new(4, 4, 4),
         Color = Color3.fromRGB(163, 162, 165),
-        Material = Enum.Material.SmoothPlastic,
+        Material = Enum.Material.Plastic,
+        Anchored = false,
     },
     Silinder = {
         ClassName = "Part",
         Shape = Enum.PartType.Cylinder,
         Size = Vector3.new(4, 3, 3),
         Color = Color3.fromRGB(163, 162, 165),
-        Material = Enum.Material.SmoothPlastic,
+        Material = Enum.Material.Plastic,
+        Anchored = false,
         Rot = Vector3.new(0, 0, 90),
     },
     Baji = {
         ClassName = "WedgePart",
         Size = Vector3.new(4, 2, 4),
         Color = Color3.fromRGB(163, 162, 165),
-        Material = Enum.Material.SmoothPlastic,
+        Material = Enum.Material.Plastic,
+        Anchored = false,
     },
     BajiSudut = {
         ClassName = "CornerWedgePart",
         Size = Vector3.new(4, 2, 4),
         Color = Color3.fromRGB(163, 162, 165),
-        Material = Enum.Material.SmoothPlastic,
+        Material = Enum.Material.Plastic,
+        Anchored = false,
     },
 }
 
@@ -130,31 +135,60 @@ function IKYYStage.getRoot(clearExisting)
     return root
 end
 
-function IKYYStage.createPart(spec, parent)
-    local ok, part = pcall(Instance.new, spec.ClassName or "Part")
-    if not ok or not part then
-        return nil
-    end
+local function applyDefaultPartProps(part, spec)
+    part.Name = spec.Name or "Part"
+    local isStage = spec.IsStagePreset == true
+    local anchored = (spec.Anchored ~= nil) and spec.Anchored or isStage
 
-    part.Name = spec.Name or "StagePart"
-    trySet(part, "Anchored", spec.Anchored ~= false)
+    trySet(part, "Anchored", anchored)
+    trySet(part, "Archivable", true)
+    trySet(part, "Locked", false)
+    trySet(part, "Massless", false)
     trySet(part, "CanCollide", spec.CanCollide ~= false)
-    trySet(part, "Material", spec.Material or Enum.Material.SmoothPlastic)
-    trySet(part, "TopSurface", Enum.SurfaceType.Smooth)
-    trySet(part, "BottomSurface", Enum.SurfaceType.Smooth)
+    trySet(part, "CanQuery", true)
+    trySet(part, "CanTouch", true)
+    trySet(part, "AudioCanCollide", true)
+    trySet(part, "CastShadow", true)
+    trySet(part, "EnableFluidForces", true)
+    trySet(part, "CollisionGroup", "Default")
+    trySet(part, "RootPriority", 0)
+    trySet(part, "Reflectance", 0)
+    trySet(part, "Transparency", spec.Transparency or 0)
+    trySet(part, "Material", spec.Material or Enum.Material.Plastic)
+    trySet(part, "MaterialVariant", "")
+    trySet(part, "BrickColor", BrickColor.new("Medium stone grey"))
 
+    if spec.Color then
+        trySet(part, "Color", typeof(spec.Color) == "Color3" and spec.Color or toColor3(spec.Color))
+    end
     if spec.Shape and part:IsA("Part") then
         trySet(part, "Shape", spec.Shape)
     end
     if spec.Size then
         trySet(part, "Size", typeof(spec.Size) == "Vector3" and spec.Size or toVector3(spec.Size))
     end
-    if spec.Color then
-        trySet(part, "Color", typeof(spec.Color) == "Color3" and spec.Color or toColor3(spec.Color))
+
+    pcall(function()
+        part.CustomPhysicalProperties = PhysicalProperties.new(0.7, 0.3, 0.5, 1, 1)
+    end)
+
+    trySet(part, "PivotOffset", CFrame.new(0, 0, 0))
+    trySet(part, "TopSurface", Enum.SurfaceType.Smooth)
+    trySet(part, "BottomSurface", Enum.SurfaceType.Smooth)
+    trySet(part, "FrontSurface", Enum.SurfaceType.Smooth)
+    trySet(part, "BackSurface", Enum.SurfaceType.Smooth)
+    trySet(part, "LeftSurface", Enum.SurfaceType.Smooth)
+    trySet(part, "RightSurface", Enum.SurfaceType.Smooth)
+end
+
+function IKYYStage.createPart(spec, parent)
+    local ok, part = pcall(Instance.new, spec.ClassName or "Part")
+    if not ok or not part then
+        return nil
     end
-    if spec.Transparency ~= nil then
-        trySet(part, "Transparency", spec.Transparency)
-    end
+
+    applyDefaultPartProps(part, spec)
+
     if spec.CFrame then
         trySet(part, "CFrame", spec.CFrame)
     elseif spec.Pos then
@@ -246,12 +280,13 @@ function IKYYStage.insertBasicPart(kind, originPos, useCharFront, count)
         end
 
         local obj = IKYYStage.createPart({
-            Name = kind .. "_" .. tostring(i),
+            Name = "Part",
             ClassName = preset.ClassName,
             Shape = preset.Shape,
             Size = preset.Size,
             Color = preset.Color,
             Material = preset.Material,
+            Anchored = preset.Anchored,
             CFrame = finalCF,
             Attributes = { Role = "InsertPart", Kind = kind },
         }, root)
@@ -270,6 +305,7 @@ function IKYYStage.buildPreset(originPos, clearExisting)
     local specs = {
         {
             Name = "MainDeck",
+            IsStagePreset = true,
             Size = { 36, 1.5, 24 },
             Pos = { o[1], o[2] + 0.75, o[3] },
             Color = { 18, 20, 26 },
@@ -278,6 +314,7 @@ function IKYYStage.buildPreset(originPos, clearExisting)
         },
         {
             Name = "FrontTrim_Cyan",
+            IsStagePreset = true,
             Size = { 36, 0.35, 0.6 },
             Pos = { o[1], o[2] + 1.45, o[3] + 11.75 },
             Color = { 0, 229, 255 },
@@ -286,6 +323,7 @@ function IKYYStage.buildPreset(originPos, clearExisting)
         },
         {
             Name = "Ramp_Left",
+            IsStagePreset = true,
             ClassName = "WedgePart",
             Size = { 8, 1.5, 8 },
             Pos = { o[1] - 22, o[2] + 0.75, o[3] },
@@ -296,6 +334,7 @@ function IKYYStage.buildPreset(originPos, clearExisting)
         },
         {
             Name = "Ramp_Right",
+            IsStagePreset = true,
             ClassName = "WedgePart",
             Size = { 8, 1.5, 8 },
             Pos = { o[1] + 22, o[2] + 0.75, o[3] },
@@ -306,6 +345,7 @@ function IKYYStage.buildPreset(originPos, clearExisting)
         },
         {
             Name = "Rig_Left",
+            IsStagePreset = true,
             ClassName = "TrussPart",
             Size = { 2, 14, 2 },
             Pos = { o[1] - 15, o[2] + 8.5, o[3] - 9 },
@@ -314,6 +354,7 @@ function IKYYStage.buildPreset(originPos, clearExisting)
         },
         {
             Name = "Rig_Right",
+            IsStagePreset = true,
             ClassName = "TrussPart",
             Size = { 2, 14, 2 },
             Pos = { o[1] + 15, o[2] + 8.5, o[3] - 9 },
@@ -322,6 +363,7 @@ function IKYYStage.buildPreset(originPos, clearExisting)
         },
         {
             Name = "TopHeader",
+            IsStagePreset = true,
             Size = { 34, 1.2, 2.2 },
             Pos = { o[1], o[2] + 15.8, o[3] - 9 },
             Color = { 14, 16, 22 },
