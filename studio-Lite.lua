@@ -21,7 +21,7 @@ end
 
 local CoreDest = (pcall(function() return CoreGui.Name end) and CoreGui)
     or LocalPlayer:WaitForChild("PlayerGui")
-local VERSION = "v1.2-PART-LIST"
+local VERSION = "v1.3-PART-LIST-SNAP"
 
 local C = {
     bg0        = Color3.fromRGB(255, 255, 255),
@@ -183,31 +183,68 @@ function IKYYStage.createPart(spec, parent)
     return part
 end
 
+local function getSpawnBaseCFrame(originPos, useCharFront)
+    local char = LocalPlayer.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    local cam = workspace.CurrentCamera
+
+    if useCharFront and hrp then
+        local pos = hrp.Position
+        local look = hrp.CFrame.LookVector
+        local flatLook = Vector3.new(look.X, 0, look.Z)
+        flatLook = (flatLook.Magnitude < 1e-4) and Vector3.new(0, 0, -1) or flatLook.Unit
+        local spawnPos = pos + flatLook * 8
+        return CFrame.lookAt(spawnPos, spawnPos + flatLook)
+    end
+
+    if useCharFront and cam then
+        local look = cam.CFrame.LookVector
+        local flatLook = Vector3.new(look.X, 0, look.Z)
+        flatLook = (flatLook.Magnitude < 1e-4) and Vector3.new(0, 0, -1) or flatLook.Unit
+        local spawnPos = cam.CFrame.Position + flatLook * 10
+        return CFrame.lookAt(spawnPos, spawnPos + flatLook)
+    end
+
+    local o = originPos or { 0, 0, 0 }
+    return CFrame.new(o[1], o[2], o[3])
+end
+
 function IKYYStage.insertBasicPart(kind, originPos, useCharFront, count)
     local preset = PART_PRESETS[kind] or PART_PRESETS.Blok
     local root = IKYYStage.getRoot(false)
     local qty = math.clamp(math.floor(tonumber(count) or 1), 1, 25)
     local created = {}
 
-    local baseCF
-    local char = LocalPlayer.Character
-    local hrp = char and char:FindFirstChild("HumanoidRootPart")
-    if useCharFront and hrp then
-        baseCF = hrp.CFrame * CFrame.new(0, 0, -8)
-    else
-        local o = originPos or { 0, 0, 0 }
-        baseCF = CFrame.new(o[1], o[2] + (preset.Size.Y * 0.5), o[3])
-    end
+    local baseCF = getSpawnBaseCFrame(originPos, useCharFront)
+    local rayParams = RaycastParams.new()
+    rayParams.FilterType = Enum.RaycastFilterType.Exclude
+    rayParams.FilterDescendantsInstances = { root, LocalPlayer.Character }
 
     for i = 1, qty do
-        local offsetCF = baseCF * CFrame.new((i - 1) * (preset.Size.X + 1.5), 0, 0)
+        local spacing = (i - 1) * (preset.Size.X + 1.5)
+        local targetCF = baseCF * CFrame.new(spacing, 0, 0)
+        local pos = targetCF.Position
+
+        if useCharFront then
+            local hit = workspace:Raycast(pos + Vector3.new(0, 4, 0), Vector3.new(0, -24, 0), rayParams)
+            if hit then
+                pos = Vector3.new(pos.X, hit.Position.Y + (preset.Size.Y * 0.5), pos.Z)
+            else
+                pos = Vector3.new(pos.X, pos.Y + (preset.Size.Y * 0.5), pos.Z)
+            end
+        else
+            pos = Vector3.new(pos.X, pos.Y + (preset.Size.Y * 0.5), pos.Z)
+        end
+
+        local finalCF = CFrame.lookAt(pos, pos + baseCF.LookVector)
         if preset.Rot then
-            offsetCF *= CFrame.Angles(
+            finalCF *= CFrame.Angles(
                 math.rad(preset.Rot.X),
                 math.rad(preset.Rot.Y),
                 math.rad(preset.Rot.Z)
             )
         end
+
         local obj = IKYYStage.createPart({
             Name = kind .. "_" .. tostring(i),
             ClassName = preset.ClassName,
@@ -215,7 +252,7 @@ function IKYYStage.insertBasicPart(kind, originPos, useCharFront, count)
             Size = preset.Size,
             Color = preset.Color,
             Material = preset.Material,
-            CFrame = offsetCF,
+            CFrame = finalCF,
             Attributes = { Role = "InsertPart", Kind = kind },
         }, root)
         if obj then
@@ -533,7 +570,6 @@ corner(CloseBtn, 6)
 stroke(CloseBtn, C.border, 1)
 addHover(CloseBtn, C.bg2, C.bg4)
 
--- Card 1: Pilih Jenis Part (Dropdown List) & Insert
 local partCard = Instance.new("Frame")
 partCard.Size = UDim2.new(1, -24, 0, 118)
 partCard.Position = UDim2.new(0, 12, 0, 46)
@@ -596,7 +632,6 @@ stroke(insertPartBtn, C.border, 1.2)
 shimmerBtn(insertPartBtn)
 addHover(insertPartBtn, C.btnWhite, C.btnWhiteH)
 
--- Dropdown Menu Overlay
 local dropdownMenu = Instance.new("Frame")
 dropdownMenu.Size = UDim2.new(1, -96, 0, #PART_LIST * 30 + 6)
 dropdownMenu.Position = UDim2.new(0, 8, 0, 60)
@@ -634,7 +669,6 @@ dropdownBtn.MouseButton1Click:Connect(function()
     dropdownMenu.Visible = not dropdownMenu.Visible
 end)
 
--- Card 2: Origin Position (X, Y, Z)
 local originCard = Instance.new("Frame")
 originCard.Size = UDim2.new(1, -24, 0, 72)
 originCard.Position = UDim2.new(0, 12, 0, 172)
@@ -679,7 +713,6 @@ local xInput = mkAxisBox("X", 0, 8)
 local yInput = mkAxisBox("Y", 0, 114)
 local zInput = mkAxisBox("Z", 0, 220)
 
--- Utilitas Stage & Export
 local clearOld = true
 local clearToggleBtn = mkBtn(mainCard, "CLEAR OLD: ON", UDim2.new(0.5, -15, 0, 28), UDim2.new(0, 12, 0, 252), Color3.fromRGB(225, 245, 235), C.ok, 8.5)
 corner(clearToggleBtn, 7)
@@ -725,8 +758,14 @@ insertPartBtn.MouseButton1Click:Connect(function()
     local oy = tonumber(yInput.Text) or 0
     local oz = tonumber(zInput.Text) or 0
     local created = IKYYStage.insertBasicPart(selectedPart.key, { ox, oy, oz }, useCharFront, qtyInput.Text)
-    statusLbl.Text = string.format("INSERT %s: %d part(s)", selectedPart.label, #created)
-    statusLbl.TextColor3 = C.ok
+    if created[1] then
+        local p = created[1].Position
+        statusLbl.Text = string.format("INSERT %s (%d) @ %.1f, %.1f, %.1f", selectedPart.label, #created, p.X, p.Y, p.Z)
+        statusLbl.TextColor3 = C.ok
+    else
+        statusLbl.Text = "INSERT GAGAL"
+        statusLbl.TextColor3 = C.warn
+    end
 end)
 
 buildBtn.MouseButton1Click:Connect(function()
