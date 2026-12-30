@@ -21,7 +21,7 @@ end
 
 local CoreDest = (pcall(function() return CoreGui.Name end) and CoreGui)
     or LocalPlayer:WaitForChild("PlayerGui")
-local VERSION = "v2.5-MESHPART-BLOCK"
+local VERSION = "v2.3-PROP-MATCH"
 
 local C = {
     bg0        = Color3.fromRGB(255, 255, 255),
@@ -45,7 +45,6 @@ local C = {
 local IKYYStage = {}
 IKYYStage.FolderName = "IKYY_StageBuild"
 IKYYStage.InsertedParts = {}
-IKYYStage.CurrentMeshId = ""
 
 local PART_LIST = {
     { key = "Blok",      label = "Blok" },
@@ -53,7 +52,6 @@ local PART_LIST = {
     { key = "Silinder",  label = "Silinder" },
     { key = "Baji",      label = "Baji" },
     { key = "BajiSudut", label = "Baji Sudut" },
-    { key = "MeshPart",  label = "MeshPart" },
 }
 
 local PART_PRESETS = {
@@ -95,30 +93,7 @@ local PART_PRESETS = {
         Material = Enum.Material.Plastic,
         Anchored = false,
     },
-    MeshPart = {
-        ClassName = "MeshPart",
-        Size = Vector3.new(4, 1, 2),
-        Color = Color3.fromRGB(163, 162, 165),
-        Material = Enum.Material.Plastic,
-        Anchored = false,
-        MeshId = "",
-    },
 }
-
-local function normalizeAssetId(raw)
-    local s = tostring(raw or ""):gsub("^%s+", ""):gsub("%s+$", "")
-    if s == "" then
-        return ""
-    end
-    if s:match("^rbxassetid://") or s:match("^rbxasset://") or s:match("^https?://") then
-        return s
-    end
-    local digits = s:match("%d+")
-    if digits then
-        return "rbxassetid://" .. digits
-    end
-    return ""
-end
 
 local function trySet(inst, prop, val)
     pcall(function()
@@ -169,21 +144,6 @@ function IKYYStage.getRoot(clearExisting)
     return root
 end
 
-local function findTemplateMeshPart()
-    for _, d in ipairs(workspace:GetDescendants()) do
-        if d:IsA("MeshPart") then
-            local ok, clone = pcall(function() return d:Clone() end)
-            if ok and clone then
-                for _, c in ipairs(clone:GetChildren()) do
-                    pcall(function() c:Destroy() end)
-                end
-                return clone
-            end
-        end
-    end
-    return nil
-end
-
 local function applyDefaultPartProps(part, spec)
     part.Name = spec.Name or "Part"
     local anchored = (spec.Anchored ~= nil) and spec.Anchored or false
@@ -231,53 +191,9 @@ local function applyDefaultPartProps(part, spec)
 end
 
 function IKYYStage.createPart(spec, parent)
-    local className = spec.ClassName or "Part"
-    local part, usedFallbackMesh = nil, false
-
-    if className == "MeshPart" then
-        local template = findTemplateMeshPart()
-        if template then
-            part = template
-        else
-            local okM, mp = pcall(Instance.new, "MeshPart")
-            if okM and mp then
-                part = mp
-            end
-        end
-
-        local meshId = normalizeAssetId(spec.MeshId)
-        if part then
-            if meshId ~= "" then
-                pcall(function() part.MeshId = meshId end)
-                pcall(function() part:SetAttribute("MeshId", meshId) end)
-            end
-            if spec.TextureId and spec.TextureId ~= "" then
-                trySet(part, "TextureID", normalizeAssetId(spec.TextureId))
-            end
-        else
-            local okP, p = pcall(Instance.new, "Part")
-            if not okP or not p then return nil end
-            part = p
-            usedFallbackMesh = true
-            local sm = Instance.new("SpecialMesh")
-            if meshId ~= "" then
-                sm.MeshType = Enum.MeshType.FileMesh
-                sm.MeshId = meshId
-            else
-                sm.MeshType = Enum.MeshType.Brick
-            end
-            sm.Scale = Vector3.new(1, 1, 1)
-            if spec.TextureId and spec.TextureId ~= "" then
-                sm.TextureId = normalizeAssetId(spec.TextureId)
-            end
-            sm.Parent = part
-        end
-    else
-        local ok, p = pcall(Instance.new, className)
-        if not ok or not p then
-            return nil
-        end
-        part = p
+    local ok, part = pcall(Instance.new, spec.ClassName or "Part")
+    if not ok or not part then
+        return nil
     end
 
     applyDefaultPartProps(part, spec)
@@ -306,16 +222,12 @@ function IKYYStage.createPart(spec, parent)
         end
     end
 
-    if usedFallbackMesh then
-        pcall(function() part:SetAttribute("MeshFallback", "SpecialMesh") end)
-    end
-
     part.Parent = parent
     resetAssemblyVelocity(part)
     task.defer(function()
         resetAssemblyVelocity(part)
     end)
-    return part, usedFallbackMesh
+    return part
 end
 
 local function cleanupInsertedRefs()
@@ -375,27 +287,25 @@ local function getStudioLiteSpawnPos(sizeY)
     return Vector3.new(0, sizeY * 0.5, 0)
 end
 
-function IKYYStage.insertStudioPart(kind, anchored, meshIdOverride)
+function IKYYStage.insertStudioPart(kind, anchored)
     local preset = PART_PRESETS[kind] or PART_PRESETS.Blok
     local spawnPos = getStudioLiteSpawnPos(preset.Size.Y)
-    local meshId = kind == "MeshPart" and normalizeAssetId(meshIdOverride or IKYYStage.CurrentMeshId) or nil
 
-    local obj, fallback = IKYYStage.createPart({
-        Name = kind == "MeshPart" and "MeshPart" or "Part",
+    local obj = IKYYStage.createPart({
+        Name = "Part",
         ClassName = preset.ClassName,
         Shape = preset.Shape,
         Size = preset.Size,
         Color = preset.Color,
         Material = preset.Material,
         Anchored = anchored == true,
-        MeshId = meshId,
         CFrame = CFrame.new(spawnPos),
     }, workspace)
 
     if obj then
         table.insert(IKYYStage.InsertedParts, obj)
     end
-    return obj, fallback
+    return obj
 end
 
 function IKYYStage.buildPreset(originPos, clearExisting)
@@ -510,18 +420,10 @@ function IKYYStage.exportSnapshot(fileName)
         local pos = d.Position
         local col = d.Color
         local shapeName = d:IsA("Part") and d.Shape.Name or d.ClassName
-        local meshId = nil
-        if d:IsA("MeshPart") then
-            meshId = d.MeshId
-        else
-            local sm = d:FindFirstChildOfClass("SpecialMesh")
-            if sm then meshId = sm.MeshId end
-        end
         table.insert(items, {
             Name = d.Name,
             ClassName = d.ClassName,
             Shape = shapeName,
-            MeshId = meshId,
             Material = d.Material.Name,
             Anchored = d.Anchored,
             CanCollide = d.CanCollide,
@@ -686,8 +588,8 @@ corner(ActiveDot, 10)
 
 local Panel = Instance.new("Frame")
 Panel.Name = "MainPanel"
-Panel.Size = UDim2.new(0, 260, 0, 366)
-Panel.Position = UDim2.new(0.5, -130, 0.5, -183)
+Panel.Size = UDim2.new(0, 260, 0, 310)
+Panel.Position = UDim2.new(0.5, -130, 0.5, -155)
 Panel.BackgroundColor3 = C.bg0
 Panel.BorderSizePixel = 0
 Panel.Visible = false
@@ -715,7 +617,7 @@ stroke(CloseBtn, C.border, 1)
 addHover(CloseBtn, C.bg2, C.bg4)
 
 local listCard = Instance.new("Frame")
-listCard.Size = UDim2.new(1, -24, 0, 198)
+listCard.Size = UDim2.new(1, -24, 0, 168)
 listCard.Position = UDim2.new(0, 12, 0, 44)
 listCard.BackgroundColor3 = C.bg0
 listCard.BorderSizePixel = 0
@@ -737,72 +639,43 @@ listPad.Parent = listCard
 
 local anchorState = false
 local statusLbl
-local meshInput
 
 for _, item in ipairs(PART_LIST) do
     local optBtn = mkBtn(listCard, item.label, UDim2.new(1, 0, 0, 29), UDim2.new(0, 0, 0, 0), C.bg2, C.txt0, 10, 19)
     corner(optBtn, 6)
     addHover(optBtn, C.bg2, C.bg4)
     optBtn.MouseButton1Click:Connect(function()
-        local meshOverride = meshInput and meshInput.Text or ""
-        IKYYStage.CurrentMeshId = normalizeAssetId(meshOverride)
-        local obj, fallback = IKYYStage.insertStudioPart(item.key, anchorState, IKYYStage.CurrentMeshId)
+        local obj = IKYYStage.insertStudioPart(item.key, anchorState)
         if obj and statusLbl then
             local p = obj.Position
-            local suffix = fallback and " (BrickMesh)" or ""
-            statusLbl.Text = string.format("%s%s @ %.1f, %.1f, %.1f", item.label, suffix, p.X, p.Y, p.Z)
+            statusLbl.Text = string.format("%s @ %.1f, %.1f, %.1f", item.label, p.X, p.Y, p.Z)
             statusLbl.TextColor3 = C.ok
         end
     end)
 end
 
-local meshFrame = Instance.new("Frame")
-meshFrame.Size = UDim2.new(1, -24, 0, 26)
-meshFrame.Position = UDim2.new(0, 12, 0, 247)
-meshFrame.BackgroundColor3 = C.bg0
-meshFrame.BorderSizePixel = 0
-meshFrame.ZIndex = 17
-meshFrame.Parent = mainCard
-corner(meshFrame, 6)
-stroke(meshFrame, C.border, 1)
-
-lbl(meshFrame, "MESH ID", UDim2.new(0, 52, 1, 0), UDim2.new(0, 6, 0, 0), C.txt2, 8, "GothamBold", "Left", 18)
-
-meshInput = Instance.new("TextBox")
-meshInput.Size = UDim2.new(1, -64, 1, 0)
-meshInput.Position = UDim2.new(0, 58, 0, 0)
-meshInput.BackgroundTransparency = 1
-meshInput.Text = ""
-meshInput.PlaceholderText = "opsional (kosong = balok)"
-meshInput.TextColor3 = C.txt0
-meshInput.Font = Enum.Font.Gotham
-meshInput.TextSize = 8.5
-meshInput.ClearTextOnFocus = false
-meshInput.ZIndex = 19
-meshInput.Parent = meshFrame
-
-local anchorToggleBtn = mkBtn(mainCard, "ANCHOR: OFF", UDim2.new(0.5, -15, 0, 26), UDim2.new(0, 12, 0, 278), C.bg3, C.txt2, 8.5)
+local anchorToggleBtn = mkBtn(mainCard, "ANCHOR: OFF", UDim2.new(0.5, -15, 0, 26), UDim2.new(0, 12, 0, 219), C.bg3, C.txt2, 8.5)
 corner(anchorToggleBtn, 6)
 stroke(anchorToggleBtn, C.border, 1)
 
-local resetBtn = mkBtn(mainCard, "RESET", UDim2.new(0.5, -15, 0, 26), UDim2.new(0.5, 3, 0, 278), C.bg3, C.txt0, 8.5)
+local resetBtn = mkBtn(mainCard, "RESET", UDim2.new(0.5, -15, 0, 26), UDim2.new(0.5, 3, 0, 219), C.bg3, C.txt0, 8.5)
 corner(resetBtn, 6)
 stroke(resetBtn, C.border, 1)
 addHover(resetBtn, C.bg3, C.bg4)
 
-local buildBtn = mkBtn(mainCard, "STAGE", UDim2.new(0.5, -15, 0, 24), UDim2.new(0, 12, 0, 309), C.bg2, C.txt0, 8.5)
+local buildBtn = mkBtn(mainCard, "STAGE", UDim2.new(0.5, -15, 0, 24), UDim2.new(0, 12, 0, 250), C.bg2, C.txt0, 8.5)
 corner(buildBtn, 6)
 stroke(buildBtn, C.border, 1)
 addHover(buildBtn, C.bg2, C.bg4)
 
-local exportBtn = mkBtn(mainCard, "EXPORT JSON", UDim2.new(0.5, -15, 0, 24), UDim2.new(0.5, 3, 0, 309), C.bg2, C.txt0, 8.5)
+local exportBtn = mkBtn(mainCard, "EXPORT JSON", UDim2.new(0.5, -15, 0, 24), UDim2.new(0.5, 3, 0, 250), C.bg2, C.txt0, 8.5)
 corner(exportBtn, 6)
 stroke(exportBtn, C.border, 1)
 addHover(exportBtn, C.bg2, C.bg4)
 
 local statusCard = Instance.new("Frame")
 statusCard.Size = UDim2.new(1, -24, 0, 24)
-statusCard.Position = UDim2.new(0, 12, 0, 337)
+statusCard.Position = UDim2.new(0, 12, 0, 279)
 statusCard.BackgroundColor3 = C.bg2
 statusCard.BorderSizePixel = 0
 statusCard.ZIndex = 17
