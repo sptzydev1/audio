@@ -21,7 +21,7 @@ end
 
 local CoreDest = (pcall(function() return CoreGui.Name end) and CoreGui)
     or LocalPlayer:WaitForChild("PlayerGui")
-local VERSION = "v2.1-STUDIO-LITE-WORKSPACE"
+local VERSION = "v2.2-STUDIO-LITE-MOVE-FIX"
 
 local C = {
     bg0        = Color3.fromRGB(255, 255, 255),
@@ -99,6 +99,15 @@ local function trySet(inst, prop, val)
     pcall(function()
         inst[prop] = val
     end)
+end
+
+local function resetAssemblyVelocity(part)
+    if part and part:IsA("BasePart") then
+        pcall(function()
+            part.AssemblyLinearVelocity = Vector3.zero
+            part.AssemblyAngularVelocity = Vector3.zero
+        end)
+    end
 end
 
 local function toColor3(rgb)
@@ -179,6 +188,7 @@ local function applyDefaultPartProps(part, spec)
     trySet(part, "BackSurface", Enum.SurfaceType.Smooth)
     trySet(part, "LeftSurface", Enum.SurfaceType.Smooth)
     trySet(part, "RightSurface", Enum.SurfaceType.Smooth)
+    resetAssemblyVelocity(part)
 end
 
 function IKYYStage.createPart(spec, parent)
@@ -214,6 +224,7 @@ function IKYYStage.createPart(spec, parent)
     end
 
     part.Parent = parent
+    resetAssemblyVelocity(part)
     return part
 end
 
@@ -231,20 +242,22 @@ function IKYYStage.setAllAnchored(anchored)
     cleanupInsertedRefs()
     local count = 0
 
-    for _, inst in ipairs(IKYYStage.InsertedParts) do
-        if inst:IsA("BasePart") then
-            trySet(inst, "Anchored", anchored)
+    local function applyToPart(d)
+        if d:IsA("BasePart") then
+            trySet(d, "Anchored", anchored)
+            resetAssemblyVelocity(d)
             count += 1
         end
+    end
+
+    for _, inst in ipairs(IKYYStage.InsertedParts) do
+        applyToPart(inst)
     end
 
     local root = workspace:FindFirstChild(IKYYStage.FolderName)
     if root then
         for _, d in ipairs(root:GetDescendants()) do
-            if d:IsA("BasePart") then
-                trySet(d, "Anchored", anchored)
-                count += 1
-            end
+            applyToPart(d)
         end
     end
 
