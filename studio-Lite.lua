@@ -1,8 +1,7 @@
---IMPORT RBXL (COPY)
-
+SC IMPORT RBXL COPY MAP
 
 -- IKYY IMPORTER + UI PANEL (by ikyyXD / @sptzyy)
--- Mode: Import .rbxl / .rbxlx TANPA import Source script | Tanpa ikon LUA | Input awal kosong | Force Anchored ON | Shadow OFF | SL Inject Sync
+-- Mendukung import .rbxl, .rbxlx, .rbxm, .rbxmx (tanpa export & tanpa Firebase)
 
 if not game:IsLoaded() then
     game.Loaded:Wait()
@@ -719,21 +718,26 @@ local RBXLImporter = (function()
         G[0x03] = function(cb, p0, pEnd, n) return function(i) return rint(cb, p0, n, i) end end
         G[0x04] = function(cb, p0, pEnd, n) return function(i) return rfloat(cb, p0, n, i) end end
         G[0x05] = function(cb, p0) return function(i) return readf64(cb, p0 + 8 * i) end end
-        G[0x06] = function(cb, p0, pEnd, n) return function(i) return UDim.new(rfloat(cb, p0, n, i), rint(cb, p0 + 4 * n, n, i)) end end
+        G[0x06] = function(cb, p0, pEnd, n)
+            return function(i) return UDim.new(rfloat(cb, p0, n, i), rint(cb, p0 + 4 * n, n, i)) end
+        end
         G[0x07] = function(cb, p0, pEnd, n)
             return function(i)
-                return UDim2.new(rfloat(cb, p0, n, i), rint(cb, p0 + 8 * n, n, i), rfloat(cb, p0 + 4 * n, n, i), rint(cb, p0 + 12 * n, n, i))
+                return UDim2.new(rfloat(cb, p0, n, i), rint(cb, p0 + 8 * n, n, i),
+                    rfloat(cb, p0 + 4 * n, n, i), rint(cb, p0 + 12 * n, n, i))
             end
         end
         G[0x08] = function(cb, p0)
             return function(i)
                 local b = p0 + 24 * i
-                return Ray.new(Vector3.new(readf32(cb, b), readf32(cb, b + 4), readf32(cb, b + 8)), Vector3.new(readf32(cb, b + 12), readf32(cb, b + 16), readf32(cb, b + 20)))
+                return Ray.new(Vector3.new(readf32(cb, b), readf32(cb, b + 4), readf32(cb, b + 8)),
+                    Vector3.new(readf32(cb, b + 12), readf32(cb, b + 16), readf32(cb, b + 20)))
             end
         end
         G[0x09] = function(cb, p0)
             return function(i)
-                local v = readu8(cb, p0 + i); local list = {}
+                local v = readu8(cb, p0 + i)
+                local list = {}
                 if band(v, 1) ~= 0 then list[#list + 1] = Enum.NormalId.Front end
                 if band(v, 2) ~= 0 then list[#list + 1] = Enum.NormalId.Bottom end
                 if band(v, 4) ~= 0 then list[#list + 1] = Enum.NormalId.Left end
@@ -745,7 +749,8 @@ local RBXLImporter = (function()
         end
         G[0x0a] = function(cb, p0)
             return function(i)
-                local v = readu8(cb, p0 + i); local list = {}
+                local v = readu8(cb, p0 + i)
+                local list = {}
                 if band(v, 1) ~= 0 then list[#list + 1] = Enum.Axis.X end
                 if band(v, 2) ~= 0 then list[#list + 1] = Enum.Axis.Y end
                 if band(v, 4) ~= 0 then list[#list + 1] = Enum.Axis.Z end
@@ -759,19 +764,34 @@ local RBXLImporter = (function()
                 return ok and bc or BrickColor.new(194)
             end
         end
-        G[0x0c] = function(cb, p0, pEnd, n) return function(i) return Color3.new(rfloat(cb, p0, n, i), rfloat(cb, p0 + 4 * n, n, i), rfloat(cb, p0 + 8 * n, n, i)) end end
-        G[0x0d] = function(cb, p0, pEnd, n) return function(i) return Vector2.new(rfloat(cb, p0, n, i), rfloat(cb, p0 + 4 * n, n, i)) end end
-        G[0x0e] = function(cb, p0, pEnd, n) return function(i) return Vector3.new(rfloat(cb, p0, n, i), rfloat(cb, p0 + 4 * n, n, i), rfloat(cb, p0 + 8 * n, n, i)) end end
+        G[0x0c] = function(cb, p0, pEnd, n)
+            return function(i) return Color3.new(rfloat(cb, p0, n, i), rfloat(cb, p0 + 4 * n, n, i), rfloat(cb, p0 + 8 * n, n, i)) end
+        end
+        G[0x0d] = function(cb, p0, pEnd, n)
+            return function(i) return Vector2.new(rfloat(cb, p0, n, i), rfloat(cb, p0 + 4 * n, n, i)) end
+        end
+        G[0x0e] = function(cb, p0, pEnd, n)
+            return function(i) return Vector3.new(rfloat(cb, p0, n, i), rfloat(cb, p0 + 4 * n, n, i), rfloat(cb, p0 + 8 * n, n, i)) end
+        end
+
         local function cframeColumn(cb, p0, n)
-            local ids, rots, p = {}, {}, p0
-            for i = 1, n do local id = readu8(cb, p); p = p + 1; ids[i] = id; if id == 0 then rots[i] = p; p = p + 36 end end
+            local ids, rots = {}, {}
+            local p = p0
+            for i = 1, n do
+                local id = readu8(cb, p); p = p + 1
+                ids[i] = id
+                if id == 0 then rots[i] = p; p = p + 36 end
+            end
             local pos = p
             local function get(i)
                 local x, y, z = rfloat(cb, pos, n, i), rfloat(cb, pos + 4 * n, n, i), rfloat(cb, pos + 8 * n, n, i)
                 local id = ids[i + 1]
                 if id == 0 then
                     local r = rots[i + 1]
-                    return CFrame.new(x, y, z, readf32(cb, r), readf32(cb, r + 4), readf32(cb, r + 8), readf32(cb, r + 12), readf32(cb, r + 16), readf32(cb, r + 20), readf32(cb, r + 24), readf32(cb, r + 28), readf32(cb, r + 32))
+                    return CFrame.new(x, y, z,
+                        readf32(cb, r), readf32(cb, r + 4), readf32(cb, r + 8),
+                        readf32(cb, r + 12), readf32(cb, r + 16), readf32(cb, r + 20),
+                        readf32(cb, r + 24), readf32(cb, r + 28), readf32(cb, r + 32))
                 end
                 local m = CF_IDS[id]
                 if id == 2 or not m then return CFrame.new(x, y, z) end
@@ -779,6 +799,7 @@ local RBXLImporter = (function()
             end
             return get, pos + 12 * n
         end
+
         G[0x10] = function(cb, p0, pEnd, n) return cframeColumn(cb, p0, n) end
         G[0x12] = function(cb, p0, pEnd, n) return function(i) return be32(cb, p0, n, i) end end
         G[0x13] = function(cb, p0, pEnd, n)
@@ -786,46 +807,95 @@ local RBXLImporter = (function()
             for i = 0, n - 1 do acc = acc + rint(cb, p0, n, i); arr[i + 1] = acc end
             return function(i) return arr[i + 1] end
         end
-        G[0x14] = function(cb, p0) return function(i) local b = p0 + 6 * i; return Vector3int16.new(readi16(cb, b), readi16(cb, b + 2), readi16(cb, b + 4)) end end
-        G[0x15] = function(cb, p0, pEnd, n)
-            local offs, cnts, p = {}, {}, p0
-            for i = 1, n do local c = readu32(cb, p); offs[i] = p + 4; cnts[i] = c; p = p + 4 + c * 12 end
+        G[0x14] = function(cb, p0)
             return function(i)
-                local b, c, kps = offs[i + 1], cnts[i + 1], {}
-                for k = 0, c - 1 do local q = b + k * 12; kps[k + 1] = NumberSequenceKeypoint.new(readf32(cb, q), readf32(cb, q + 4), readf32(cb, q + 8)) end
-                local ok, ns = pcall(NumberSequence.new, kps); return ok and ns or NumberSequence.new(0)
+                local b = p0 + 6 * i
+                return Vector3int16.new(readi16(cb, b), readi16(cb, b + 2), readi16(cb, b + 4))
+            end
+        end
+        G[0x15] = function(cb, p0, pEnd, n)
+            local offs, cnts = {}, {}
+            local p = p0
+            for i = 1, n do
+                local c = readu32(cb, p); offs[i] = p + 4; cnts[i] = c; p = p + 4 + c * 12
+            end
+            return function(i)
+                local b, c = offs[i + 1], cnts[i + 1]
+                local kps = {}
+                for k = 0, c - 1 do
+                    local q = b + k * 12
+                    kps[k + 1] = NumberSequenceKeypoint.new(readf32(cb, q), readf32(cb, q + 4), readf32(cb, q + 8))
+                end
+                local ok, ns = pcall(NumberSequence.new, kps)
+                return ok and ns or NumberSequence.new(0)
             end
         end
         G[0x16] = function(cb, p0, pEnd, n)
-            local offs, cnts, p = {}, {}, p0
-            for i = 1, n do local c = readu32(cb, p); offs[i] = p + 4; cnts[i] = c; p = p + 4 + c * 20 end
+            local offs, cnts = {}, {}
+            local p = p0
+            for i = 1, n do
+                local c = readu32(cb, p); offs[i] = p + 4; cnts[i] = c; p = p + 4 + c * 20
+            end
             return function(i)
-                local b, c, kps = offs[i + 1], cnts[i + 1], {}
-                for k = 0, c - 1 do local q = b + k * 20; kps[k + 1] = ColorSequenceKeypoint.new(readf32(cb, q), Color3.new(readf32(cb, q + 4), readf32(cb, q + 8), readf32(cb, q + 12))) end
-                local ok, cs = pcall(ColorSequence.new, kps); return ok and cs or ColorSequence.new(Color3.new(1, 1, 1))
+                local b, c = offs[i + 1], cnts[i + 1]
+                local kps = {}
+                for k = 0, c - 1 do
+                    local q = b + k * 20
+                    kps[k + 1] = ColorSequenceKeypoint.new(readf32(cb, q), Color3.new(readf32(cb, q + 4), readf32(cb, q + 8), readf32(cb, q + 12)))
+                end
+                local ok, cs = pcall(ColorSequence.new, kps)
+                return ok and cs or ColorSequence.new(Color3.new(1, 1, 1))
             end
         end
-        G[0x17] = function(cb, p0) return function(i) local a, b = readf32(cb, p0 + 8 * i), readf32(cb, p0 + 8 * i + 4); local ok, nr = pcall(NumberRange.new, a, b); return ok and nr or NumberRange.new(0, 0) end end
-        G[0x18] = function(cb, p0, pEnd, n) return function(i) return Rect.new(rfloat(cb, p0, n, i), rfloat(cb, p0 + 4 * n, n, i), rfloat(cb, p0 + 8 * n, n, i), rfloat(cb, p0 + 12 * n, n, i)) end end
-        G[0x19] = function(cb, p0, pEnd, n)
-            local offs, flags, p = {}, {}, p0
-            for i = 1, n do local f = readu8(cb, p); flags[i] = f; offs[i] = p + 1; p = p + 1; if band(f, 1) ~= 0 then p = p + 20; if band(f, 2) ~= 0 then p = p + 4 end end end
+        G[0x17] = function(cb, p0)
             return function(i)
-                local f = flags[i + 1]; if band(f, 1) == 0 then return S.NIL end
-                local b = offs[i + 1]; local ok, pp
-                if band(f, 2) ~= 0 then ok, pp = pcall(PhysicalProperties.new, readf32(cb, b), readf32(cb, b + 4), readf32(cb, b + 8), readf32(cb, b + 12), readf32(cb, b + 16), readf32(cb, b + 20)) end
-                if not ok then ok, pp = pcall(PhysicalProperties.new, readf32(cb, b), readf32(cb, b + 4), readf32(cb, b + 8), readf32(cb, b + 12), readf32(cb, b + 16)) end
+                local a, b = readf32(cb, p0 + 8 * i), readf32(cb, p0 + 8 * i + 4)
+                local ok, nr = pcall(NumberRange.new, a, b)
+                return ok and nr or NumberRange.new(0, 0)
+            end
+        end
+        G[0x18] = function(cb, p0, pEnd, n)
+            return function(i)
+                return Rect.new(rfloat(cb, p0, n, i), rfloat(cb, p0 + 4 * n, n, i), rfloat(cb, p0 + 8 * n, n, i), rfloat(cb, p0 + 12 * n, n, i))
+            end
+        end
+        G[0x19] = function(cb, p0, pEnd, n)
+            local offs, flags = {}, {}
+            local p = p0
+            for i = 1, n do
+                local f = readu8(cb, p); flags[i] = f; offs[i] = p + 1; p = p + 1
+                if band(f, 1) ~= 0 then p = p + 20; if band(f, 2) ~= 0 then p = p + 4 end end
+            end
+            return function(i)
+                local f = flags[i + 1]
+                if band(f, 1) == 0 then return S.NIL end
+                local b = offs[i + 1]
+                local ok, pp
+                if band(f, 2) ~= 0 then
+                    ok, pp = pcall(PhysicalProperties.new, readf32(cb, b), readf32(cb, b + 4), readf32(cb, b + 8), readf32(cb, b + 12), readf32(cb, b + 16), readf32(cb, b + 20))
+                end
+                if not ok then
+                    ok, pp = pcall(PhysicalProperties.new, readf32(cb, b), readf32(cb, b + 4), readf32(cb, b + 8), readf32(cb, b + 12), readf32(cb, b + 16))
+                end
                 return ok and pp or S.NIL
             end
         end
-        G[0x1a] = function(cb, p0, pEnd, n) return function(i) return Color3.fromRGB(readu8(cb, p0 + i), readu8(cb, p0 + n + i), readu8(cb, p0 + 2 * n + i)) end end
+        G[0x1a] = function(cb, p0, pEnd, n)
+            return function(i) return Color3.fromRGB(readu8(cb, p0 + i), readu8(cb, p0 + n + i), readu8(cb, p0 + 2 * n + i)) end
+        end
         G[0x1b] = function(cb, p0, pEnd, n)
             return function(i)
-                local v = 0; for k = 0, 7 do v = v * 256 + readu8(cb, p0 + k * n + i) end
-                local low = v % 2; local half = (v - low) / 2; return low == 1 and -(half + 1) or half
+                local v = 0
+                for k = 0, 7 do v = v * 256 + readu8(cb, p0 + k * n + i) end
+                local low = v % 2
+                local half = (v - low) / 2
+                return low == 1 and -(half + 1) or half
             end
         end
-        G[0x1c] = function(cb, p0, pEnd, n, model) local sstr = model and model.sstr or {}; return function(i) return sstr[be32(cb, p0, n, i) + 1] end end
+        G[0x1c] = function(cb, p0, pEnd, n, model)
+            local sstr = model and model.sstr or {}
+            return function(i) return sstr[be32(cb, p0, n, i) + 1] end
+        end
         G[0x1e] = function(cb, p0, pEnd, n)
             if readu8(cb, p0) ~= 0x10 then error("OptionalCoordinateFrame: tipe CFrame tidak ditemukan", 0) end
             local getCF, p = cframeColumn(cb, p0 + 1, n)
@@ -833,126 +903,213 @@ local RBXLImporter = (function()
             local flagBase = p + 1
             return function(i) return readu8(cb, flagBase + i) ~= 0 and getCF(i) or S.NIL end
         end
+
         local fontCache = {}
         local function makeFont(family, weight, style)
             local key = family .. "|" .. weight .. "|" .. style
-            local f = fontCache[key]; if f then return f end
+            local f = fontCache[key]
+            if f then return f end
             local w, st
             for _, it in ipairs(Enum.FontWeight:GetEnumItems()) do if it.Value == weight then w = it break end end
             for _, it in ipairs(Enum.FontStyle:GetEnumItems()) do if it.Value == style then st = it break end end
             local ok, fnt = pcall(Font.new, family, w or Enum.FontWeight.Regular, st or Enum.FontStyle.Normal)
             if not ok then fnt = Font.new("rbxasset://fonts/families/SourceSansPro.json") end
-            fontCache[key] = fnt; return fnt
+            fontCache[key] = fnt
+            return fnt
         end
         S.makeFont = makeFont
+
         G[0x20] = function(cb, p0, pEnd, n)
-            local fam, wt, st, p = {}, {}, {}, p0
-            for i = 1, n do local l = readu32(cb, p); fam[i] = readstring(cb, p + 4, l); p = p + 4 + l; wt[i] = readu16(cb, p); st[i] = readu8(cb, p + 2); p = p + 3; local l2 = readu32(cb, p); p = p + 4 + l2 end
+            local fam, wt, st = {}, {}, {}
+            local p = p0
+            for i = 1, n do
+                local l = readu32(cb, p); fam[i] = readstring(cb, p + 4, l); p = p + 4 + l
+                wt[i] = readu16(cb, p); st[i] = readu8(cb, p + 2); p = p + 3
+                local l2 = readu32(cb, p); p = p + 4 + l2
+            end
             return function(i) return makeFont(fam[i + 1], wt[i + 1], st[i + 1]) end
         end
         G[0x22] = function(cb, p0, pEnd, n)
-            local p = p0 + 4 * n; local uriCount = readu32(cb, p); p = p + 4; local uris = {}
-            for k = 1, uriCount do local l = readu32(cb, p); uris[k] = readstring(cb, p + 4, l); p = p + 4 + l end
-            local map, c, types, c1, c2 = {}, 0, {}, 0, 0
-            for i = 0, n - 1 do local t = be32(cb, p0, n, i); types[i] = t; if t == 1 then c1 = c1 + 1 elseif t == 2 then c2 = c2 + 1 end end
+            local p = p0 + 4 * n
+            local uriCount = readu32(cb, p); p = p + 4
+            local uris = {}
+            for k = 1, uriCount do
+                local l = readu32(cb, p); uris[k] = readstring(cb, p + 4, l); p = p + 4 + l
+            end
+            local map, c = {}, 0
+            local types, c1, c2 = {}, 0, 0
+            for i = 0, n - 1 do
+                local t = be32(cb, p0, n, i); types[i] = t
+                if t == 1 then c1 = c1 + 1 elseif t == 2 then c2 = c2 + 1 end
+            end
             local uriCode = (c1 ~= uriCount and c2 == uriCount and uriCount > 0) and 2 or 1
-            for i = 0, n - 1 do if types[i] == uriCode then c = c + 1; map[i + 1] = uris[c] end end
+            S.contentCode = uriCode
+            for i = 0, n - 1 do
+                if types[i] == uriCode then c = c + 1; map[i + 1] = uris[c] end
+            end
             return function(i)
-                local uri = map[i + 1]; if uri == nil or uri == "" then return S.NIL end
-                if Content and Content.fromUri then local ok, ct = pcall(Content.fromUri, uri); if ok then return ct end end
+                local uri = map[i + 1]
+                if uri == nil or uri == "" then return S.NIL end
+                if Content and Content.fromUri then
+                    local ok, ct = pcall(Content.fromUri, uri)
+                    if ok then return ct end
+                end
                 return uri
             end
         end
         S.getters = G
 
         function S.binOpen(fb, flen)
-            if flen < 32 then error("File terlalu kecil untuk .rbxl", 0) end
+            if flen < 32 then error("File terlalu kecil untuk .rbxl/.rbxm", 0) end
             if readstring(fb, 0, 14) ~= SIG then error("Header biner tidak valid", 0) end
-            local bin = {fb = fb, flen = flen, version = readu16(fb, 14), classCount = readi32(fb, 16), instCount = readi32(fb, 20), chunks = {}, compression = "TANPA"}
-            local pos, chunks = 32, bin.chunks
+            local bin = {
+                fb = fb, flen = flen,
+                version = readu16(fb, 14), classCount = readi32(fb, 16), instCount = readi32(fb, 20),
+                chunks = {}, compression = "TANPA",
+            }
+            local pos = 32
+            local chunks = bin.chunks
             while pos + 16 <= flen do
                 local name = readstring(fb, pos, 4)
-                local zpos = string.find(name, "\0", 1, true); if zpos then name = string.sub(name, 1, zpos - 1) end
-                local comp = readu32(fb, pos + 4); local unc = readu32(fb, pos + 8); local dataOff = pos + 16
+                local zpos = string.find(name, "\0", 1, true)
+                if zpos then name = string.sub(name, 1, zpos - 1) end
+                local comp = readu32(fb, pos + 4)
+                local unc = readu32(fb, pos + 8)
+                local dataOff = pos + 16
                 local dataLen = (comp == 0) and unc or comp
                 if dataOff + dataLen > flen then error("Chunk " .. name .. " terpotong", 0) end
                 chunks[#chunks + 1] = {name = name, comp = comp, unc = unc, off = dataOff, len = dataLen}
-                if comp ~= 0 and bin.compression == "TANPA" and dataLen >= 4 then bin.compression = (readu32(fb, dataOff) == 4247762216) and "ZSTD" or "LZ4" end
-                pos = dataOff + dataLen; if name == "END" then break end
+                if comp ~= 0 and bin.compression == "TANPA" and dataLen >= 4 then
+                    bin.compression = (readu32(fb, dataOff) == 4247762216) and "ZSTD" or "LZ4"
+                end
+                pos = dataOff + dataLen
+                if name == "END" then break end
             end
             if #chunks == 0 or chunks[#chunks].name ~= "END" then error("Chunk END tidak ditemukan", 0) end
             return bin
         end
-        function S.binChunk(bin, ch) if ch.comp == 0 then return bin.fb, ch.off, ch.unc end; return S.decompress(bin.fb, ch.off, ch.len, ch.unc), 0, ch.unc end
-        function S.binPrefix(bin, ch, want) if ch.comp == 0 then return bin.fb, ch.off end; if want > ch.unc then want = ch.unc end; return S.decompress(bin.fb, ch.off, ch.len, ch.unc, want), 0 end
+
+        function S.binChunk(bin, ch)
+            if ch.comp == 0 then return bin.fb, ch.off, ch.unc end
+            return S.decompress(bin.fb, ch.off, ch.len, ch.unc), 0, ch.unc
+        end
+
+        function S.binPrefix(bin, ch, want)
+            if ch.comp == 0 then return bin.fb, ch.off end
+            if want > ch.unc then want = ch.unc end
+            return S.decompress(bin.fb, ch.off, ch.len, ch.unc, want), 0
+        end
+
         local function readRefs(buf, p, n)
             local arr, acc = {}, 0
-            for i = 0, n - 1 do acc = acc + rint(buf, p, n, i); arr[i + 1] = acc; if i % 20000 == 19999 then S.pace() end end
+            for i = 0, n - 1 do
+                acc = acc + rint(buf, p, n, i); arr[i + 1] = acc
+                if i % 20000 == 19999 then S.pace() end
+            end
             return arr
         end
+
         function S.binLoad(bin)
-            local model = {kind = "binary", bin = bin, classes = {}, classList = {}, props = {}, parent = {}, kids = {}, roots = {}, nodeClass = {}, sstr = {}, meta = {}, count = 0}
+            local model = {
+                kind = "binary", bin = bin, classes = {}, classList = {}, props = {},
+                parent = {}, kids = {}, roots = {}, nodeClass = {}, sstr = {}, meta = {}, count = 0,
+            }
             local prnt
             for _, ch in ipairs(bin.chunks) do
                 local nm = ch.name
                 if nm == "INST" then
-                    local b, o = S.binChunk(bin, ch); local p = o
-                    local cid = readu32(b, p); p = p + 4; local nlen = readu32(b, p); p = p + 4
-                    local cname = readstring(b, p, nlen); p = p + nlen; local fmt = readu8(b, p); p = p + 1
-                    local count = readu32(b, p); p = p + 4; local refs = readRefs(b, p, count)
+                    local b, o = S.binChunk(bin, ch)
+                    local p = o
+                    local cid = readu32(b, p); p = p + 4
+                    local nlen = readu32(b, p); p = p + 4
+                    local cname = readstring(b, p, nlen); p = p + nlen
+                    local fmt = readu8(b, p); p = p + 1
+                    local count = readu32(b, p); p = p + 4
+                    local refs = readRefs(b, p, count)
                     local cls = {id = cid, name = cname, isService = (fmt == 1), count = count, refs = refs, props = {}}
                     model.classes[cid] = cls; model.classList[#model.classList + 1] = cls; model.count = model.count + count
                     for i = 1, count do model.nodeClass[refs[i] + 1] = cls end
                     S.pace()
-                elseif nm == "PRNT" then prnt = ch
+                elseif nm == "PRNT" then
+                    prnt = ch
                 elseif nm == "SSTR" then
-                    local b, o = S.binChunk(bin, ch); local p = o + 4; local count = readu32(b, p); p = p + 4
+                    local b, o = S.binChunk(bin, ch)
+                    local p = o + 4
+                    local count = readu32(b, p); p = p + 4
                     local arr, hashes = {}, {}
-                    for i = 1, count do hashes[i] = readstring(b, p, 16); p = p + 16; local sl = readu32(b, p); arr[i] = readstring(b, p + 4, sl); p = p + 4 + sl end
+                    for i = 1, count do
+                        hashes[i] = readstring(b, p, 16); p = p + 16
+                        local sl = readu32(b, p); arr[i] = readstring(b, p + 4, sl); p = p + 4 + sl
+                    end
                     model.sstr = arr; model.sstrHash = hashes
                 elseif nm == "META" then
-                    local b, o = S.binChunk(bin, ch); local p = o; local count = readu32(b, p); p = p + 4
-                    for _ = 1, count do local kl = readu32(b, p); local k = readstring(b, p + 4, kl); p = p + 4 + kl; local vl = readu32(b, p); local v = readstring(b, p + 4, vl); p = p + 4 + vl; model.meta[k] = v end
+                    local b, o = S.binChunk(bin, ch)
+                    local p = o
+                    local count = readu32(b, p); p = p + 4
+                    for _ = 1, count do
+                        local kl = readu32(b, p); local k = readstring(b, p + 4, kl); p = p + 4 + kl
+                        local vl = readu32(b, p); local v = readstring(b, p + 4, vl); p = p + 4 + vl
+                        model.meta[k] = v
+                    end
                 end
             end
             for _, ch in ipairs(bin.chunks) do
                 if ch.name == "PROP" then
-                    local want = ch.unc < 400 and ch.unc or 400; local b, o = S.binPrefix(bin, ch, want)
-                    local cid = readu32(b, o); local nlen = readu32(b, o + 4); local pname = readstring(b, o + 8, nlen); local tid = readu8(b, o + 8 + nlen)
+                    local want = ch.unc < 400 and ch.unc or 400
+                    local b, o = S.binPrefix(bin, ch, want)
+                    local cid = readu32(b, o)
+                    local nlen = readu32(b, o + 4)
+                    local pname = readstring(b, o + 8, nlen)
+                    local tid = readu8(b, o + 8 + nlen)
                     local cls = model.classes[cid]
-                    if cls and pname ~= "Source" then
-                        cls.props[#cls.props + 1] = {name = pname, tid = tid, chunk = ch, head = 8 + nlen + 1}
-                    end
+                    if cls then cls.props[#cls.props + 1] = {name = pname, tid = tid, chunk = ch, head = 8 + nlen + 1} end
                     S.pace()
                 end
             end
             if not prnt then error("Chunk PRNT tidak ditemukan", 0) end
             do
-                local b, o = S.binChunk(bin, prnt); local p = o + 1; local count = readu32(b, p); p = p + 4
-                local childRefs = readRefs(b, p, count); local parentRefs = readRefs(b, p + 4 * count, count)
+                local b, o = S.binChunk(bin, prnt)
+                local p = o + 1
+                local count = readu32(b, p); p = p + 4
+                local childRefs = readRefs(b, p, count)
+                local parentRefs = readRefs(b, p + 4 * count, count)
                 local parent, kids, roots = model.parent, model.kids, model.roots
                 for i = 1, count do
-                    local c, pr = childRefs[i] + 1, parentRefs[i]
-                    if pr < 0 then parent[c] = 0; roots[#roots + 1] = c
-                    else pr = pr + 1; parent[c] = pr; local k = kids[pr]; if not k then k = {}; kids[pr] = k end; k[#k + 1] = c end
+                    local c = childRefs[i] + 1
+                    local pr = parentRefs[i]
+                    if pr < 0 then
+                        parent[c] = 0; roots[#roots + 1] = c
+                    else
+                        pr = pr + 1; parent[c] = pr
+                        local k = kids[pr]; if not k then k = {}; kids[pr] = k end
+                        k[#k + 1] = c
+                    end
                     if i % 20000 == 0 then S.pace() end
                 end
             end
             return model
         end
+
         function S.binColumns(model, cls)
-            local cols, bin = {}, model.bin
+            local cols = {}
+            local bin = model.bin
             for _, pr in ipairs(cls.props) do
                 local gf = G[pr.tid]
                 if gf then
                     local b, o, l = S.binChunk(bin, pr.chunk)
                     local ok, getter = pcall(gf, b, o + pr.head, o + l, cls.count, model)
-                    if ok and getter then cols[#cols + 1] = {name = pr.name, tid = pr.tid, get = getter}
-                    else cols[#cols + 1] = {name = pr.name, tid = pr.tid, bad = tostring(getter)} end
-                else cols[#cols + 1] = {name = pr.name, tid = pr.tid, unsupported = true} end
+                    if ok and getter then
+                        cols[#cols + 1] = {name = pr.name, tid = pr.tid, get = getter, cb = b, p0 = o + pr.head, pEnd = o + l, n = cls.count}
+                    else
+                        cols[#cols + 1] = {name = pr.name, tid = pr.tid, bad = tostring(getter)}
+                    end
+                else
+                    cols[#cols + 1] = {name = pr.name, tid = pr.tid, unsupported = true}
+                end
             end
             return cols
         end
+
         S.binTypeNames = {
             [0x01] = "String", [0x02] = "Bool", [0x03] = "Int32", [0x04] = "Float32", [0x05] = "Float64",
             [0x06] = "UDim", [0x07] = "UDim2", [0x08] = "Ray", [0x09] = "Faces", [0x0a] = "Axes",
@@ -965,28 +1122,233 @@ local RBXLImporter = (function()
     end
 
     do
+        local readu8, readu32, readstring, writeu8 = buffer.readu8, buffer.readu32, buffer.readstring, buffer.writeu8
+        local band, rshift = bit32.band, bit32.rshift
+        local concat, pack, rep, char = table.concat, string.pack, string.rep, string.char
+        local ARR = {
+            [0x02] = {1}, [0x09] = {1}, [0x0a] = {1}, [0x1a] = {1, 1, 1},
+            [0x03] = {4}, [0x04] = {4}, [0x12] = {4}, [0x0b] = {4},
+            [0x06] = {4, 4}, [0x07] = {4, 4, 4, 4}, [0x0d] = {4, 4}, [0x0e] = {4, 4, 4},
+            [0x0c] = {4, 4, 4}, [0x18] = {4, 4, 4, 4}, [0x1b] = {8},
+        }
+        local SEQ = {[0x05] = 8, [0x08] = 24, [0x14] = 6, [0x17] = 8}
+
+        local function sliceArrays(cb, p0, n, widths, sel)
+            local m = #sel
+            local total = 0
+            for _, w in ipairs(widths) do total = total + w * m end
+            local ob = buffer.create(total > 0 and total or 1)
+            local op, base = 0, p0
+            for _, w in ipairs(widths) do
+                for k = 0, w - 1 do
+                    local rowBase = base + k * n
+                    for j = 1, m do
+                        writeu8(ob, op, readu8(cb, rowBase + sel[j])); op = op + 1
+                    end
+                end
+                base = base + w * n
+            end
+            return buffer.tostring(ob)
+        end
+
+        local function recSlicer(cb, offs, lens)
+            return function(sel)
+                local parts = {}
+                for j = 1, #sel do
+                    local i = sel[j] + 1
+                    parts[j] = readstring(cb, offs[i], lens[i])
+                end
+                return concat(parts)
+            end
+        end
+
+        local function cframeParts(cb, p0, n)
+            local offs, lens = {}, {}
+            local p = p0
+            for i = 1, n do
+                local id = readu8(cb, p); offs[i] = p
+                if id == 0 then lens[i] = 37; p = p + 37 else lens[i] = 1; p = p + 1 end
+            end
+            return offs, lens, p
+        end
+
+        function S.makeSlicer(c)
+            local tid, cb, p0, n = c.tid, c.cb, c.p0, c.n
+            if not cb then return nil end
+            local widths = ARR[tid]
+            if widths then return function(sel) return sliceArrays(cb, p0, n, widths, sel) end end
+            local sw = SEQ[tid]
+            if sw then
+                return function(sel)
+                    local parts = {}
+                    for j = 1, #sel do parts[j] = readstring(cb, p0 + sw * sel[j], sw) end
+                    return concat(parts)
+                end
+            end
+            if tid == 0x01 then
+                local offs, lens, p = {}, {}, p0
+                for i = 1, n do local len = readu32(cb, p); offs[i] = p; lens[i] = 4 + len; p = p + 4 + len end
+                return recSlicer(cb, offs, lens)
+            elseif tid == 0x15 or tid == 0x16 then
+                local rw = (tid == 0x15) and 12 or 20
+                local offs, lens, p = {}, {}, p0
+                for i = 1, n do local cnt = readu32(cb, p); offs[i] = p; lens[i] = 4 + cnt * rw; p = p + 4 + cnt * rw end
+                return recSlicer(cb, offs, lens)
+            elseif tid == 0x19 then
+                local offs, lens, p = {}, {}, p0
+                for i = 1, n do
+                    local f = readu8(cb, p); local len = 1
+                    if band(f, 1) ~= 0 then len = len + 20; if band(f, 2) ~= 0 then len = len + 4 end end
+                    offs[i] = p; lens[i] = len; p = p + len
+                end
+                return recSlicer(cb, offs, lens)
+            elseif tid == 0x20 then
+                local offs, lens, p = {}, {}, p0
+                for i = 1, n do
+                    local start = p; local l = readu32(cb, p); p = p + 4 + l + 3
+                    local l2 = readu32(cb, p); p = p + 4 + l2; offs[i] = start; lens[i] = p - start
+                end
+                return recSlicer(cb, offs, lens)
+            elseif tid == 0x10 then
+                local offs, lens, pos = cframeParts(cb, p0, n)
+                return function(sel)
+                    local parts = {}
+                    for j = 1, #sel do local i = sel[j] + 1; parts[j] = readstring(cb, offs[i], lens[i]) end
+                    parts[#parts + 1] = sliceArrays(cb, pos, n, {4, 4, 4}, sel)
+                    return concat(parts)
+                end
+            elseif tid == 0x1e then
+                if readu8(cb, p0) ~= 0x10 then return nil end
+                local offs, lens, pos = cframeParts(cb, p0 + 1, n)
+                local flagBase = pos + 12 * n + 1
+                if readu8(cb, flagBase - 1) ~= 0x02 then return nil end
+                return function(sel)
+                    local parts = {"\16"}
+                    for j = 1, #sel do local i = sel[j] + 1; parts[#parts + 1] = readstring(cb, offs[i], lens[i]) end
+                    parts[#parts + 1] = sliceArrays(cb, pos, n, {4, 4, 4}, sel)
+                    parts[#parts + 1] = "\2"
+                    for j = 1, #sel do parts[#parts + 1] = char(readu8(cb, flagBase + sel[j])) end
+                    return concat(parts)
+                end
+            elseif tid == 0x1c then
+                return function(sel, remap)
+                    if not remap then return nil end
+                    local m = #sel
+                    local ob = buffer.create(m * 4 > 0 and m * 4 or 1)
+                    for j = 1, m do
+                        local i = sel[j]
+                        local v = ((readu8(cb, p0 + i) * 256 + readu8(cb, p0 + n + i)) * 256 + readu8(cb, p0 + 2 * n + i)) * 256 + readu8(cb, p0 + 3 * n + i)
+                        local nv = remap(v)
+                        writeu8(ob, j - 1, rshift(nv, 24))
+                        writeu8(ob, m + j - 1, band(rshift(nv, 16), 255))
+                        writeu8(ob, 2 * m + j - 1, band(rshift(nv, 8), 255))
+                        writeu8(ob, 3 * m + j - 1, band(nv, 255))
+                    end
+                    return buffer.tostring(ob)
+                end
+            end
+            return nil
+        end
+
+        local function u32(x) return pack("<I4", x) end
+        local function lstr(s) return u32(#s) .. s end
+        local function chunk(name, data) return name .. rep("\0", 4 - #name) .. u32(0) .. u32(#data) .. u32(0) .. data end
+        local function seqRefs(m) return m == 1 and rep("\0", 4) or (rep("\0", 3 * m) .. "\0" .. rep("\2", m - 1)) end
+        local function nullRefs(m) return rep("\0", 3 * m) .. "\1" .. rep("\0", m - 1) end
+
+        function S.buildMini(className, m, columns, sstr)
+            local out = {"<roblox!\137\255\r\n\26\n" .. pack("<I2i4i4", 0, 1, m) .. rep("\0", 8)}
+            if sstr and #sstr > 0 then
+                local parts = {u32(0), u32(#sstr)}
+                for _, e in ipairs(sstr) do parts[#parts + 1] = e.hash or rep("\0", 16); parts[#parts + 1] = lstr(e.str) end
+                out[#out + 1] = chunk("SSTR", concat(parts))
+            end
+            out[#out + 1] = chunk("INST", u32(0) .. lstr(className) .. "\0" .. u32(m) .. seqRefs(m))
+            for _, c in ipairs(columns) do out[#out + 1] = chunk("PROP", u32(0) .. lstr(c.name) .. char(c.tid) .. c.bytes) end
+            out[#out + 1] = chunk("PRNT", "\0" .. u32(m) .. seqRefs(m) .. nullRefs(m))
+            out[#out + 1] = chunk("END", "</roblox>")
+            return concat(out)
+        end
+
+        local tmpCounter = 0
+        function S.nativeLoad(ctx, str, ext)
+            local opts = ctx.opts
+            ext = ext or "rbxm"
+            if not ctx.tier1Dead then
+                local ok, res = pcall(function()
+                    return game:GetService("SerializationService"):DeserializeInstancesAsync(buffer.fromstring(str))
+                end)
+                if ok and type(res) == "table" and #res > 0 then
+                    ctx.nativeTier = ctx.nativeTier or "SerializationService"
+                    return res
+                end
+                if not ctx.nativeTier then ctx.tier1Dead = true end
+            end
+            local wf = S.fn("writefile")
+            local gca = S.fn("getcustomasset") or S.fn("getsynasset")
+            if not (wf and gca) then return nil, "writefile/getcustomasset tidak tersedia" end
+            tmpCounter = tmpCounter + 1
+            local dir = opts.TempDir or "ZADataStorage/RBXM"
+            local path = dir .. "/_native_" .. tostring(os.time()) .. "_" .. tostring(tmpCounter) .. "." .. ext
+            if not pcall(wf, path, str) then return nil, "writefile gagal" end
+            local result
+            local oku, url = pcall(gca, path)
+            if oku and url then
+                local okg, objs = pcall(function() return game:GetObjects(url) end)
+                if okg and type(objs) == "table" and #objs > 0 then result = objs end
+            end
+            if not result then
+                local okg2, objs2 = pcall(function() return game:GetObjects("rbxasset://" .. path) end)
+                if okg2 and type(objs2) == "table" and #objs2 > 0 then result = objs2 end
+            end
+            local df = S.fn("delfile")
+            if df then pcall(df, path) end
+            if result then ctx.nativeTier = ctx.nativeTier or "GetObjects"; return result end
+            return nil, "engine menolak mini-rbxm"
+        end
+    end
+
+    do
         local find, sub, byte, gsub, match, gmatch = string.find, string.sub, string.byte, string.gsub, string.match, string.gmatch
         local char, concat = string.char, table.concat
         local band, rshift = bit32.band, bit32.rshift
         local floor = math.floor
         local B64 = {}
-        do local alpha = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"; for i = 1, #alpha do B64[byte(alpha, i)] = i - 1 end end
+        do
+            local alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+            for i = 1, #alphabet do B64[byte(alphabet, i)] = i - 1 end
+        end
+
         function S.base64decode(s)
             if find(s, "%s") then s = gsub(s, "%s+", "") end
-            local n = #s; if n == 0 then return "" end
-            local out, oi, i = {}, 0, 1
+            local n = #s
+            if n == 0 then return "" end
+            local out, oi = {}, 0
+            local i = 1
             while i + 3 <= n do
-                local a, b, c, d = byte(s, i, i + 3); local va, vb, vc, vd = B64[a], B64[b], B64[c], B64[d]
+                local a, b, c, d = byte(s, i, i + 3)
+                local va, vb, vc, vd = B64[a], B64[b], B64[c], B64[d]
                 if not (va and vb) then error("base64 tidak valid", 0) end
                 if c == 61 then oi = oi + 1; out[oi] = char(va * 4 + floor(vb / 16))
-                elseif d == 61 then if not vc then error("base64 tidak valid", 0) end; oi = oi + 1; out[oi] = char(va * 4 + floor(vb / 16), (vb % 16) * 16 + floor(vc / 4))
-                else if not (vc and vd) then error("base64 tidak valid", 0) end; oi = oi + 1; out[oi] = char(va * 4 + floor(vb / 16), (vb % 16) * 16 + floor(vc / 4), (vc % 4) * 64 + vd) end
-                i = i + 4; if oi >= 4096 then out = {concat(out)}; oi = 1 end
+                elseif d == 61 then
+                    if not vc then error("base64 tidak valid", 0) end
+                    oi = oi + 1; out[oi] = char(va * 4 + floor(vb / 16), (vb % 16) * 16 + floor(vc / 4))
+                else
+                    if not (vc and vd) then error("base64 tidak valid", 0) end
+                    oi = oi + 1; out[oi] = char(va * 4 + floor(vb / 16), (vb % 16) * 16 + floor(vc / 4), (vc % 4) * 64 + vd)
+                end
+                i = i + 4
+                if oi >= 4096 then out = {concat(out)}; oi = 1 end
             end
             return concat(out)
         end
+
         local ENT = {amp = "&", lt = "<", gt = ">", quot = '"', apos = "'"}
-        local function utf8char(cp) if cp < 128 then return char(cp) end; if utf8 and utf8.char then local ok, ch = pcall(utf8.char, cp); if ok then return ch end end; return "?" end
+        local function utf8char(cp)
+            if cp < 128 then return char(cp) end
+            if utf8 and utf8.char then local ok, ch = pcall(utf8.char, cp); if ok then return ch end end
+            return "?"
+        end
         local function unescape(s)
             if not find(s, "&", 1, true) then return s end
             s = gsub(s, "&#[xX](%x+);", function(h) return utf8char(tonumber(h, 16)) end)
@@ -994,11 +1356,37 @@ local RBXLImporter = (function()
             s = gsub(s, "&(%a+);", function(n) return ENT[n] or ("&" .. n .. ";") end)
             return s
         end
-        local function num(t) if t == nil then return 0 end; local v = tonumber(t); if v then return v end; t = gsub(t, "%s+", ""); local u = t:upper(); if u == "INF" or u == "+INF" then return math.huge end; if u == "-INF" then return -math.huge end; if u == "NAN" or u == "-NAN" then return 0 / 0 end; return 0 end
+
+        local function num(t)
+            if t == nil then return 0 end
+            local v = tonumber(t)
+            if v then return v end
+            t = gsub(t, "%s+", "")
+            local u = t:upper()
+            if u == "INF" or u == "+INF" then return math.huge end
+            if u == "-INF" then return -math.huge end
+            if u == "NAN" or u == "-NAN" then return 0 / 0 end
+            return 0
+        end
         local function child(inner, tag) return match(inner, "<" .. tag .. ">([^<]*)</" .. tag .. ">") end
         local function childNum(inner, tag) return num(child(inner, tag)) end
-        local function parseCF(inner) return CFrame.new(childNum(inner, "X"), childNum(inner, "Y"), childNum(inner, "Z"), childNum(inner, "R00"), childNum(inner, "R01"), childNum(inner, "R02"), childNum(inner, "R10"), childNum(inner, "R11"), childNum(inner, "R12"), childNum(inner, "R20"), childNum(inner, "R21"), childNum(inner, "R22")) end
-        local function faceList(v) local list = {}; if band(v, 1) ~= 0 then list[#list + 1] = Enum.NormalId.Front end; if band(v, 2) ~= 0 then list[#list + 1] = Enum.NormalId.Bottom end; if band(v, 4) ~= 0 then list[#list + 1] = Enum.NormalId.Left end; if band(v, 8) ~= 0 then list[#list + 1] = Enum.NormalId.Back end; if band(v, 16) ~= 0 then list[#list + 1] = Enum.NormalId.Top end; if band(v, 32) ~= 0 then list[#list + 1] = Enum.NormalId.Right end; return list end
+        local function parseCF(inner)
+            return CFrame.new(childNum(inner, "X"), childNum(inner, "Y"), childNum(inner, "Z"),
+                childNum(inner, "R00"), childNum(inner, "R01"), childNum(inner, "R02"),
+                childNum(inner, "R10"), childNum(inner, "R11"), childNum(inner, "R12"),
+                childNum(inner, "R20"), childNum(inner, "R21"), childNum(inner, "R22"))
+        end
+        local function faceList(v)
+            local list = {}
+            if band(v, 1) ~= 0 then list[#list + 1] = Enum.NormalId.Front end
+            if band(v, 2) ~= 0 then list[#list + 1] = Enum.NormalId.Bottom end
+            if band(v, 4) ~= 0 then list[#list + 1] = Enum.NormalId.Left end
+            if band(v, 8) ~= 0 then list[#list + 1] = Enum.NormalId.Back end
+            if band(v, 16) ~= 0 then list[#list + 1] = Enum.NormalId.Top end
+            if band(v, 32) ~= 0 then list[#list + 1] = Enum.NormalId.Right end
+            return list
+        end
+
         local XD = {
             ["string"] = function(t, cdata) return "String", cdata and t or unescape(t) end,
             ["bool"] = function(t) return "Bool", (match(t, "^%s*(%a+)") == "true") end,
@@ -1018,86 +1406,219 @@ local RBXLImporter = (function()
             ["UDim"] = function(t) return "UDim", UDim.new(childNum(t, "S"), floor(childNum(t, "O"))) end,
             ["UDim2"] = function(t) return "UDim2", UDim2.new(childNum(t, "XS"), floor(childNum(t, "XO")), childNum(t, "YS"), floor(childNum(t, "YO"))) end,
             ["Faces"] = function(t) return "Faces", Faces.new(table.unpack(faceList(floor(childNum(t, "faces"))))) end,
-            ["Axes"] = function(t) local v = floor(childNum(t, "axes")); local list = {}; if band(v, 1) ~= 0 then list[#list + 1] = Enum.Axis.X end; if band(v, 2) ~= 0 then list[#list + 1] = Enum.Axis.Y end; if band(v, 4) ~= 0 then list[#list + 1] = Enum.Axis.Z end; return "Axes", Axes.new(table.unpack(list)) end,
-            ["OptionalCoordinateFrame"] = function(t) local inner = match(t, "<CFrame>(.-)</CFrame>"); return "OptionalCoordinateFrame", inner and parseCF(inner) or S.NIL end,
-            ["Rect2D"] = function(t) local mn, mx = match(t, "<min>(.-)</min>"), match(t, "<max>(.-)</max>"); if not (mn and mx) then return nil end; return "Rect", Rect.new(childNum(mn, "X"), childNum(mn, "Y"), childNum(mx, "X"), childNum(mx, "Y")) end,
-            ["Ray"] = function(t) local o, d = match(t, "<origin>(.-)</origin>"), match(t, "<direction>(.-)</direction>"); if not (o and d) then return nil end; return "Ray", Ray.new(Vector3.new(childNum(o, "X"), childNum(o, "Y"), childNum(o, "Z")), Vector3.new(childNum(d, "X"), childNum(d, "Y"), childNum(d, "Z"))) end,
-            ["NumberRange"] = function(t) local a, b = match(t, "^%s*(%S+)%s+(%S+)"); a, b = num(a), num(b or a); local ok, nr = pcall(NumberRange.new, a, b); return "NumberRange", ok and nr or NumberRange.new(0, 0) end,
-            ["NumberSequence"] = function(t) local v = {}; for x in gmatch(t, "%S+") do v[#v + 1] = num(x) end; local kps = {}; for i = 1, #v - 2, 3 do kps[#kps + 1] = NumberSequenceKeypoint.new(v[i], v[i + 1], v[i + 2]) end; local ok, ns = pcall(NumberSequence.new, kps); return "NumberSequence", ok and ns or NumberSequence.new(0) end,
-            ["ColorSequence"] = function(t) local v = {}; for x in gmatch(t, "%S+") do v[#v + 1] = num(x) end; local kps = {}; for i = 1, #v - 4, 5 do kps[#kps + 1] = ColorSequenceKeypoint.new(v[i], Color3.new(v[i + 1], v[i + 2], v[i + 3])) end; local ok, cs = pcall(ColorSequence.new, kps); return "ColorSequence", ok and cs or ColorSequence.new(Color3.new(1, 1, 1)) end,
-            ["PhysicalProperties"] = function(t) if child(t, "CustomPhysics") ~= "true" then return "PhysicalProperties", S.NIL end; local d, f, e, fw, ew = childNum(t, "Density"), childNum(t, "Friction"), childNum(t, "Elasticity"), childNum(t, "FrictionWeight"), childNum(t, "ElasticityWeight"); local aa = child(t, "AcousticAbsorption"); local ok, pp; if aa then ok, pp = pcall(PhysicalProperties.new, d, f, e, fw, ew, num(aa)) end; if not ok then ok, pp = pcall(PhysicalProperties.new, d, f, e, fw, ew) end; return "PhysicalProperties", ok and pp or S.NIL end,
-            ["Font"] = function(t) local fam = match(t, "<Family>.-<url>(.-)</url>") or "rbxasset://fonts/families/SourceSansPro.json"; local w = floor(childNum(t, "Weight")); if w == 0 then w = 400 end; local st = child(t, "Style") or "Normal"; return "Font", S.makeFont(unescape(fam), w, (st == "Italic" or st == "1") and 1 or 0) end,
-            ["Content"] = function(t) local url = match(t, "<url>(.-)</url>"); if url then return "String", unescape(url) end; local uri = match(t, "<uri>(.-)</uri>"); if uri then if Content and Content.fromUri then local ok, ct = pcall(Content.fromUri, unescape(uri)); if ok then return "Content", ct end end; return "String", unescape(uri) end; return "String", "" end,
+            ["Axes"] = function(t)
+                local v = floor(childNum(t, "axes")); local list = {}
+                if band(v, 1) ~= 0 then list[#list + 1] = Enum.Axis.X end
+                if band(v, 2) ~= 0 then list[#list + 1] = Enum.Axis.Y end
+                if band(v, 4) ~= 0 then list[#list + 1] = Enum.Axis.Z end
+                return "Axes", Axes.new(table.unpack(list))
+            end,
+            ["OptionalCoordinateFrame"] = function(t)
+                local inner = match(t, "<CFrame>(.-)</CFrame>")
+                return "OptionalCoordinateFrame", inner and parseCF(inner) or S.NIL
+            end,
+            ["Rect2D"] = function(t)
+                local mn, mx = match(t, "<min>(.-)</min>"), match(t, "<max>(.-)</max>")
+                if not (mn and mx) then return nil end
+                return "Rect", Rect.new(childNum(mn, "X"), childNum(mn, "Y"), childNum(mx, "X"), childNum(mx, "Y"))
+            end,
+            ["Ray"] = function(t)
+                local o, d = match(t, "<origin>(.-)</origin>"), match(t, "<direction>(.-)</direction>")
+                if not (o and d) then return nil end
+                return "Ray", Ray.new(Vector3.new(childNum(o, "X"), childNum(o, "Y"), childNum(o, "Z")), Vector3.new(childNum(d, "X"), childNum(d, "Y"), childNum(d, "Z")))
+            end,
+            ["NumberRange"] = function(t)
+                local a, b = match(t, "^%s*(%S+)%s+(%S+)"); a, b = num(a), num(b or a)
+                local ok, nr = pcall(NumberRange.new, a, b)
+                return "NumberRange", ok and nr or NumberRange.new(0, 0)
+            end,
+            ["NumberSequence"] = function(t)
+                local v = {}; for x in gmatch(t, "%S+") do v[#v + 1] = num(x) end
+                local kps = {}; for i = 1, #v - 2, 3 do kps[#kps + 1] = NumberSequenceKeypoint.new(v[i], v[i + 1], v[i + 2]) end
+                local ok, ns = pcall(NumberSequence.new, kps)
+                return "NumberSequence", ok and ns or NumberSequence.new(0)
+            end,
+            ["ColorSequence"] = function(t)
+                local v = {}; for x in gmatch(t, "%S+") do v[#v + 1] = num(x) end
+                local kps = {}; for i = 1, #v - 4, 5 do kps[#kps + 1] = ColorSequenceKeypoint.new(v[i], Color3.new(v[i + 1], v[i + 2], v[i + 3])) end
+                local ok, cs = pcall(ColorSequence.new, kps)
+                return "ColorSequence", ok and cs or ColorSequence.new(Color3.new(1, 1, 1))
+            end,
+            ["PhysicalProperties"] = function(t)
+                if child(t, "CustomPhysics") ~= "true" then return "PhysicalProperties", S.NIL end
+                local d, f, e, fw, ew = childNum(t, "Density"), childNum(t, "Friction"), childNum(t, "Elasticity"), childNum(t, "FrictionWeight"), childNum(t, "ElasticityWeight")
+                local aa = child(t, "AcousticAbsorption")
+                local ok, pp
+                if aa then ok, pp = pcall(PhysicalProperties.new, d, f, e, fw, ew, num(aa)) end
+                if not ok then ok, pp = pcall(PhysicalProperties.new, d, f, e, fw, ew) end
+                return "PhysicalProperties", ok and pp or S.NIL
+            end,
+            ["Font"] = function(t)
+                local fam = match(t, "<Family>.-<url>(.-)</url>") or "rbxasset://fonts/families/SourceSansPro.json"
+                local w = floor(childNum(t, "Weight")); if w == 0 then w = 400 end
+                local st = child(t, "Style") or "Normal"
+                return "Font", S.makeFont(unescape(fam), w, (st == "Italic" or st == "1") and 1 or 0)
+            end,
+            ["Content"] = function(t)
+                local url = match(t, "<url>(.-)</url>")
+                if url then return "String", unescape(url) end
+                local uri = match(t, "<uri>(.-)</uri>")
+                if uri then
+                    if Content and Content.fromUri then local ok, ct = pcall(Content.fromUri, unescape(uri)); if ok then return "Content", ct end end
+                    return "String", unescape(uri)
+                end
+                return "String", ""
+            end,
         }
-        XD["ProtectedString"] = XD["string"]; XD["CFrame"] = XD["CoordinateFrame"]; XD["ContentId"] = XD["Content"]
-        XD["Color3"] = function(t) if find(t, "<R>", 1, true) then return "Color3", Color3.new(childNum(t, "R"), childNum(t, "G"), childNum(t, "B")) end; local v = floor(num(t)); return "Color3uint8", Color3.fromRGB(band(rshift(v, 16), 255), band(rshift(v, 8), 255), band(v, 255)) end
+        XD["ProtectedString"] = XD["string"]
+        XD["CFrame"] = XD["CoordinateFrame"]
+        XD["ContentId"] = XD["Content"]
+        XD["Color3"] = function(t)
+            if find(t, "<R>", 1, true) then return "Color3", Color3.new(childNum(t, "R"), childNum(t, "G"), childNum(t, "B")) end
+            local v = floor(num(t))
+            return "Color3uint8", Color3.fromRGB(band(rshift(v, 16), 255), band(rshift(v, 8), 255), band(v, 255))
+        end
         XD["Color3uint8"] = XD["Color3"]
+
         local function attr(tagText, name) return match(tagText, "%f[%w]" .. name .. '%s*=%s*"([^"]*)"') end
         local function readText(data, p, tag)
             if sub(data, p, p + 8) == "<![CDATA[" then
                 local parts, q = {}, p
-                while sub(data, q, q + 8) == "<![CDATA[" do local ce = find(data, "]]>", q + 9, true); if not ce then error("CDATA tidak ditutup", 0) end; parts[#parts + 1] = sub(data, q + 9, ce - 1); q = ce + 3 end
-                local close = find(data, "</" .. tag .. ">", q, true); if not close then error("tag penutup </" .. tag .. "> tidak ditemukan", 0) end
+                while sub(data, q, q + 8) == "<![CDATA[" do
+                    local ce = find(data, "]]>", q + 9, true)
+                    if not ce then error("CDATA tidak ditutup", 0) end
+                    parts[#parts + 1] = sub(data, q + 9, ce - 1); q = ce + 3
+                end
+                local close = find(data, "</" .. tag .. ">", q, true)
+                if not close then error("tag penutup </" .. tag .. "> tidak ditemukan", 0) end
                 return concat(parts), close + #tag + 3, true
             end
-            local close = find(data, "</" .. tag .. ">", p, true); if not close then error("tag penutup </" .. tag .. "> tidak ditemukan", 0) end
+            local close = find(data, "</" .. tag .. ">", p, true)
+            if not close then error("tag penutup </" .. tag .. "> tidak ditemukan", 0) end
             return sub(data, p, close - 1), close + #tag + 3, false
         end
+
         function S.xmlWalk(data, handlers)
-            local pn, pk, pv = {}, {}, {}; local stack, depth, pos, itemCount, len = {}, 0, 1, 0, #data
-            local function resolve(entry, np)
+            local pn, pk, pv = {}, {}, {}
+            local stack, depth, pos, itemCount, len = {}, 0, 1, 0, #data
+            local function resolve(entry, np, raw, rawBad)
                 local parentIdx = depth > 1 and (stack[depth - 1].idx or 0) or 0
-                entry.idx = handlers.item(entry.class, entry.ref, parentIdx, pn, pk, pv, np, pos)
-                itemCount = itemCount + 1; if itemCount % 2000 == 0 then S.pace() end
+                entry.idx = handlers.item(entry.class, entry.ref, parentIdx, pn, pk, pv, np, pos, raw, rawBad)
+                itemCount = itemCount + 1
+                if itemCount % 2000 == 0 then S.pace() end
             end
             while pos <= len do
-                local lt = find(data, "<", pos, true); if not lt then break end; local c = byte(data, lt + 1)
-                if c == 63 then local e = find(data, "?>", lt, true); if not e then break end; pos = e + 2
-                elseif c == 33 then local e = sub(data, lt, lt + 3) == "<!--" and find(data, "-->", lt + 4, true) or (sub(data, lt, lt + 8) == "<![CDATA[" and find(data, "]]>", lt + 9, true) or find(data, ">", lt, true)); if not e then break end; pos = e + (sub(data, lt, lt + 3) == "<!--" and 3 or (sub(data, lt, lt + 8) == "<![CDATA[" and 3 or 1))
-                elseif c == 47 then local gt = find(data, ">", lt, true); if not gt then break end; local tag = sub(data, lt + 2, gt - 1); if tag == "Item" then local top = stack[depth]; if top and top.idx == nil then resolve(top, 0) end; stack[depth] = nil; depth = depth - 1 elseif tag == "roblox" then break end; pos = gt + 1
+                local lt = find(data, "<", pos, true)
+                if not lt then break end
+                local c = byte(data, lt + 1)
+                if c == 63 then
+                    local e = find(data, "?>", lt, true); if not e then break end; pos = e + 2
+                elseif c == 33 then
+                    local e = sub(data, lt, lt + 3) == "<!--" and find(data, "-->", lt + 4, true)
+                        or (sub(data, lt, lt + 8) == "<![CDATA[" and find(data, "]]>", lt + 9, true) or find(data, ">", lt, true))
+                    if not e then break end
+                    pos = e + (sub(data, lt, lt + 3) == "<!--" and 3 or (sub(data, lt, lt + 8) == "<![CDATA[" and 3 or 1))
+                elseif c == 47 then
+                    local gt = find(data, ">", lt, true); if not gt then break end
+                    local tag = sub(data, lt + 2, gt - 1)
+                    if tag == "Item" then
+                        local top = stack[depth]
+                        if top and top.idx == nil then resolve(top, 0) end
+                        stack[depth] = nil; depth = depth - 1
+                    elseif tag == "roblox" then break end
+                    pos = gt + 1
                 else
-                    local gt = find(data, ">", lt, true); if not gt then break end; local _, _, tag = find(data, "^([%w_:%.%-]+)", lt + 1)
+                    local gt = find(data, ">", lt, true); if not gt then break end
+                    local _, _, tag = find(data, "^([%w_:%.%-]+)", lt + 1)
                     if not tag then pos = gt + 1
                     else
                         local selfClose = byte(data, gt - 1) == 47
-                        if tag == "Item" then local top = stack[depth]; if top and top.idx == nil then resolve(top, 0) end; local head = sub(data, lt, gt); depth = depth + 1; stack[depth] = {class = unescape(attr(head, "class") or "Instance"), ref = attr(head, "referent")}; if selfClose then resolve(stack[depth], 0); stack[depth] = nil; depth = depth - 1 end; pos = gt + 1
+                        if tag == "Item" then
+                            local top = stack[depth]
+                            if top and top.idx == nil then resolve(top, 0) end
+                            local head = sub(data, lt, gt)
+                            depth = depth + 1
+                            stack[depth] = {class = unescape(attr(head, "class") or "Instance"), ref = attr(head, "referent")}
+                            if selfClose then resolve(stack[depth], 0); stack[depth] = nil; depth = depth - 1 end
+                            pos = gt + 1
                         elseif tag == "Properties" then
                             local np, top = 0, stack[depth]
+                            local rawp, rawBad = (top and handlers.wantRaw and handlers.wantRaw(top.class)) and {} or nil, false
                             if not selfClose then
                                 local p = gt + 1
                                 while true do
                                     local plt = find(data, "<", p, true); if not plt then error("<Properties> tidak ditutup", 0) end
                                     if byte(data, plt + 1) == 47 then p = find(data, ">", plt, true) + 1; break end
-                                    local pgt = find(data, ">", plt, true); local _, _, ptag = find(data, "^([%w_]+)", plt + 1); local pname = attr(sub(data, plt, pgt), "name")
+                                    local pgt = find(data, ">", plt, true)
+                                    local _, _, ptag = find(data, "^([%w_]+)", plt + 1)
+                                    local pname = attr(sub(data, plt, pgt), "name")
                                     if not ptag then p = pgt + 1
-                                    elseif pname == "Source" then
-                                        if byte(data, pgt - 1) == 47 then p = pgt + 1
-                                        else local _, after = readText(data, pgt + 1, ptag); p = after end
-                                    elseif byte(data, pgt - 1) == 47 then local dec = XD[ptag]; if dec and pname then local ok, k, v = pcall(dec, ""); if ok and k then np = np + 1; pn[np], pk[np], pv[np] = unescape(pname), k, v end end; p = pgt + 1
-                                    else local text, after, isCdata = readText(data, pgt + 1, ptag); local dec = XD[ptag]; if dec and pname then local ok, k, v = pcall(dec, text, isCdata); if ok and k then np = np + 1; pn[np], pk[np], pv[np] = unescape(pname), k, v end end; p = after end
+                                    elseif byte(data, pgt - 1) == 47 then
+                                        local dec = XD[ptag]
+                                        if dec and pname then local ok, k, v = pcall(dec, ""); if ok and k then np = np + 1; pn[np], pk[np], pv[np] = unescape(pname), k, v end end
+                                        if rawp then if ptag == "SharedString" then rawBad = true elseif ptag ~= "Ref" and pname ~= "Name" and pname ~= "Source" then rawp[#rawp + 1] = sub(data, plt, pgt) end end
+                                        p = pgt + 1
+                                    else
+                                        local text, after, isCdata = readText(data, pgt + 1, ptag)
+                                        local dec = XD[ptag]
+                                        if dec and pname then local ok, k, v = pcall(dec, text, isCdata); if ok and k then np = np + 1; pn[np], pk[np], pv[np] = unescape(pname), k, v end end
+                                        if rawp then if ptag == "SharedString" then rawBad = true elseif ptag ~= "Ref" and pname ~= "Name" and pname ~= "Source" then rawp[#rawp + 1] = sub(data, plt, after - 1) end end
+                                        p = after
+                                    end
                                 end
                                 pos = p
                             else pos = gt + 1 end
-                            if top and top.idx == nil then resolve(top, np) end
+                            if top and top.idx == nil then resolve(top, np, rawp and concat(rawp) or nil, rawBad) end
                         elseif tag == "SharedStrings" then
                             local map, p = {}, gt + 1
                             if not selfClose then
                                 while true do
                                     local slt = find(data, "<", p, true); if not slt then break end
                                     if byte(data, slt + 1) == 47 then p = find(data, ">", slt, true) + 1; break end
-                                    local sgt = find(data, ">", slt, true); local key = attr(sub(data, slt, sgt), "md5"); local text, after = readText(data, sgt + 1, "SharedString")
-                                    if key then local ok, bytes = pcall(S.base64decode, text); if ok then map[key] = bytes end end; p = after
+                                    local sgt = find(data, ">", slt, true)
+                                    local key = attr(sub(data, slt, sgt), "md5")
+                                    local text, after = readText(data, sgt + 1, "SharedString")
+                                    if key then local ok, bytes = pcall(S.base64decode, text); if ok then map[key] = bytes end end
+                                    p = after
                                 end
                             end
-                            if handlers.sharedStrings then handlers.sharedStrings(map) end; pos = p
-                        elseif tag == "Meta" or tag == "External" then local close = not selfClose and find(data, "</" .. tag .. ">", gt, true); pos = close and (close + #tag + 3) or (gt + 1)
+                            if handlers.sharedStrings then handlers.sharedStrings(map) end
+                            pos = p
+                        elseif tag == "Meta" or tag == "External" then
+                            local close = not selfClose and find(data, "</" .. tag .. ">", gt, true)
+                            pos = close and (close + #tag + 3) or (gt + 1)
                         else pos = gt + 1 end
                     end
                 end
             end
             return itemCount
         end
-        function S.detectFormat(head) if sub(head, 1, 8) == "<roblox!" then return "binary" end; if find(head, "<roblox", 1, true) then return "xml" end; return nil end
+
+        function S.xmlScan(data)
+            local total, depth, pos, n = 0, 0, 1, 0
+            local roots, rootCur, classes = {}, nil, {}
+            while true do
+                local s, e, closing = find(data, "<(/?)Item[ >]", pos)
+                if not s then break end
+                pos = e + 1; n = n + 1
+                if n % 20000 == 0 then S.pace() end
+                if closing == "/" then depth = depth - 1
+                else
+                    local _, _, cls = find(data, 'class="([^"]*)"', e, false)
+                    depth = depth + 1; total = total + 1
+                    if cls then classes[cls] = (classes[cls] or 0) + 1 end
+                    if depth == 1 then rootCur = {class = cls or "?", count = 0}; roots[#roots + 1] = rootCur end
+                    if rootCur then rootCur.count = rootCur.count + 1 end
+                end
+            end
+            return {total = total, roots = roots, classes = classes}
+        end
+
+        function S.detectFormat(head)
+            if sub(head, 1, 8) == "<roblox!" then return "binary" end
+            if find(head, "<roblox", 1, true) then return "xml" end
+            return nil
+        end
     end
 
     do
@@ -1109,7 +1630,6 @@ local RBXLImporter = (function()
         S.hset, S.hget = hset, hget
 
         local SKIP = {
-            Source = true,
             UniqueId = true, HistoryId = true, SourceAssetId = true, ScriptGuid = true,
             Capabilities = true, DefinesCapabilities = true, SecurityCapabilities = true,
             formFactorRaw = true, FormFactor = true, NeedsPivotMigration = true,
@@ -1123,12 +1643,17 @@ local RBXLImporter = (function()
         local PRIO = {Name = -100, MeshId = -50, MeshContent = -50, InitialSize = -40, Font = -5, BrickColor = -5, FontFace = 5, Color3uint8 = 5}
 
         local function decodeAttributes(bytes)
-            local out, len = {}, #bytes; if len < 4 then return out end
+            local out, len = {}, #bytes
+            if len < 4 then return out end
             local buf = buffer.fromstring(bytes)
             pcall(function()
-                local p = 0; local count = readu32(buf, p); p = p + 4
+                local p = 0
+                local count = readu32(buf, p); p = p + 4
                 for _ = 1, count do
-                    local kl = readu32(buf, p); p = p + 4; local key = readstring(buf, p, kl); p = p + kl; local tid = readu8(buf, p); p = p + 1; local val
+                    local kl = readu32(buf, p); p = p + 4
+                    local key = readstring(buf, p, kl); p = p + kl
+                    local tid = readu8(buf, p); p = p + 1
+                    local val
                     if tid == 2 then local l = readu32(buf, p); val = readstring(buf, p + 4, l); p = p + 4 + l
                     elseif tid == 3 then val = readu8(buf, p) ~= 0; p = p + 1
                     elseif tid == 5 then val = readf32(buf, p); p = p + 4
@@ -1140,11 +1665,23 @@ local RBXLImporter = (function()
                     elseif tid == 16 then val = Vector2.new(readf32(buf, p), readf32(buf, p + 4)); p = p + 8
                     elseif tid == 17 then val = Vector3.new(readf32(buf, p), readf32(buf, p + 4), readf32(buf, p + 8)); p = p + 12
                     elseif tid == 20 then
-                        local x, y, z = readf32(buf, p), readf32(buf, p + 4), readf32(buf, p + 8); local id = readu8(buf, p + 12); p = p + 13
-                        if id == 0 then val = CFrame.new(x, y, z, readf32(buf, p), readf32(buf, p + 4), readf32(buf, p + 8), readf32(buf, p + 12), readf32(buf, p + 16), readf32(buf, p + 20), readf32(buf, p + 24), readf32(buf, p + 28), readf32(buf, p + 32)); p = p + 36
-                        else local m = S.CF_IDS[id]; val = m and CFrame.new(x, y, z, m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8], m[9]) or CFrame.new(x, y, z) end
-                    elseif tid == 23 then local c = readu32(buf, p); p = p + 4; local kps = {}; for k = 1, c do kps[k] = NumberSequenceKeypoint.new(readf32(buf, p + 4), readf32(buf, p + 8), readf32(buf, p)); p = p + 12 end; val = NumberSequence.new(kps)
-                    elseif tid == 25 then local c = readu32(buf, p); p = p + 4; local kps = {}; for k = 1, c do kps[k] = ColorSequenceKeypoint.new(readf32(buf, p + 4), Color3.new(readf32(buf, p + 8), readf32(buf, p + 12), readf32(buf, p + 16))); p = p + 20 end; val = ColorSequence.new(kps)
+                        local x, y, z = readf32(buf, p), readf32(buf, p + 4), readf32(buf, p + 8)
+                        local id = readu8(buf, p + 12); p = p + 13
+                        if id == 0 then
+                            val = CFrame.new(x, y, z, readf32(buf, p), readf32(buf, p + 4), readf32(buf, p + 8), readf32(buf, p + 12), readf32(buf, p + 16), readf32(buf, p + 20), readf32(buf, p + 24), readf32(buf, p + 28), readf32(buf, p + 32))
+                            p = p + 36
+                        else
+                            local m = S.CF_IDS[id]
+                            val = m and CFrame.new(x, y, z, m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8], m[9]) or CFrame.new(x, y, z)
+                        end
+                    elseif tid == 23 then
+                        local c = readu32(buf, p); p = p + 4; local kps = {}
+                        for k = 1, c do kps[k] = NumberSequenceKeypoint.new(readf32(buf, p + 4), readf32(buf, p + 8), readf32(buf, p)); p = p + 12 end
+                        val = NumberSequence.new(kps)
+                    elseif tid == 25 then
+                        local c = readu32(buf, p); p = p + 4; local kps = {}
+                        for k = 1, c do kps[k] = ColorSequenceKeypoint.new(readf32(buf, p + 4), Color3.new(readf32(buf, p + 8), readf32(buf, p + 12), readf32(buf, p + 16))); p = p + 20 end
+                        val = ColorSequence.new(kps)
                     elseif tid == 27 then val = NumberRange.new(readf32(buf, p), readf32(buf, p + 4)); p = p + 8
                     elseif tid == 28 then val = Rect.new(readf32(buf, p), readf32(buf, p + 4), readf32(buf, p + 8), readf32(buf, p + 12)); p = p + 16
                     else return end
@@ -1154,92 +1691,194 @@ local RBXLImporter = (function()
             return out
         end
 
-        function S.slApplyProps(inst)
-            if not inst then return end
-            local ok, isPart = pcall(inst.IsA, inst, "BasePart")
-            if ok and isPart then
-                pcall(setter, inst, "Anchored", true)
-                pcall(setter, inst, "CastShadow", false)
-            end
-        end
-
         function S.newCtx(opts)
             return {
                 opts = opts or {}, fail = {}, failList = {}, enumCache = {}, typeCache = {}, classInfo = {},
-                stats = {created = 0, merged = 0, placeholders = 0, propsSet = 0, propsFailed = 0, scripts = 0, scriptsDirect = 0, srcBytes = 0, tags = 0, attrs = 0, meshes = 0, slSynced = 0},
+                stats = {created = 0, merged = 0, placeholders = 0, propsSet = 0, propsFailed = 0, scripts = 0, tags = 0, attrs = 0, meshes = 0},
                 refI = {}, refN = {}, refK = {}, nref = 0, ssI = {}, ssN = {}, ssK = {}, nss = 0,
-                meshTemplates = {}, groups = {}, scriptQ = {}, slTemplates = {}, assets = {}, sl = nil, placeholdersByClass = {},
+                unanchored = {}, meshTemplates = {}, groups = {}, scriptQ = {}, slTemplates = {}, assets = {}, sl = nil, fallbackServices = {}, placeholdersByClass = {},
             }
         end
 
         function S.noteFail(ctx, className, name, err)
-            local key = className .. "." .. name; local f = ctx.fail[key]; ctx.stats.propsFailed = ctx.stats.propsFailed + 1
+            local key = className .. "." .. name
+            local f = ctx.fail[key]
+            ctx.stats.propsFailed = ctx.stats.propsFailed + 1
             if f then f.n = f.n + 1; return end
-            err = tostring(err or "?"); if #err > 110 then err = string.sub(err, 1, 110) .. "..." end
-            f = {n = 1, err = err, key = key}; ctx.fail[key] = f; ctx.failList[#ctx.failList + 1] = f
+            err = tostring(err or "?")
+            if #err > 110 then err = string.sub(err, 1, 110) .. "..." end
+            f = {n = 1, err = err, key = key}
+            ctx.fail[key] = f; ctx.failList[#ctx.failList + 1] = f
         end
 
         function S.classInfo(ctx, className, inst)
-            local ci = ctx.classInfo[className]; if ci then return ci end
+            local ci = ctx.classInfo[className]
+            if ci then return ci end
             local function isa(c) local ok, r = pcall(inst.IsA, inst, c); return ok and r == true end
             ci = {class = className, plans = {}, part = isa("BasePart"), script = isa("LuaSourceContainer"), model = isa("Model")}
-            ctx.classInfo[className] = ci; return ci
+            ctx.classInfo[className] = ci
+            return ci
         end
 
         local function planFor(ci, pname)
-            local p = ci.plans[pname]; if p then return p end
+            local p = ci.plans[pname]
+            if p then return p end
             p = {name = pname, prio = PRIO[pname] or 0}
-            if SKIP[pname] or pname == "Source" then p.skip = true
-            elseif pname == "Anchored" and ci.part then p.special = "force_anchor"
-            elseif pname == "CastShadow" and ci.part then p.special = "force_shadow_off"
+            if SKIP[pname] then p.skip = true
             elseif pname == "Tags" then p.special = "tags"
             elseif pname == "AttributesSerialize" then p.special = "attrs"
+            elseif pname == "Source" and ci.script then p.special = "source"
             elseif (pname == "MeshId" or pname == "MeshContent") and ci.class == "MeshPart" then p.special = "meshid"
             elseif pname == "CollisionGroup" and ci.part then p.special = "collision"
             elseif ci.part and ALIAS_PART[pname] then p.name = ALIAS_PART[pname]
             elseif ci.model and ALIAS_MODEL[pname] then p.name = ALIAS_MODEL[pname] end
-            ci.plans[pname] = p; return p
+            ci.plans[pname] = p
+            return p
         end
 
-        local function currentValue(inst, name)
-            local ok, cur = pcall(getter, inst, name); if ok then return true, cur end
-            local gh = hget(); if gh then local ok2, v = pcall(gh, inst, name); if ok2 then return true, v end end
+        local function currentValue(ctx, inst, name)
+            local ok, cur = pcall(getter, inst, name)
+            if ok then return true, cur end
+            local gh = hget()
+            if gh then local ok2, v = pcall(gh, inst, name); if ok2 then return true, v end end
             return false
         end
 
         local function enumItem(ctx, inst, className, name, num)
-            local key = className .. "." .. name; local info = ctx.enumCache[key]
+            local key = className .. "." .. name
+            local info = ctx.enumCache[key]
             if info == nil then
-                info = false; local ok, cur = currentValue(inst, name)
-                if ok and typeof(cur) == "EnumItem" then local map = {}; for _, it in ipairs(cur.EnumType:GetEnumItems()) do map[it.Value] = it end; info = {map = map}
-                else local oke, items = pcall(function() return Enum[name]:GetEnumItems() end); if oke and type(items) == "table" then local map = {}; for _, it in ipairs(items) do map[it.Value] = it end; info = {map = map} end end
+                info = false
+                local ok, cur = currentValue(ctx, inst, name)
+                if ok and typeof(cur) == "EnumItem" then
+                    local map = {}; for _, it in ipairs(cur.EnumType:GetEnumItems()) do map[it.Value] = it end
+                    info = {map = map}
+                else
+                    local oke, items = pcall(function() return Enum[name]:GetEnumItems() end)
+                    if oke and type(items) == "table" then
+                        local map = {}; for _, it in ipairs(items) do map[it.Value] = it end
+                        info = {map = map}
+                    end
+                end
                 ctx.enumCache[key] = info
             end
             return info and info.map[num] or nil
         end
 
         local function propType(ctx, inst, className, name)
-            local key = className .. "." .. name; local t = ctx.typeCache[key]
-            if t == nil then local ok, cur = currentValue(inst, name); t = ok and typeof(cur) or false; ctx.typeCache[key] = t end
+            local key = className .. "." .. name
+            local t = ctx.typeCache[key]
+            if t == nil then local ok, cur = currentValue(ctx, inst, name); t = ok and typeof(cur) or false; ctx.typeCache[key] = t end
             return t
+        end
+
+        local function srcFn(name)
+            local f = S.X[name]
+            if type(f) == "function" then return f end
+            return S.fn and S.fn(name) or nil
+        end
+
+        local function srcReadBack(inst, src)
+            local okr, got = pcall(function() return inst.Source end)
+            if not okr then local gh = hget(); if gh then okr, got = pcall(gh, inst, "Source") end end
+            return okr and type(got) == "string" and (got == src) or nil
+        end
+
+        local function srcAssignOnce(inst, src)
+            if pcall(setter, inst, "Source", src) then return "langsung" end
+            local shs = hset()
+            if shs and pcall(shs, inst, "Source", src) then return "sethiddenproperty" end
+            local ssc = srcFn("setscriptable")
+            if ssc then
+                local okS, was = pcall(ssc, inst, "Source", true)
+                if okS then
+                    local okA = pcall(setter, inst, "Source", src)
+                    if was == false then pcall(ssc, inst, "Source", false) end
+                    if okA then return "setscriptable" end
+                end
+            end
+            return nil
+        end
+
+        local function forceSource(inst, src, memo)
+            local firstHow, how = nil, srcAssignOnce(inst, src)
+            if how then
+                local v = srcReadBack(inst, src)
+                if v ~= false then return how, v end
+                firstHow = how
+            end
+            if memo and memo.fails >= 8 then return firstHow, firstHow and false or nil end
+            local gi = srcFn("getthreadidentity") or srcFn("get_thread_identity") or srcFn("getidentity")
+            local si = srcFn("setthreadidentity") or srcFn("set_thread_identity") or srcFn("setidentity")
+            if si then
+                local okG, old = false, nil
+                if gi then okG, old = pcall(gi) end
+                local ids, seen = {}, {}
+                if memo and memo.id then ids[1] = memo.id; seen[memo.id] = true end
+                for _, id in ipairs({8, 7, 6, 5, 4}) do if not seen[id] then ids[#ids + 1] = id; seen[id] = true end end
+                local picked, pickedV, pickedId
+                for _, id in ipairs(ids) do
+                    if pcall(si, id) then
+                        local h = srcAssignOnce(inst, src)
+                        if h then
+                            local v = srcReadBack(inst, src)
+                            if v ~= false then picked, pickedV, pickedId = h .. "+identity" .. id, v, id; break end
+                            firstHow = firstHow or (h .. "+identity" .. id)
+                        end
+                    end
+                end
+                if okG and type(old) == "number" then pcall(si, old) end
+                if picked then if memo then memo.id = pickedId end; return picked, pickedV end
+            end
+            return firstHow, firstHow and false or nil
+        end
+
+        local function writeSource(ctx, inst, src)
+            S.store()[inst] = src
+            ctx.stats.srcBytes = (ctx.stats.srcBytes or 0) + #src
+            ctx.srcMemo = ctx.srcMemo or {fails = 0}
+            local how, verified = forceSource(inst, src, ctx.srcMemo)
+            ctx.srcMemo.fails = (how == nil or verified == false) and (ctx.srcMemo.fails + 1) or 0
+            local direct = how ~= nil
+            ctx.stats.scripts = ctx.stats.scripts + 1
+            if direct then ctx.stats.scriptsDirect = (ctx.stats.scriptsDirect or 0) + 1 end
+            ctx.scriptQ[#ctx.scriptQ + 1] = inst
+            if not direct and not ctx.sl then
+                S.noteFail(ctx, inst.ClassName, "Source", "tersimpan di ScriptStore")
+            end
         end
 
         local function setMeshId(ctx, inst, value)
             if value == nil or value == "" then return inst end
-            if ctx.meshDirect ~= false then if pcall(setter, inst, "MeshId", value) then ctx.meshDirect = true; ctx.stats.meshes = ctx.stats.meshes + 1; return inst end; if ctx.meshDirect == nil then ctx.meshDirect = false end end
-            local sh0 = hset(); if ctx.meshHidden ~= false and sh0 then if pcall(sh0, inst, "MeshId", value) then ctx.meshHidden = true; ctx.stats.meshes = ctx.stats.meshes + 1; return inst end; ctx.meshHidden = false end
+            if ctx.meshDirect ~= false then
+                if pcall(setter, inst, "MeshId", value) then ctx.meshDirect = true; ctx.stats.meshes = ctx.stats.meshes + 1; return inst end
+                if ctx.meshDirect == nil then ctx.meshDirect = false end
+            end
+            local sh0 = hset()
+            if ctx.meshHidden ~= false and sh0 then
+                if pcall(sh0, inst, "MeshId", value) then ctx.meshHidden = true; ctx.stats.meshes = ctx.stats.meshes + 1; return inst end
+                ctx.meshHidden = false
+            end
             local tpl = ctx.meshTemplates[value]
             if tpl == nil then
-                tpl = false; local okS, svc = pcall(game.GetService, game, "AssetService")
+                tpl = false
+                local okS, svc = pcall(game.GetService, game, "AssetService")
                 if okS and svc then
                     local ok, mp = pcall(svc.CreateMeshPartAsync, svc, value)
-                    if not ok and Content and Content.fromUri then local okc, ct = pcall(Content.fromUri, value); if okc then ok, mp = pcall(svc.CreateMeshPartAsync, svc, ct) end end
+                    if not ok and Content and Content.fromUri then
+                        local okc, ct = pcall(Content.fromUri, value)
+                        if okc then ok, mp = pcall(svc.CreateMeshPartAsync, svc, ct) end
+                    end
                     if ok and mp then tpl = mp end
                 end
                 ctx.meshTemplates[value] = tpl
             end
-            if tpl then local ok, c = pcall(tpl.Clone, tpl); if ok and c then pcall(inst.Destroy, inst); ctx.stats.meshes = ctx.stats.meshes + 1; return c end end
-            S.noteFail(ctx, "MeshPart", "MeshId", "tidak bisa diatur"); return inst
+            if tpl then
+                local ok, c = pcall(tpl.Clone, tpl)
+                if ok and c then pcall(inst.Destroy, inst); ctx.stats.meshes = ctx.stats.meshes + 1; return c end
+            end
+            S.noteFail(ctx, "MeshPart", "MeshId", "tidak bisa diatur")
+            return inst
         end
         S.setMeshId = setMeshId
 
@@ -1247,10 +1886,19 @@ local RBXLImporter = (function()
             local ok, err = pcall(setter, inst, name, value)
             if ok then ctx.stats.propsSet = ctx.stats.propsSet + 1; return true end
             local tv = typeof(value)
-            if tv == "string" and Content and Content.fromUri then local okc, ct = pcall(Content.fromUri, value); if okc and pcall(setter, inst, name, ct) then ctx.stats.propsSet = ctx.stats.propsSet + 1; return true end
-            elseif tv == "Content" then local okc, uri = pcall(function() return value.Uri end); if okc and type(uri) == "string" and pcall(setter, inst, name, uri) then ctx.stats.propsSet = ctx.stats.propsSet + 1; return true end end
+            if tv == "string" and Content and Content.fromUri then
+                local okc, ct = pcall(Content.fromUri, value)
+                if okc and pcall(setter, inst, name, ct) then ctx.stats.propsSet = ctx.stats.propsSet + 1; return true end
+            elseif tv == "Content" then
+                local okc, uri = pcall(function() return value.Uri end)
+                if okc and type(uri) == "string" and pcall(setter, inst, name, uri) then ctx.stats.propsSet = ctx.stats.propsSet + 1; return true end
+            end
             local sh, herr = hset()
-            if sh then local okh, e2 = pcall(sh, inst, name, value); if okh then ctx.stats.propsSet = ctx.stats.propsSet + 1; return true end; herr = e2 end
+            if sh then
+                local okh, e2 = pcall(sh, inst, name, value)
+                if okh then ctx.stats.propsSet = ctx.stats.propsSet + 1; return true end
+                herr = e2
+            end
             S.noteFail(ctx, className, name, tostring(err) .. (sh and (" | " .. tostring(herr)) or ""))
             return false
         end
@@ -1258,39 +1906,84 @@ local RBXLImporter = (function()
         local plansTmp = {}
         function S.applyProps(ctx, inst, ci, names, kinds, vals, n, isXml, skipName)
             local className = ci.class
-            local anyPrio = false; for i = 1, n do local p = planFor(ci, names[i]); plansTmp[i] = p; if p.prio ~= 0 then anyPrio = true end end
+            local skipScripts = (ctx.opts.Scripts == false)
+            if ci.script then ctx.stats.scriptNodes = (ctx.stats.scriptNodes or 0) + 1 end
+            local anyPrio = false
+            for i = 1, n do local p = planFor(ci, names[i]); plansTmp[i] = p; if p.prio ~= 0 then anyPrio = true end end
             for stage = 1, (anyPrio and 3 or 1) do
                 for i = 1, n do
                     local p, pr = plansTmp[i], plansTmp[i].prio
                     local run = (not anyPrio) or (stage == 1 and pr < 0) or (stage == 2 and pr == 0) or (stage == 3 and pr > 0)
                     if run and not p.skip and not (skipName and p.name == "Name") then
                         local kind, value, special = kinds[i], vals[i], p.special
-                        if special == "force_anchor" then
-                            if pcall(setter, inst, "Anchored", true) then ctx.stats.propsSet = ctx.stats.propsSet + 1 end
-                        elseif special == "force_shadow_off" then
-                            if pcall(setter, inst, "CastShadow", false) then ctx.stats.propsSet = ctx.stats.propsSet + 1 end
-                        elseif kind == "Referent" then if value ~= nil and value ~= -1 and value ~= "null" and value ~= "" then local k = ctx.nref + 1; ctx.nref = k; ctx.refI[k], ctx.refN[k], ctx.refK[k] = inst, p.name, value end
-                        elseif kind == "SharedString" and isXml then local k = ctx.nss + 1; ctx.nss = k; ctx.ssI[k], ctx.ssN[k], ctx.ssK[k] = inst, p.name, value
-                        elseif special == "tags" then if type(value) == "string" then local tp, tlen = 1, #value; while tp <= tlen do local z = string.find(value, "\0", tp, true); local piece = z and string.sub(value, tp, z - 1) or string.sub(value, tp); tp = z and (z + 1) or (tlen + 1); if piece ~= "" and pcall(inst.AddTag, inst, piece) then ctx.stats.tags = ctx.stats.tags + 1 end end end
-                        elseif special == "attrs" then if type(value) == "string" then for _, kv in ipairs(decodeAttributes(value)) do if pcall(inst.SetAttribute, inst, kv[1], kv[2]) then ctx.stats.attrs = ctx.stats.attrs + 1 end end end
-                        elseif special == "collision" then if type(value) == "string" then local ok = pcall(setter, inst, "CollisionGroup", value); if not ok and not ctx.groups[value] then ctx.groups[value] = true; pcall(function() game:GetService("PhysicsService"):RegisterCollisionGroup(value) end); ok = pcall(setter, inst, "CollisionGroup", value) end; if ok then ctx.stats.propsSet = ctx.stats.propsSet + 1 else S.noteFail(ctx, className, "CollisionGroup", "grup tidak terdaftar") end end
-                        elseif special == "meshid" then local uri = value; if typeof(value) == "Content" then local okU, u = pcall(function() return value.Uri end); uri = okU and u or nil end; if type(uri) == "string" and uri ~= "" then if ctx.sl then S.collectAsset(ctx, "MeshPart", "MeshId", uri) end; inst = setMeshId(ctx, inst, uri) end
+                        if kind == "Referent" then
+                            if value ~= nil and value ~= -1 and value ~= "null" and value ~= "" then
+                                local k = ctx.nref + 1; ctx.nref = k; ctx.refI[k], ctx.refN[k], ctx.refK[k] = inst, p.name, value
+                            end
+                        elseif kind == "SharedString" and isXml then
+                            local k = ctx.nss + 1; ctx.nss = k; ctx.ssI[k], ctx.ssN[k], ctx.ssK[k] = inst, p.name, value
+                        elseif special == "tags" then
+                            if type(value) == "string" then
+                                local tp, tlen = 1, #value
+                                while tp <= tlen do
+                                    local z = string.find(value, "\0", tp, true)
+                                    local piece = z and string.sub(value, tp, z - 1) or string.sub(value, tp)
+                                    tp = z and (z + 1) or (tlen + 1)
+                                    if piece ~= "" and pcall(inst.AddTag, inst, piece) then ctx.stats.tags = ctx.stats.tags + 1 end
+                                end
+                            end
+                        elseif special == "attrs" then
+                            if type(value) == "string" then
+                                for _, kv in ipairs(decodeAttributes(value)) do
+                                    if pcall(inst.SetAttribute, inst, kv[1], kv[2]) then ctx.stats.attrs = ctx.stats.attrs + 1 end
+                                end
+                            end
+                        elseif special == "source" then
+                            if not skipScripts and type(value) == "string" then writeSource(ctx, inst, value) end
+                        elseif special == "collision" then
+                            if type(value) == "string" then
+                                local ok = pcall(setter, inst, "CollisionGroup", value)
+                                if not ok and not ctx.groups[value] then
+                                    ctx.groups[value] = true
+                                    pcall(function() game:GetService("PhysicsService"):RegisterCollisionGroup(value) end)
+                                    ok = pcall(setter, inst, "CollisionGroup", value)
+                                end
+                                if ok then ctx.stats.propsSet = ctx.stats.propsSet + 1 else S.noteFail(ctx, className, "CollisionGroup", "grup tidak terdaftar") end
+                            end
+                        elseif special == "meshid" then
+                            local uri = value
+                            if typeof(value) == "Content" then local okU, u = pcall(function() return value.Uri end); uri = okU and u or nil end
+                            if type(uri) == "string" and uri ~= "" then
+                                if ctx.sl then S.collectAsset(ctx, "MeshPart", "MeshId", uri) end
+                                inst = setMeshId(ctx, inst, uri)
+                            end
                         else
                             local name = p.name
-                            if value == S.NIL then if kind == "PhysicalProperties" then if pcall(setter, inst, name, nil) then ctx.stats.propsSet = ctx.stats.propsSet + 1 end end
+                            if value == S.NIL then
+                                if kind == "PhysicalProperties" then
+                                    if pcall(setter, inst, name, nil) then ctx.stats.propsSet = ctx.stats.propsSet + 1 end
+                                end
                             else
                                 local ok = true
-                                if kind == "Enum" then local item = enumItem(ctx, inst, className, name, value); if item == nil then ok = false; S.noteFail(ctx, className, name, "enum tidak dikenal") else value = item end
-                                elseif isXml and kind == "Int32" then local t = propType(ctx, inst, className, name); if t == "BrickColor" then local okb, bc = pcall(BrickColor.new, value); if okb then value = bc end elseif t == "EnumItem" then local item = enumItem(ctx, inst, className, name, value); if item then value = item end end
-                                elseif isXml and kind == "BrickColor" then local okb, bc = pcall(BrickColor.new, value); if okb then value = bc end end
-                                if ok then local rawV = value; if setProp(ctx, inst, className, name, value) and ctx.sl then S.collectAsset(ctx, className, name, rawV) end end
+                                if kind == "Enum" then
+                                    local item = enumItem(ctx, inst, className, name, value)
+                                    if item == nil then ok = false; S.noteFail(ctx, className, name, "enum tidak dikenal") else value = item end
+                                elseif isXml and kind == "Int32" then
+                                    local t = propType(ctx, inst, className, name)
+                                    if t == "BrickColor" then local okb, bc = pcall(BrickColor.new, value); if okb then value = bc end
+                                    elseif t == "EnumItem" then local item = enumItem(ctx, inst, className, name, value); if item then value = item end end
+                                elseif isXml and kind == "BrickColor" then
+                                    local okb, bc = pcall(BrickColor.new, value); if okb then value = bc end
+                                end
+                                if ok then
+                                    local rawV = value
+                                    if setProp(ctx, inst, className, name, value) and ctx.sl then S.collectAsset(ctx, className, name, rawV) end
+                                    if ctx.repair and S.repairAsset then inst = S.repairAsset(ctx, inst, className, name, rawV, kind) end
+                                end
                             end
                         end
                     end
                 end
-            end
-            if ci.part then
-                S.slApplyProps(inst)
             end
             return inst
         end
@@ -1298,6 +1991,32 @@ local RBXLImporter = (function()
     end
 
     do
+        local SL_ASSET = {Script = "InsertScriptScript", LocalScript = "InsertLocalScriptLocalScript", ModuleScript = "InsertModuleScriptModuleScript"}
+        local HOOK_VERSION = "9.7"
+
+        function S.truncSet()
+            S._trunc = S._trunc or setmetatable({}, {__mode = "k"})
+            return S._trunc
+        end
+
+        function S.fn(name)
+            local f = S.X[name]
+            if type(f) == "function" then return f end
+            local okg, g = pcall(function() return getgenv and getgenv() end)
+            if okg and type(g) == "table" and type(g[name]) == "function" then return g[name] end
+            if type(_G[name]) == "function" then return _G[name] end
+            return nil
+        end
+
+        function S.store()
+            local host = (type(ENV) == "table" and ENV) or _G
+            local ok, cur = pcall(rawget, host, "ScriptStore")
+            if ok and type(cur) == "table" then return cur end
+            local t = setmetatable({}, {__mode = "k"})
+            pcall(rawset, host, "ScriptStore", t)
+            return t
+        end
+
         function S.slEnv()
             local ok, env = pcall(function()
                 local rs = game:GetService("ReplicatedStorage")
@@ -1308,8 +2027,149 @@ local RBXLImporter = (function()
             return ok and env or nil
         end
 
-        function S.phaseScripts() end
-        function S.installHooks() return {namecall = false, require = false, skipped = true, sourceDisabled = true} end
+        local function setTextSafe(obj, text)
+            local ok = pcall(function() obj.Text = text end)
+            pcall(function() obj.ContentText = text end)
+            return ok
+        end
+
+        local function injectOne(ctx, env, scr, text)
+            local existing = scr:FindFirstChild("SL_CodeTextBox")
+            if existing then
+                setTextSafe(existing, text)
+                return "ok"
+            end
+            local okc, tb = pcall(Instance.new, "TextBox")
+            if okc and tb then
+                pcall(function()
+                    tb.Name = "SL_CodeTextBox"; tb.Visible = false; tb.MultiLine = true; tb.ClearTextOnFocus = false; tb.Text = text; tb.Parent = scr
+                end)
+                return "plain"
+            end
+            return "fail"
+        end
+
+        function S.phaseScripts(ctx, progressFn)
+            local q, n = ctx.scriptQ, #ctx.scriptQ
+            if n == 0 then return end
+            local reg, env = S.store(), ctx.sl
+            for i = 1, n do
+                local scr = q[i]; local text = reg[scr]
+                if scr and text and env then
+                    local r = injectOne(ctx, env, scr, text)
+                    if r == "ok" then ctx.stats.slInjected = (ctx.stats.slInjected or 0) + 1
+                    elseif r == "plain" then ctx.stats.slPlain = (ctx.stats.slPlain or 0) + 1 end
+                end
+                if i % 5 == 0 then if progressFn then progressFn(i, n) end; S.pace() end
+            end
+            ctx.scriptQ = {}
+        end
+
+        local function ownerOf(reg, caller)
+            local cur = caller
+            for _ = 1, 8 do
+                if typeof(cur) ~= "Instance" then return nil end
+                local src = reg[cur]
+                if type(src) == "string" then return cur, src end
+                local okp, par = pcall(function() return cur.Parent end)
+                if not okp then return nil end
+                cur = par
+            end
+        end
+
+        local function candidates(reg, target)
+            local list = {}
+            for obj, src in pairs(reg) do
+                if typeof(obj) == "Instance" then
+                    local okk, key = pcall(function() return obj.ClassName .. obj.Name end)
+                    if okk and key == target and type(src) == "string" then list[#list + 1] = obj end
+                end
+            end
+            return list
+        end
+
+        function S.lookupSource(target, caller)
+            local reg = S.store()
+            local obj, src = ownerOf(reg, caller)
+            if obj then return src end
+            for _, o in ipairs(candidates(reg, target)) do
+                local s2 = reg[o]; if type(s2) == "string" and s2 ~= "" then return s2 end
+            end
+        end
+
+        function S.saveSource(target, newSource, caller)
+            local reg = S.store()
+            local obj = ownerOf(reg, caller) or candidates(reg, target)[1]
+            if not obj then return false end
+            reg[obj] = newSource
+            return true
+        end
+
+        local moduleCache = setmetatable({}, {__mode = "k"})
+        function S.requireModule(module)
+            local src = S.store()[module]
+            if type(src) ~= "string" or src == "" then return false end
+            local st = moduleCache[module]
+            if st then if st.loading then error("Requested module was required recursively", 2) end; return true, st.value end
+            local ls = loadstring
+            if not ls then return false end
+            local f = ls(src, "@" .. tostring(module.Name))
+            if not f then return false end
+            pcall(function()
+                local base = (getfenv and getfenv(f)) or _G
+                setfenv(f, setmetatable({script = module}, {__index = base}))
+            end)
+            st = {loading = true}; moduleCache[module] = st
+            local okR, res = pcall(f)
+            if not okR then moduleCache[module] = nil; error(tostring(res), 0) end
+            st.loading = false; st.value = res
+            return true, res
+        end
+
+        function S.installHooks()
+            local status = {namecall = false, require = false, skipped = false}
+            local okg, g = pcall(function() return getgenv and getgenv() end)
+            local genv = (okg and type(g) == "table") and g or nil
+            if genv and (genv.__RIZA_IMPORTER_HOOKED or genv.__RBXM_GEN_SL_HOOKED == HOOK_VERSION) then status.skipped = true; return status end
+            if genv then genv.__RBXM_GEN_SL_HOOKED = HOOK_VERSION end
+            local hookmeta, getnm, checkc, newcc, getcs = S.fn("hookmetamethod"), S.fn("getnamecallmethod"), S.fn("checkcaller"), S.fn("newcclosure"), S.fn("getcallingscript")
+            if hookmeta and getnm then
+                local old
+                local function handler(self, ...)
+                    if getnm() == "InvokeServer" and (not checkc or not checkc()) then
+                        local okn, nm = pcall(function() return self.Name end)
+                        if okn and (nm == "GetScriptSourceServerFunction" or nm == "SaveScriptSourceServerFunction") then
+                            local args = {...}
+                            local caller = getcs and select(2, pcall(getcs)) or nil
+                            if nm == "GetScriptSourceServerFunction" then
+                                local src = S.lookupSource(tostring(args[1]), caller); if src then return src end
+                            else S.saveSource(tostring(args[1]), tostring(args[2]), caller) end
+                        end
+                    end
+                    return old(self, ...)
+                end
+                local wrapped = handler
+                if newcc then local okw, w = pcall(newcc, handler); if okw and w then wrapped = w end end
+                local okh, res = pcall(hookmeta, game, "__namecall", wrapped)
+                if okh then old = res; status.namecall = true end
+            end
+            local hookfn = S.fn("hookfunction")
+            if hookfn then
+                local getrenv = S.fn("getrenv")
+                status.require = pcall(function()
+                    local target = (getrenv and getrenv() or {}).require or require
+                    local oldRequire
+                    oldRequire = hookfn(target, function(module, ...)
+                        if typeof(module) == "Instance" and module:IsA("ModuleScript") then
+                            local handled, result = S.requireModule(module)
+                            if handled then return result end
+                        end
+                        return oldRequire(module, ...)
+                    end)
+                end)
+            end
+            return status
+        end
 
         local ASSET_RULES = {
             MeshPart = {MeshId = true, TextureID = true, MeshContent = true, TextureContent = true},
@@ -1319,6 +2179,7 @@ local RBXLImporter = (function()
             CharacterMesh = {OverlayTextureId = true, OverlayTextureContent = true},
             UnionOperation = {AssetId = true, Content = true}, PartOperation = {AssetId = true, Content = true},
         }
+        function S.assetRule(className) return ASSET_RULES[className] end
         function S.collectAsset(ctx, className, propName, value)
             if not ctx.sl then return end
             if typeof(value) == "Content" then local okU, u = pcall(function() return value.Uri end); value = okU and u or nil end
@@ -1330,9 +2191,11 @@ local RBXLImporter = (function()
             end
         end
         function S.phaseAssets(ctx, progressFn)
-            local env = ctx.sl; if not env or not env.serverFuncs then return end
+            local env = ctx.sl
+            if not env or not env.serverFuncs then return end
             local ids = {}; for id in pairs(ctx.assets) do ids[#ids + 1] = id end
-            table.sort(ids); local n = #ids; if n == 0 then return end
+            table.sort(ids)
+            local n = #ids; if n == 0 then return end
             local BATCH, i = 6, 1
             while i <= n do
                 local pending, last = 0, math.min(i + BATCH - 1, n)
@@ -1343,19 +2206,23 @@ local RBXLImporter = (function()
                         pending = pending - 1; ctx.stats.assetsLoaded = (ctx.stats.assetsLoaded or 0) + 1
                     end)
                 end
-                local t0 = os.clock(); while pending > 0 and os.clock() - t0 < 6 do S.pace(true) end
-                i = last + 1; if progressFn then progressFn(math.min(i - 1, n), n) end
+                local t0 = os.clock()
+                while pending > 0 and os.clock() - t0 < 6 do S.pace(true) end
+                i = last + 1
+                if progressFn then progressFn(math.min(i - 1, n), n) end
             end
             ctx.assets = {}
         end
     end
 
     do
-        local clock, sub, format, concat = os.clock, string.sub, string.format, table.concat
+        local clock, sub, format, concat, sort = os.clock, string.sub, string.format, table.concat, table.sort
         local CANCEL = {}; S.CANCEL = CANCEL
         local SCRIPT_CLASSES = {Script = true, LocalScript = true, ModuleScript = true}
         local IGNORE_SERVICES = {Players = true, NetworkClient = true, NetworkServer = true, CoreGui = true, CorePackages = true, RobloxPluginGuiService = true, Visit = true, DataModel = true, LogService = true, Stats = true}
+        local PROTECTED_CLASSES = {Terrain = true, Camera = true}
         local function setterP(i, n, v) i[n] = v end
+        local function getterP(i, n) return i[n] end
         local sess = nil
 
         function S.pace(force)
@@ -1385,20 +2252,35 @@ local RBXLImporter = (function()
             if ok and inst then return inst, "new" end
             if parentLive then local okf, ex = pcall(parentLive.FindFirstChildOfClass, parentLive, className); if okf and ex then return ex, "merged" end end
             local okp, ph = pcall(Instance.new, "Folder")
-            if okp and ph then pcall(ph.SetAttribute, ph, "RBXLImporter_OriginalClass", className); ctx.placeholdersByClass[className] = (ctx.placeholdersByClass[className] or 0) + 1; return ph, "placeholder" end
+            if okp and ph then
+                pcall(ph.SetAttribute, ph, "RBXLImporter_OriginalClass", className)
+                ctx.placeholdersByClass[className] = (ctx.placeholdersByClass[className] or 0) + 1
+                return ph, "placeholder"
+            end
             return nil, "fail"
         end
 
         local function dropClass(opts, className, parentIsRootWorkspace)
-            if opts.Scripts ~= true and SCRIPT_CLASSES[className] then return true end
+            if opts.Scripts == false and SCRIPT_CLASSES[className] then return true end
             if opts.Terrain == false and className == "Terrain" then return true end
             if className == "Camera" and parentIsRootWorkspace and not opts.ImportCamera then return true end
             return false
         end
 
+        local function postParts(ctx, inst, ci)
+            if not ci.part then return end
+            if ctx.opts.AnchorDuringLoad ~= false then
+                local okA, a = pcall(getterP, inst, "Anchored")
+                if okA and a == false and pcall(setterP, inst, "Anchored", true) then ctx.unanchored[#ctx.unanchored + 1] = inst end
+            end
+        end
+
         local function realize(ctx, g, idx, className, names, kinds, vals, n, isXml)
-            local parentIdx = g.parent[idx]; local mapped = g.inst[idx] ~= nil and g.live[idx] == true; local inst, mode
-            if mapped then inst, mode = g.inst[idx], "mapped"
+            local parentIdx = g.parent[idx]
+            local mapped = g.inst[idx] ~= nil and g.live[idx] == true
+            local inst, mode
+            if mapped then
+                inst, mode = g.inst[idx], "mapped"
             else
                 local parentLive = (parentIdx ~= 0 and g.live[parentIdx]) and g.inst[parentIdx] or nil
                 inst, mode = makeNode(ctx, className, parentLive)
@@ -1411,58 +2293,71 @@ local RBXLImporter = (function()
             local ci = S.classInfo(ctx, className, inst)
             local newInst = S.applyProps(ctx, inst, ci, names, kinds, vals, n, isXml, mode == "mapped" or mode == "merged")
             if newInst ~= inst then inst = newInst; g.inst[idx] = inst end
-            if ci.part then
-                S.slApplyProps(inst)
-            end
+            if mode == "new" then postParts(ctx, inst, ci) end
             ctx.classCounts[className] = (ctx.classCounts[className] or 0) + 1
-        end
-
-        local function phaseStudioLiteSync(ctx, g)
-            if not ctx.sl then return end
-            local synced, c = 0, 0
-            for idx, inst in pairs(g.inst) do
-                if not g.live[idx] and inst then
-                    local ok, isPart = pcall(inst.IsA, inst, "BasePart")
-                    if ok and isPart then
-                        S.slApplyProps(inst)
-                        synced = synced + 1
-                        c = c + 1
-                        if c % 150 == 0 then S.pace() end
-                    end
-                end
-            end
-            ctx.stats.slSynced = synced
         end
 
         local UNIT_MAX = 250
         local function computeSizes(g, roots)
             local size, order, n, stack, sp = {}, {}, 0, {}, 0
             for _, r in ipairs(roots) do sp = sp + 1; stack[sp] = r end
-            while sp > 0 do local x = stack[sp]; stack[sp] = nil; sp = sp - 1; n = n + 1; order[n] = x; local kids = g.kids[x]; if kids then for _, c in ipairs(kids) do if g.inst[c] and g.included[c] then sp = sp + 1; stack[sp] = c end end end end
-            for i = n, 1, -1 do local x, total = order[i], 1; local kids = g.kids[x]; if kids then for _, c in ipairs(kids) do local sc = size[c]; if sc then total = total + sc end end end; size[x] = total end
+            while sp > 0 do
+                local x = stack[sp]; stack[sp] = nil; sp = sp - 1; n = n + 1; order[n] = x
+                local kids = g.kids[x]
+                if kids then for _, c in ipairs(kids) do if g.inst[c] and g.included[c] then sp = sp + 1; stack[sp] = c end end end
+            end
+            for i = n, 1, -1 do
+                local x, total = order[i], 1
+                local kids = g.kids[x]
+                if kids then for _, c in ipairs(kids) do local sc = size[c]; if sc then total = total + sc end end end
+                size[x] = total
+            end
             return size, n
         end
 
         local function phaseAttach(ctx, g)
-            local opts = ctx.opts; local tasks, tpar, ttop, tp = {}, {}, {}, 0
+            local opts = ctx.opts
+            local tasks, tpar, ttop, tp = {}, {}, {}, 0
             local function push(idx, par, top) tp = tp + 1; tasks[tp], tpar[tp], ttop[tp] = idx, par, top end
-            local startList, rootsForSize, looseTarget = {}, {}, opts.Target or workspace
-            for _, r in ipairs(g.roots) do if g.included[r] and g.inst[r] then startList[#startList + 1] = {r, g.live[r] == true}; rootsForSize[#rootsForSize + 1] = r end end
+            local startList, rootsForSize = {}, {}
+            local looseTarget = opts.Target or workspace
+            for _, r in ipairs(g.roots) do
+                if g.included[r] and g.inst[r] then startList[#startList + 1] = {r, g.live[r] == true}; rootsForSize[#rootsForSize + 1] = r end
+            end
             local size, totalNodes = computeSizes(g, rootsForSize)
             local liveCount = 0; for _, e in ipairs(startList) do if g.live[e[1]] then liveCount = liveCount + 1 end end
             local total, done = math.max(1, totalNodes - liveCount), 0
-            local function pushChildren(idx, node, top) local kids = g.kids[idx]; if not kids then return end; for i = #kids, 1, -1 do local c = kids[i]; if g.included[c] and g.inst[c] then push(c, node, top) end end end
-            for i = #startList, 1, -1 do local r, isLive = startList[i][1], startList[i][2]; if isLive then pushChildren(r, g.inst[r], true) else push(r, looseTarget, true) end end
+            local function pushChildren(idx, node, top)
+                local kids = g.kids[idx]; if not kids then return end
+                for i = #kids, 1, -1 do local c = kids[i]; if g.included[c] and g.inst[c] then push(c, node, top) end end
+            end
+            for i = #startList, 1, -1 do
+                local r, isLive = startList[i][1], startList[i][2]
+                if isLive then pushChildren(r, g.inst[r], true) else push(r, looseTarget, true) end
+            end
             local counter = 0
             while tp > 0 do
-                local idx, par, top = tasks[tp], tpar[tp], ttop[tp]; tasks[tp], tpar[tp], ttop[tp] = nil, nil, nil; tp = tp - 1; local node = g.inst[idx]
+                local idx, par, top = tasks[tp], tpar[tp], ttop[tp]; tasks[tp], tpar[tp], ttop[tp] = nil, nil, nil; tp = tp - 1
+                local node = g.inst[idx]
                 if node then
                     if g.live[idx] then pushChildren(idx, node, false)
                     else
                         local sz = size[idx] or 1
                         if sz <= UNIT_MAX then
                             local stack, sp = {idx}, 1
-                            while sp > 0 do local x = stack[sp]; stack[sp] = nil; sp = sp - 1; local px, kids = g.inst[x], g.kids[x]; if kids then for _, c in ipairs(kids) do local ci = g.inst[c]; if ci and g.included[c] and not g.live[c] then pcall(setterP, ci, "Parent", px); sp = sp + 1; stack[sp] = c end end end end
+                            while sp > 0 do
+                                local x = stack[sp]; stack[sp] = nil; sp = sp - 1
+                                local px, kids = g.inst[x], g.kids[x]
+                                if kids then
+                                    for _, c in ipairs(kids) do
+                                        local ci = g.inst[c]
+                                        if ci and g.included[c] and not g.live[c] then
+                                            pcall(setterP, ci, "Parent", px)
+                                            sp = sp + 1; stack[sp] = c
+                                        end
+                                    end
+                                end
+                            end
                         end
                         pcall(setterP, node, "Parent", par)
                         if sz <= UNIT_MAX then done = done + sz else done = done + 1; pushChildren(idx, node, false) end
@@ -1477,8 +2372,10 @@ local RBXLImporter = (function()
         local function phaseRefs(ctx, g, resolve)
             local n = ctx.nref
             for k = 1, n do
-                local inst, name, key = ctx.refI[k], ctx.refN[k], ctx.refK[k]; local target = resolve(key)
-                if target then if pcall(setterP, inst, name, target) then ctx.stats.refsSet = (ctx.stats.refsSet or 0) + 1 end
+                local inst, name, key = ctx.refI[k], ctx.refN[k], ctx.refK[k]
+                local target = resolve(key)
+                if target then
+                    if pcall(setterP, inst, name, target) then ctx.stats.refsSet = (ctx.stats.refsSet or 0) + 1 end
                 else ctx.stats.refsMissing = (ctx.stats.refsMissing or 0) + 1 end
                 if k % 500 == 0 then progress("REF", 90 + 3 * (k / n), ""); S.pace() end
             end
@@ -1487,41 +2384,61 @@ local RBXLImporter = (function()
 
         local function phaseSharedStrings(ctx, ssMap)
             for k = 1, ctx.nss do
-                local inst, name, key = ctx.ssI[k], ctx.ssN[k], ctx.ssK[k]; local bytes = ssMap and ssMap[key]
+                local inst, name, key = ctx.ssI[k], ctx.ssN[k], ctx.ssK[k]
+                local bytes = ssMap and ssMap[key]
                 if bytes then S.setProp(ctx, inst, inst.ClassName, name, bytes) end
                 if k % 200 == 0 then S.pace() end
             end
             ctx.ssI, ctx.ssN, ctx.ssK, ctx.nss = {}, {}, {}, 0
         end
 
-        local function rootName(cls) if cls.isService then return cls.name end; return serviceInstance(cls.name, false) and cls.name or nil end
+        local function restoreAnchors(ctx)
+            local list, n = ctx.unanchored, #ctx.unanchored
+            for i = 1, n do pcall(setterP, list[i], "Anchored", false) end
+        end
+
+        local function rootName(cls)
+            if cls.isService then return cls.name end
+            return serviceInstance(cls.name, false) and cls.name or nil
+        end
 
         local function runBinary(ctx, model)
-            local opts = ctx.opts; local g = {parent = model.parent, kids = model.kids, roots = model.roots, inst = {}, live = {}, included = {}}
-            ctx.classCounts = {}; local serviceCounts = {}
+            local opts = ctx.opts
+            local g = {parent = model.parent, kids = model.kids, roots = model.roots, inst = {}, live = {}, included = {}}
+            ctx.classCounts = {}
+            local serviceCounts, ignored, missing = {}, {}, {}
             for _, r in ipairs(model.roots) do
-                local cls = model.nodeClass[r]; local svcName = rootName(cls); local selectName, svcInst
-                if svcName then svcInst = serviceInstance(svcName, false); if svcInst then selectName = svcName end
+                local cls = model.nodeClass[r]; local svcName = rootName(cls)
+                local selectName, svcInst
+                if svcName then
+                    svcInst = serviceInstance(svcName, false)
+                    if svcInst then selectName = svcName elseif IGNORE_SERVICES[svcName] then ignored[svcName] = true else missing[svcName] = true end
                 else selectName = "Workspace" end
                 if selectName then
                     if svcInst then g.inst[r] = svcInst; g.live[r] = true end
                     local stack, sp, isWs, count = {r}, 1, (selectName == "Workspace"), 0
-                    while sp > 0 do local x = stack[sp]; stack[sp] = nil; sp = sp - 1; g.included[x] = true; count = count + 1; local kids = model.kids[x]; if kids then for _, c in ipairs(kids) do if not dropClass(opts, model.nodeClass[c].name, x == r and isWs and svcInst ~= nil) then sp = sp + 1; stack[sp] = c end end end end
+                    while sp > 0 do
+                        local x = stack[sp]; stack[sp] = nil; sp = sp - 1; g.included[x] = true; count = count + 1
+                        local kids = model.kids[x]
+                        if kids then for _, c in ipairs(kids) do if not dropClass(opts, model.nodeClass[c].name, x == r and isWs and svcInst ~= nil) then sp = sp + 1; stack[sp] = c end end end
+                    end
                     serviceCounts[selectName] = (serviceCounts[selectName] or 0) + count - ((svcInst and 1) or 0)
                 end
             end
             ctx.serviceCounts = serviceCounts
-            local an, ak, av = {}, {}, {}; local totalIncluded = 0; for _ in pairs(g.included) do totalIncluded = totalIncluded + 1 end
+            local an, ak, av = {}, {}, {}
+            local totalIncluded = 0; for _ in pairs(g.included) do totalIncluded = totalIncluded + 1 end
             local made, kindNames = 0, S.binTypeNames
             for _, cls in ipairs(model.classList) do
-                local refs, inc = cls.refs, {}; for i = 0, cls.count - 1 do if g.included[refs[i + 1] + 1] then inc[#inc + 1] = i end end
+                local refs, inc = cls.refs, {}
+                for i = 0, cls.count - 1 do if g.included[refs[i + 1] + 1] then inc[#inc + 1] = i end end
                 if #inc > 0 then
                     local cols, use = S.binColumns(model, cls), {}
-                    for _, c in ipairs(cols) do if c.get and c.name ~= "Source" then c.kname = kindNames[c.tid]; use[#use + 1] = c end end
+                    for _, c in ipairs(cols) do if c.get then c.kname = kindNames[c.tid]; use[#use + 1] = c end end
                     local nuse = #use
                     for p = 1, #inc do
-                        local i, idx = inc[p], refs[inc[p] + 1] + 1; local n = 0
-                        for k = 1, nuse do local c = use[k]; n = n + 1; an[n], ak[n], av[n] = c.name, c.kname, c.get(i) end
+                        local i, idx = inc[p], refs[inc[p] + 1] + 1
+                        local n = 0; for k = 1, nuse do local c = use[k]; n = n + 1; an[n], ak[n], av[n] = c.name, c.kname, c.get(i) end
                         if not (g.live[idx] and g.inst[idx] ~= nil and model.parent[idx] == 0 and opts.ApplyServiceProps == false) then
                             realize(ctx, g, idx, cls.name, an, ak, av, n, false)
                         end
@@ -1530,28 +2447,51 @@ local RBXLImporter = (function()
                 end
             end
             progress("PASANG", 60, ""); S.pace(true); phaseAttach(ctx, g)
-            progress("REF", 90, ""); phaseRefs(ctx, g, function(key) if key < 0 then return nil end; local idx = key + 1; return g.included[idx] and g.inst[idx] or nil end)
+            progress("REF", 90, "")
+            phaseRefs(ctx, g, function(key) if key < 0 then return nil end; local idx = key + 1; return g.included[idx] and g.inst[idx] or nil end)
             return g
         end
 
         local function runXml(ctx, data)
-            local opts = ctx.opts; local g = {parent = {}, kids = {}, roots = {}, inst = {}, live = {}, included = {}}
-            ctx.classCounts = {}; local refMap, rootSel, serviceCounts = {}, {}, {}; local count, ssMap, dataLen = 0, nil, #data
+            local opts = ctx.opts
+            local g = {parent = {}, kids = {}, roots = {}, inst = {}, live = {}, included = {}}
+            ctx.classCounts = {}
+            local refMap, rootSel, serviceCounts = {}, {}, {}
+            local count, ssMap = 0, nil
+            local dataLen = #data
             local handlers = {
                 sharedStrings = function(map) ssMap = map end,
                 item = function(class, ref, parentIdx, pn, pk, pv, np, pos)
                     count = count + 1; local idx = count; g.parent[idx] = parentIdx
-                    if parentIdx == 0 then g.roots[#g.roots + 1] = idx else local k = g.kids[parentIdx]; if not k then k = {}; g.kids[parentIdx] = k end; k[#k + 1] = idx end
+                    if parentIdx == 0 then g.roots[#g.roots + 1] = idx
+                    else local k = g.kids[parentIdx]; if not k then k = {}; g.kids[parentIdx] = k end; k[#k + 1] = idx end
                     local incl, selectName
-                    if parentIdx == 0 then local svcInst = serviceInstance(class); if svcInst then selectName = class; g.inst[idx] = svcInst; g.live[idx] = true; incl = true else selectName = "Workspace"; if not dropClass(opts, class, false) then incl = true end end; rootSel[idx] = selectName
-                    else local isWs = (g.parent[parentIdx] == 0) and rootSel[parentIdx] == "Workspace" and g.live[parentIdx] == true; incl = g.included[parentIdx] and not dropClass(opts, class, isWs); rootSel[idx] = rootSel[parentIdx] end
+                    if parentIdx == 0 then
+                        local svcInst = serviceInstance(class)
+                        if svcInst then
+                            selectName = class
+                            g.inst[idx] = svcInst; g.live[idx] = true; incl = true
+                        else
+                            selectName = "Workspace"
+                            if not dropClass(opts, class, false) then incl = true end
+                        end
+                        rootSel[idx] = selectName
+                    else
+                        local isWs = (g.parent[parentIdx] == 0) and rootSel[parentIdx] == "Workspace" and g.live[parentIdx] == true
+                        incl = g.included[parentIdx] and not dropClass(opts, class, isWs); rootSel[idx] = rootSel[parentIdx]
+                    end
                     g.included[idx] = incl and true or false
-                    if incl then if ref then refMap[ref] = idx end; realize(ctx, g, idx, class, pn, pk, pv, np, true); if rootSel[idx] then serviceCounts[rootSel[idx]] = (serviceCounts[rootSel[idx]] or 0) + ((g.live[idx] and parentIdx == 0) and 0 or 1) end end
+                    if incl then
+                        if ref then refMap[ref] = idx end
+                        realize(ctx, g, idx, class, pn, pk, pv, np, true)
+                        if rootSel[idx] then serviceCounts[rootSel[idx]] = (serviceCounts[rootSel[idx]] or 0) + ((g.live[idx] and parentIdx == 0) and 0 or 1) end
+                    end
                     if count % 12 == 0 then progress("BUAT", 5 + 55 * ((pos or 0) / dataLen), class); S.pace() end
                     return idx
                 end,
             }
-            S.xmlWalk(data, handlers); ctx.serviceCounts = serviceCounts
+            S.xmlWalk(data, handlers)
+            ctx.serviceCounts = serviceCounts
             progress("PASANG", 60, ""); S.pace(true); phaseAttach(ctx, g)
             progress("REF", 90, ""); phaseSharedStrings(ctx, ssMap)
             phaseRefs(ctx, g, function(key) local idx = refMap[key]; return (idx and g.included[idx]) and g.inst[idx] or nil end)
@@ -1563,47 +2503,57 @@ local RBXLImporter = (function()
                 "File: " .. tostring(res.fileName or "?"),
                 "Format: " .. tostring(res.format or "?") .. (res.compression and (" / " .. res.compression) or ""),
                 "Status: " .. (res.cancelled and "DIBATALKAN" or (res.ok and "SELESAI" or ("GAGAL - " .. tostring(res.err)))),
-                format("Durasi: %.1fs | Dibuat: %d | Terpasang: %d | SL Sync: %d | Anchored: ON | Shadow: OFF", res.seconds or 0, res.created or 0, res.attached or 0, res.slSynced or 0),
+                format("Durasi: %.1fs | Dibuat: %d | Terpasang: %d | Script: %d", res.seconds or 0, res.created or 0, res.attached or 0, res.scripts or 0),
             }
             return concat(L, "\n")
         end
 
         function S.runImport(data, opts)
-            opts = opts or {}; opts.Scripts = false; opts.AnchorDuringLoad = false
-            local t0, ctx = clock(), S.newCtx(opts); local result = {ok = false, fileName = opts.FileName}
+            opts = opts or {}
+            local t0, ctx = clock(), S.newCtx(opts)
+            local result = {ok = false, fileName = opts.FileName}
             sess = {budget = opts.Budget or 0.012, cancel = opts.Cancel, yield = opts.Yield, sliceStart = clock(), stage = "BACA", pct = 0, detail = ""}
             sess.report = function() if opts.OnProgress then pcall(opts.OnProgress, sess.stage, sess.pct, sess.detail) end end
+            ctx.repair = (opts.RepairAssets ~= false)
             if opts.StudioLite ~= false then ctx.sl = S.slEnv() end
+            if ctx.sl then local okh, hs = pcall(S.installHooks); ctx.hooks = okh and hs or nil end
             local ok, err = pcall(function()
-                progress("BACA", 0, ""); sess.report()
-                local fmt = S.detectFormat(sub(data, 1, 600)); if not fmt then error("Format tidak dikenali", 0) end
+                progress("BACA", 0, "")
+                local fmt = S.detectFormat(sub(data, 1, 600))
+                if not fmt then error("Format tidak dikenali", 0) end
                 result.format = fmt
-                local g
                 if fmt == "binary" then
                     local fb, flen = buffer.fromstring(data), #data; data = nil
                     local bin = S.binOpen(fb, flen); result.compression = bin.compression
-                    g = runBinary(ctx, S.binLoad(bin))
-                else result.compression = "XML"; g = runXml(ctx, data) end
-                progress("SL_SYNC", 94, "Anchor + Shadow OFF"); sess.report(); phaseStudioLiteSync(ctx, g)
-                progress("ASET", 96, ""); sess.report(); S.phaseAssets(ctx)
-                progress("SELESAI", 100, ""); sess.report()
+                    local model = S.binLoad(bin)
+                    runBinary(ctx, model)
+                else
+                    result.compression = "XML"
+                    runXml(ctx, data)
+                end
+                progress("SCRIPT", 93, ""); S.phaseScripts(ctx)
+                progress("ASET", 96, ""); S.phaseAssets(ctx)
+                progress("PULIH", 98, ""); restoreAnchors(ctx); progress("SELESAI", 100, "")
             end)
+            pcall(restoreAnchors, ctx)
             local st = ctx.stats
             result.ok, result.cancelled = ok, (not ok) and err == CANCEL
             if not ok and not result.cancelled then result.err = tostring(err) end
             result.seconds = clock() - t0
             result.created, result.merged, result.placeholders = st.created, st.merged, st.placeholders
             result.attached, result.propsSet, result.propsFailed = st.attached or 0, st.propsSet, st.propsFailed
-            result.slSynced = st.slSynced or 0
-            result.scripts, result.scriptsDirect, result.srcBytes = 0, 0, 0
-            result.tags, result.attrs = st.tags, st.attrs
+            result.scripts, result.tags, result.attrs = st.scripts, st.tags, st.attrs
             result.refsSet, result.refsMissing = st.refsSet or 0, st.refsMissing or 0
             result.report = S.buildReport(result)
-            sess = nil; return result
+            sess = nil
+            return result
         end
     end
 
-    local M = {version = "1.6-ui-rbxl-sl-sync", EXT = {rbxl = true, rbxlx = true}}
+    local M = {
+        version = "1.1-ui-rbxm",
+        EXT = {rbxl = true, rbxlx = true, rbxm = true, rbxmx = true},
+    }
     function M.import(data, opts) return S.runImport(data, opts) end
     function M.scanFiles(dirs, maxDepth, extSet)
         maxDepth = maxDepth or 2; local exts, out, seen = extSet or M.EXT, {}, {}
@@ -1612,7 +2562,8 @@ local RBXLImporter = (function()
             local ok, list = pcall(lf, dir); if not ok or type(list) ~= "table" then return end
             for _, p in ipairs(list) do
                 local isf = S.X.isfolder or isfolder
-                if isf and pcall(isf, p) and isf(p) then if depth < maxDepth then visit(p, depth + 1) end
+                if isf and pcall(isf, p) and isf(p) then
+                    if depth < maxDepth then visit(p, depth + 1) end
                 else
                     local ext = string.match(p, "%.(%w+)$")
                     if ext and exts[string.lower(ext)] and not seen[p] then
@@ -1631,7 +2582,9 @@ local RBXLImporter = (function()
         local ok, data = pcall(rf, path)
         return (ok and type(data) == "string") and data or nil, (not ok or type(data) ~= "string") and tostring(data) or nil
     end
-    function M.setEnv(t) for k, v in pairs(t or {}) do if type(v) == "function" then S.X[k] = v end end end
+    function M.setEnv(t)
+        for k, v in pairs(t or {}) do if type(v) == "function" then S.X[k] = v end end
+    end
     return M
 end)()
 
@@ -1639,234 +2592,262 @@ pcall(function()
     RBXLImporter.setEnv({
         listfiles = listfiles, isfolder = isfolder, readfile = readfile, writefile = writefile,
         sethiddenproperty = getFn("sethiddenproperty"), gethiddenproperty = getFn("gethiddenproperty"),
+        hookmetamethod = getFn("hookmetamethod"), getnamecallmethod = getFn("getnamecallmethod"),
+        checkcaller = getFn("checkcaller"), newcclosure = getFn("newcclosure"), hookfunction = getFn("hookfunction"),
+        getrenv = getFn("getrenv"), getgenv = getFn("getgenv"),
         getcustomasset = getFn("getcustomasset") or getFn("getsynasset"), delfile = getFn("delfile"),
+        setscriptable = getFn("setscriptable"), isscriptable = getFn("isscriptable"),
+        setthreadidentity = getFn("setthreadidentity") or getFn("set_thread_identity") or getFn("setidentity"),
+        getthreadidentity = getFn("getthreadidentity") or getFn("get_thread_identity") or getFn("getidentity"),
     })
 end)
 
--- UI PANEL IKYY (White & Soft Gray + Tanpa Ikon LUA + Input Awal Kosong + Tanpa Import Source + Force Anchored ON + Shadow OFF + SL Sync)
+-- UI PANEL IKYY (Dark-Mode / Glassmorphism + RBXL/RBXM Import)
 local function buildImporterPanel(importer)
     local Players = game:GetService("Players")
-    local ReplicatedStorage = game:GetService("ReplicatedStorage")
     local CoreGui = game:GetService("CoreGui")
-    local TweenService = game:GetService("TweenService")
+    local player = Players.LocalPlayer
+    local parentGui = (pcall(function() return CoreGui.Parent end) and CoreGui) or player:WaitForChild("PlayerGui")
 
-    local LocalPlayer = Players.LocalPlayer
-    while not LocalPlayer do
-        Players:GetPropertyChangedSignal("LocalPlayer"):Wait()
-        LocalPlayer = Players.LocalPlayer
-    end
+    local old = parentGui:FindFirstChild("IKYY_Importer_Panel")
+    if old then old:Destroy() end
 
-    local CoreDest = (pcall(function() return CoreGui.Name end) and CoreGui) or LocalPlayer:WaitForChild("PlayerGui")
-    local VERSION = "v20.4-sl-sync"
-    local slFolder = ReplicatedStorage:FindFirstChild("StudioLiteFolder")
-    local serverFuncs = slFolder and slFolder:FindFirstChild("ServerFunctions")
+    local gui = Instance.new("ScreenGui")
+    gui.Name = "IKYY_Importer_Panel"
+    gui.ResetOnSpawn = false
+    gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+    gui.Parent = parentGui
 
-    local C = {
-        bg0 = Color3.fromRGB(255, 255, 255), bg1 = Color3.fromRGB(250, 250, 252), bg2 = Color3.fromRGB(244, 244, 247),
-        bg3 = Color3.fromRGB(238, 238, 242), bg4 = Color3.fromRGB(230, 230, 236), border = Color3.fromRGB(215, 215, 222),
-        borderHi = Color3.fromRGB(190, 190, 200), borderGlow = Color3.fromRGB(220, 220, 228),
-        btnWhite = Color3.fromRGB(242, 242, 246), btnWhiteH = Color3.fromRGB(228, 228, 235),
-        txt0 = Color3.fromRGB(15, 15, 15), txt1 = Color3.fromRGB(25, 25, 25), txt2 = Color3.fromRGB(55, 55, 55),
-        txt3 = Color3.fromRGB(90, 90, 90), ok = Color3.fromRGB(20, 120, 70), warn = Color3.fromRGB(140, 95, 10),
-    }
+    local main = Instance.new("Frame")
+    main.Name = "Main"
+    main.Size = UDim2.new(0, 390, 0, 330)
+    main.Position = UDim2.new(0.5, -195, 0.5, -165)
+    main.BackgroundColor3 = Color3.fromRGB(15, 15, 18)
+    main.BorderSizePixel = 0
+    main.Active = true
+    main.Draggable = true
+    main.Parent = gui
+    Instance.new("UICorner", main).CornerRadius = UDim.new(0, 12)
 
-    for _, name in ipairs({ "MA_Importer", "LANGZImporterUI", "VNY_Importer", "IKYY_Importer", "IKYY_Importer_Panel" }) do
-        local old = CoreDest:FindFirstChild(name)
-        if old then old:Destroy() end
-    end
+    local stroke = Instance.new("UIStroke", main)
+    stroke.Color = Color3.fromRGB(90, 120, 255)
+    stroke.Thickness = 1.2
 
-    local ScreenGui = Instance.new("ScreenGui")
-    ScreenGui.Name = "IKYY_Importer"; ScreenGui.ResetOnSpawn = false; ScreenGui.IgnoreGuiInset = true
-    ScreenGui.DisplayOrder = 999; ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling; ScreenGui.Parent = CoreDest
+    local header = Instance.new("Frame", main)
+    header.Size = UDim2.new(1, 0, 0, 42)
+    header.BackgroundColor3 = Color3.fromRGB(22, 22, 28)
+    header.BorderSizePixel = 0
+    Instance.new("UICorner", header).CornerRadius = UDim.new(0, 12)
 
-    local function corner(p, r) local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(0, r or 7); c.Parent = p; return c end
-    local function glow(p, col, th) local s = Instance.new("UIStroke"); s.Color = col or C.borderGlow; s.Thickness = (th or 1) + 1; s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border; s.Transparency = 0.35; s.Parent = p; return s end
-    local function stroke(p, col, th)
-        local s = Instance.new("UIStroke"); s.Color = col or C.border; s.Thickness = th or 1.2; s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border; s.Parent = p
-        local g = Instance.new("UIGradient"); g.Name = "IKYYShimmer"
-        g.Color = ColorSequence.new({ColorSequenceKeypoint.new(0, Color3.fromRGB(225,225,232)), ColorSequenceKeypoint.new(0.4, Color3.fromRGB(245,245,250)), ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255,255,255)), ColorSequenceKeypoint.new(0.6, Color3.fromRGB(245,245,250)), ColorSequenceKeypoint.new(1, Color3.fromRGB(225,225,232))})
-        g.Rotation = 120; g.Parent = s
-        task.spawn(function() g.Offset = Vector2.new(-1, 0); TweenService:Create(g, TweenInfo.new(2.5, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1), {Offset = Vector2.new(1, 0)}):Play() end)
-        return s
-    end
-    local function shimmerBtn(btn)
-        local g = Instance.new("UIGradient"); g.Name = "IKYYBtnShimmer"
-        g.Color = ColorSequence.new({ColorSequenceKeypoint.new(0, Color3.fromRGB(236,236,242)), ColorSequenceKeypoint.new(0.35, Color3.fromRGB(246,246,250)), ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255,255,255)), ColorSequenceKeypoint.new(0.65, Color3.fromRGB(246,246,250)), ColorSequenceKeypoint.new(1, Color3.fromRGB(236,236,242))})
-        g.Rotation = 45; g.Parent = btn
-        task.spawn(function() g.Offset = Vector2.new(-1.2, 0); TweenService:Create(g, TweenInfo.new(2.8, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1), {Offset = Vector2.new(1.2, 0)}):Play() end)
-        return g
-    end
-    local function lbl(parent, txt, sz, pos, col, fs, font, xalign)
-        local l = Instance.new("TextLabel"); l.Size = sz; l.Position = pos; l.BackgroundTransparency = 1; l.Text = txt; l.TextColor3 = col or C.txt0; l.TextSize = fs or 10; l.Font = font or Enum.Font.Gotham; l.TextXAlignment = xalign or Enum.TextXAlignment.Left; l.TextTruncate = Enum.TextTruncate.AtEnd; l.ZIndex = 18; l.Parent = parent; return l
-    end
-    local function mkBtn(parent, txt, sz, pos, bg, tc, fs)
-        local b = Instance.new("TextButton"); b.Size = sz; b.Position = pos; b.BackgroundColor3 = bg; b.BorderSizePixel = 0; b.Text = txt; b.TextColor3 = tc or C.txt0; b.TextSize = fs or 10; b.Font = Enum.Font.GothamBold; b.AutoButtonColor = false; b.ZIndex = 18; b.Parent = parent; return b
-    end
-    local function addHover(btn, n, h)
-        btn.MouseEnter:Connect(function() TweenService:Create(btn, TweenInfo.new(0.12), {BackgroundColor3 = h}):Play() end)
-        btn.MouseLeave:Connect(function() TweenService:Create(btn, TweenInfo.new(0.12), {BackgroundColor3 = n}):Play() end)
-    end
+    local title = Instance.new("TextLabel", header)
+    title.Size = UDim2.new(1, -90, 1, 0)
+    title.Position = UDim2.new(0, 14, 0, 0)
+    title.BackgroundTransparency = 1
+    title.Text = "IKYY IMPORTER  •  RBXL / RBXM"
+    title.TextColor3 = Color3.fromRGB(255, 255, 255)
+    title.Font = Enum.Font.GothamBold
+    title.TextSize = 13
+    title.TextXAlignment = Enum.TextXAlignment.Left
 
-    local ToolbarBtn = mkBtn(ScreenGui, "IKYY", UDim2.new(0, 52, 0, 30), UDim2.new(0, 710, 0, 38), C.bg0, C.txt0, 10)
-    corner(ToolbarBtn, 7); glow(ToolbarBtn, C.borderGlow, 0.5); stroke(ToolbarBtn, C.border, 1.2); addHover(ToolbarBtn, C.bg0, C.bg2)
-    local ActiveDot = Instance.new("Frame"); ActiveDot.Size = UDim2.new(0, 6, 0, 6); ActiveDot.Position = UDim2.new(1, -7, 0, 1); ActiveDot.BackgroundColor3 = C.txt3; ActiveDot.BorderSizePixel = 0; ActiveDot.ZIndex = 21; ActiveDot.Parent = ToolbarBtn; corner(ActiveDot, 10)
+    local minBtn = Instance.new("TextButton", header)
+    minBtn.Size = UDim2.new(0, 34, 0, 26)
+    minBtn.Position = UDim2.new(1, -78, 0.5, -13)
+    minBtn.BackgroundColor3 = Color3.fromRGB(36, 36, 46)
+    minBtn.Text = "—"
+    minBtn.TextColor3 = Color3.fromRGB(220, 220, 235)
+    minBtn.Font = Enum.Font.GothamBold
+    minBtn.TextSize = 12
+    Instance.new("UICorner", minBtn).CornerRadius = UDim.new(0, 6)
 
-    local Panel = Instance.new("Frame"); Panel.Name = "MainPanel"; Panel.Size = UDim2.new(0, 360, 0, 360); Panel.Position = UDim2.new(0.5, -180, 0.5, -180); Panel.BackgroundColor3 = C.bg0; Panel.BorderSizePixel = 0; Panel.Visible = false; Panel.ZIndex = 15; Panel.Parent = ScreenGui
-    corner(Panel, 12); glow(Panel, C.borderGlow, 1); stroke(Panel, C.border, 1.5)
-    local mainCard = Instance.new("Frame"); mainCard.Size = UDim2.new(1, 0, 1, 0); mainCard.BackgroundColor3 = C.bg1; mainCard.BorderSizePixel = 0; mainCard.ZIndex = 16; mainCard.Parent = Panel; corner(mainCard, 12)
-    lbl(mainCard, "IKYY IMPORTER", UDim2.new(1, -52, 0, 18), UDim2.new(0, 12, 0, 10), C.txt0, 12, "GothamBold", "Left")
-    lbl(mainCard, "RBXL / RBXLX (" .. VERSION .. ")", UDim2.new(1, -52, 0, 11), UDim2.new(0, 12, 0, 27), C.txt2, 8, "Gotham", "Left")
+    local closeBtn = Instance.new("TextButton", header)
+    closeBtn.Size = UDim2.new(0, 34, 0, 26)
+    closeBtn.Position = UDim2.new(1, -40, 0.5, -13)
+    closeBtn.BackgroundColor3 = Color3.fromRGB(160, 45, 65)
+    closeBtn.Text = "X"
+    closeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    closeBtn.Font = Enum.Font.GothamBold
+    closeBtn.TextSize = 12
+    Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 6)
 
-    local CloseBtn = mkBtn(Panel, "X", UDim2.new(0, 26, 0, 26), UDim2.new(1, -36, 0, 9), C.bg2, C.txt0, 11)
-    corner(CloseBtn, 6); stroke(CloseBtn, C.border, 1); addHover(CloseBtn, C.bg2, C.bg4)
+    local body = Instance.new("Frame", main)
+    body.Size = UDim2.new(1, -20, 1, -54)
+    body.Position = UDim2.new(0, 10, 0, 48)
+    body.BackgroundTransparency = 1
 
-    local leftSearchRow = Instance.new("Frame"); leftSearchRow.Size = UDim2.new(1, -24, 0, 28); leftSearchRow.Position = UDim2.new(0, 12, 0, 44); leftSearchRow.BackgroundColor3 = C.bg2; leftSearchRow.BorderSizePixel = 0; leftSearchRow.ZIndex = 17; leftSearchRow.Parent = mainCard
-    corner(leftSearchRow, 7); stroke(leftSearchRow, C.border, 1.2)
-    local leftSearchInput = Instance.new("TextBox"); leftSearchInput.Size = UDim2.new(1, -14, 1, 0); leftSearchInput.Position = UDim2.new(0, 7, 0, 0); leftSearchInput.BackgroundTransparency = 1; leftSearchInput.Text = ""; leftSearchInput.PlaceholderText = "Search files (.rbxl / .rbxlx)..."; leftSearchInput.PlaceholderColor3 = C.txt3; leftSearchInput.TextColor3 = C.txt0; leftSearchInput.Font = Enum.Font.Gotham; leftSearchInput.TextSize = 10; leftSearchInput.TextXAlignment = Enum.TextXAlignment.Left; leftSearchInput.ClearTextOnFocus = false; leftSearchInput.ZIndex = 18; leftSearchInput.Parent = leftSearchRow
+    local searchBox = Instance.new("TextBox", body)
+    searchBox.Size = UDim2.new(1, -86, 0, 32)
+    searchBox.BackgroundColor3 = Color3.fromRGB(26, 26, 33)
+    searchBox.PlaceholderText = "Cari file (.rbxl / .rbxm)..."
+    searchBox.Text = ""
+    searchBox.TextColor3 = Color3.fromRGB(255, 255, 255)
+    searchBox.PlaceholderColor3 = Color3.fromRGB(130, 130, 150)
+    searchBox.Font = Enum.Font.Gotham
+    searchBox.TextSize = 12
+    Instance.new("UICorner", searchBox).CornerRadius = UDim.new(0, 8)
 
-    local leftFileScroll = Instance.new("ScrollingFrame"); leftFileScroll.Size = UDim2.new(1, -24, 0, 134); leftFileScroll.Position = UDim2.new(0, 12, 0, 78); leftFileScroll.BackgroundColor3 = C.bg2; leftFileScroll.BorderSizePixel = 0; leftFileScroll.ScrollBarThickness = 3; leftFileScroll.ScrollBarImageColor3 = C.borderHi; leftFileScroll.CanvasSize = UDim2.new(0, 0, 0, 0); leftFileScroll.ZIndex = 17; leftFileScroll.Parent = mainCard
-    corner(leftFileScroll, 7); stroke(leftFileScroll, C.border, 1.2)
-    local leftFileLayout = Instance.new("UIListLayout"); leftFileLayout.Padding = UDim.new(0, 5); leftFileLayout.SortOrder = Enum.SortOrder.LayoutOrder; leftFileLayout.Parent = leftFileScroll
-    local leftFilePad = Instance.new("UIPadding"); leftFilePad.PaddingLeft = UDim.new(0, 6); leftFilePad.PaddingRight = UDim.new(0, 6); leftFilePad.PaddingTop = UDim.new(0, 6); leftFilePad.PaddingBottom = UDim.new(0, 6); leftFilePad.Parent = leftFileScroll
-    leftFileLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function() leftFileScroll.CanvasSize = UDim2.new(0, 0, 0, leftFileLayout.AbsoluteContentSize.Y + 12) end)
+    local scanBtn = Instance.new("TextButton", body)
+    scanBtn.Size = UDim2.new(0, 78, 0, 32)
+    scanBtn.Position = UDim2.new(1, -78, 0, 0)
+    scanBtn.BackgroundColor3 = Color3.fromRGB(68, 96, 255)
+    scanBtn.Text = "SCAN"
+    scanBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    scanBtn.Font = Enum.Font.GothamBold
+    scanBtn.TextSize = 12
+    Instance.new("UICorner", scanBtn).CornerRadius = UDim.new(0, 8)
 
-    local leftEmptyLbl = Instance.new("TextLabel"); leftEmptyLbl.Size = UDim2.new(1, -12, 1, 0); leftEmptyLbl.Position = UDim2.new(0, 6, 0, 0); leftEmptyLbl.BackgroundTransparency = 1; leftEmptyLbl.Text = "Tekan SCAN untuk mencari file"; leftEmptyLbl.TextColor3 = C.txt2; leftEmptyLbl.Font = Enum.Font.Gotham; leftEmptyLbl.TextSize = 10; leftEmptyLbl.TextWrapped = true; leftEmptyLbl.ZIndex = 18; leftEmptyLbl.Parent = leftFileScroll
+    local listFrame = Instance.new("ScrollingFrame", body)
+    listFrame.Size = UDim2.new(1, 0, 0, 135)
+    listFrame.Position = UDim2.new(0, 0, 0, 40)
+    listFrame.BackgroundColor3 = Color3.fromRGB(20, 20, 26)
+    listFrame.BorderSizePixel = 0
+    listFrame.ScrollBarThickness = 4
+    Instance.new("UICorner", listFrame).CornerRadius = UDim.new(0, 8)
 
-    local scanBtn = mkBtn(mainCard, "SCAN", UDim2.new(1, -112, 0, 36), UDim2.new(0, 12, 0, 218), C.btnWhite, C.txt0, 11)
-    corner(scanBtn, 7); stroke(scanBtn, C.border, 1.2); shimmerBtn(scanBtn); addHover(scanBtn, C.btnWhite, C.btnWhiteH)
-    local cancelBtn = mkBtn(mainCard, "BATAL", UDim2.new(0, 82, 0, 36), UDim2.new(1, -94, 0, 218), C.bg2, C.txt0, 10)
-    corner(cancelBtn, 7); stroke(cancelBtn, C.border, 1.2); shimmerBtn(cancelBtn); addHover(cancelBtn, C.bg2, C.bg4)
+    local layout = Instance.new("UIListLayout", listFrame)
+    layout.Padding = UDim.new(0, 4)
 
-    local progContainer = Instance.new("Frame"); progContainer.Size = UDim2.new(1, -24, 0, 88); progContainer.Position = UDim2.new(0, 12, 0, 260); progContainer.BackgroundColor3 = C.bg2; progContainer.BorderSizePixel = 0; progContainer.ZIndex = 17; progContainer.Parent = mainCard
-    corner(progContainer, 7); stroke(progContainer, C.border, 1.2)
-    local progText = lbl(progContainer, "READY — " .. (serverFuncs and "Studio Lite" or "Standalone"), UDim2.new(1, -14, 0, 14), UDim2.new(0, 7, 0, 6), C.txt0, 9, "GothamBold", "Left")
-    local progBarBg = Instance.new("Frame"); progBarBg.Size = UDim2.new(1, -14, 0, 13); progBarBg.Position = UDim2.new(0, 7, 0, 23); progBarBg.BackgroundColor3 = C.bg3; progBarBg.BorderSizePixel = 0; progBarBg.ZIndex = 17; progBarBg.Parent = progContainer; corner(progBarBg, 5); stroke(progBarBg, C.border, 1)
-    local progBarFill = Instance.new("Frame"); progBarFill.Size = UDim2.new(0, 0, 1, 0); progBarFill.BackgroundColor3 = C.bg0; progBarFill.BorderSizePixel = 0; progBarFill.ZIndex = 18; progBarFill.Parent = progBarBg; corner(progBarFill, 4); shimmerBtn(progBarFill)
-    local progPercent = lbl(progContainer, "0%", UDim2.new(1, -14, 0, 11), UDim2.new(0, 7, 0, 39), C.txt1, 8, "GothamBold", "Right")
-    local selectedInfo = lbl(progContainer, "File: Belum dipilih", UDim2.new(1, -14, 0, 13), UDim2.new(0, 7, 0, 51), C.txt1, 8, "Gotham", "Left")
-    local infoBar = Instance.new("Frame"); infoBar.Size = UDim2.new(1, -14, 0, 14); infoBar.Position = UDim2.new(0, 7, 0, 68); infoBar.BackgroundTransparency = 1; infoBar.ZIndex = 17; infoBar.Parent = progContainer
-    local filesInfo = lbl(infoBar, "FILES 0", UDim2.new(0, 68, 1, 0), UDim2.new(0, 0, 0, 0), C.txt1, 8, "Gotham", "Left")
-    local mbInfo = lbl(infoBar, "ANC: ON | SHD: OFF", UDim2.new(0, 112, 1, 0), UDim2.new(0, 70, 0, 0), C.txt1, 8, "Gotham", "Left")
-    local statusInfo = lbl(infoBar, "LOADED: 0", UDim2.new(0, 88, 1, 0), UDim2.new(1, -88, 0, 0), C.txt1, 8, "Gotham", "Right")
+    local barBg = Instance.new("Frame", body)
+    barBg.Size = UDim2.new(1, 0, 0, 10)
+    barBg.Position = UDim2.new(0, 0, 0, 183)
+    barBg.BackgroundColor3 = Color3.fromRGB(30, 30, 38)
+    barBg.BorderSizePixel = 0
+    Instance.new("UICorner", barBg).CornerRadius = UDim.new(1, 0)
 
-    leftSearchInput.Text = ""
+    local barFill = Instance.new("Frame", barBg)
+    barFill.Size = UDim2.new(0, 0, 1, 0)
+    barFill.BackgroundColor3 = Color3.fromRGB(80, 210, 140)
+    barFill.BorderSizePixel = 0
+    Instance.new("UICorner", barFill).CornerRadius = UDim.new(1, 0)
 
-    local allFileCards, totalLoaded, busy, cancelled = {}, 0, false, false
+    local statusLbl = Instance.new("TextLabel", body)
+    statusLbl.Size = UDim2.new(1, 0, 0, 48)
+    statusLbl.Position = UDim2.new(0, 0, 0, 198)
+    statusLbl.BackgroundTransparency = 1
+    statusLbl.Text = "Siap. Tekan SCAN untuk mencari file .rbxl/.rbxm."
+    statusLbl.TextColor3 = Color3.fromRGB(190, 195, 215)
+    statusLbl.Font = Enum.Font.Gotham
+    statusLbl.TextSize = 11
+    statusLbl.TextWrapped = true
+    statusLbl.TextXAlignment = Enum.TextXAlignment.Left
+    statusLbl.TextYAlignment = Enum.TextYAlignment.Top
 
-    local function setProgress(pct, text, filesCount)
-        pct = math.clamp(pct or 0, 0, 1)
-        TweenService:Create(progBarFill, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Size = UDim2.new(pct, 0, 1, 0)}):Play()
-        progPercent.Text = math.floor(pct * 100) .. "%"
-        if text then progText.Text = text end
-        if filesCount ~= nil then filesInfo.Text = "FILES " .. tostring(filesCount) end
-    end
+    local importBtn = Instance.new("TextButton", body)
+    importBtn.Size = UDim2.new(0.68, -4, 0, 30)
+    importBtn.Position = UDim2.new(0, 0, 1, -30)
+    importBtn.BackgroundColor3 = Color3.fromRGB(38, 165, 105)
+    importBtn.Text = "IMPORT TERPILIH"
+    importBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    importBtn.Font = Enum.Font.GothamBold
+    importBtn.TextSize = 12
+    Instance.new("UICorner", importBtn).CornerRadius = UDim.new(0, 8)
 
-    local function buildFileCard(fileInfo)
-        leftEmptyLbl.Visible = false
-        local row = Instance.new("Frame"); row.Size = UDim2.new(1, 0, 0, 36); row.BackgroundColor3 = C.bg3; row.BorderSizePixel = 0; row.ZIndex = 18; row.Parent = leftFileScroll; corner(row, 6); stroke(row, C.border, 1)
-        table.insert(allFileCards, {fileInfo = fileInfo, row = row})
+    local cancelBtn = Instance.new("TextButton", body)
+    cancelBtn.Size = UDim2.new(0.32, -4, 0, 30)
+    cancelBtn.Position = UDim2.new(0.68, 4, 1, -30)
+    cancelBtn.BackgroundColor3 = Color3.fromRGB(70, 70, 85)
+    cancelBtn.Text = "BATAL"
+    cancelBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    cancelBtn.Font = Enum.Font.GothamBold
+    cancelBtn.TextSize = 12
+    Instance.new("UICorner", cancelBtn).CornerRadius = UDim.new(0, 8)
 
-        local badge = Instance.new("Frame"); badge.Size = UDim2.new(0, 42, 0, 18); badge.Position = UDim2.new(0, 5, 0.5, -9); badge.BackgroundColor3 = C.bg0; badge.BorderSizePixel = 0; badge.ZIndex = 19; badge.Parent = row; corner(badge, 4); stroke(badge, C.border, 1)
-        local badgeLbl = Instance.new("TextLabel"); badgeLbl.Size = UDim2.new(1, 0, 1, 0); badgeLbl.BackgroundTransparency = 1; badgeLbl.Text = string.upper(fileInfo.ext or "RBXL"); badgeLbl.TextColor3 = C.txt0; badgeLbl.Font = Enum.Font.GothamBold; badgeLbl.TextSize = 8; badgeLbl.ZIndex = 20; badgeLbl.Parent = badge
+    local allFiles, selectedFile = {}, nil
+    local busy, cancelled = false, false
 
-        local nameLbl = Instance.new("TextLabel"); nameLbl.Size = UDim2.new(1, -108, 0, 14); nameLbl.Position = UDim2.new(0, 52, 0, 3); nameLbl.BackgroundTransparency = 1; nameLbl.Text = fileInfo.name; nameLbl.TextColor3 = C.txt0; nameLbl.Font = Enum.Font.GothamBold; nameLbl.TextSize = 9; nameLbl.TextXAlignment = Enum.TextXAlignment.Left; nameLbl.TextTruncate = Enum.TextTruncate.AtEnd; nameLbl.ZIndex = 19; nameLbl.Parent = row
-        local pathLbl = Instance.new("TextLabel"); pathLbl.Size = UDim2.new(1, -108, 0, 11); pathLbl.Position = UDim2.new(0, 52, 0, 19); pathLbl.BackgroundTransparency = 1; pathLbl.Text = fileInfo.path; pathLbl.TextColor3 = C.txt2; pathLbl.Font = Enum.Font.Gotham; pathLbl.TextSize = 7; pathLbl.TextXAlignment = Enum.TextXAlignment.Left; pathLbl.TextTruncate = Enum.TextTruncate.AtEnd; pathLbl.ZIndex = 19; pathLbl.Parent = row
-
-        local selBtn = mkBtn(row, "SELECT", UDim2.new(0, 50, 0, 24), UDim2.new(1, -55, 0.5, -12), C.bg0, C.txt0, 8)
-        corner(selBtn, 5); stroke(selBtn, C.border, 1); shimmerBtn(selBtn); addHover(selBtn, C.bg0, C.bg4)
-
-        selBtn.MouseButton1Click:Connect(function()
-            if busy then return end
-            busy = true; cancelled = false
-            selBtn.Text = "LOADING..."; selBtn.TextColor3 = C.txt1
-            selectedInfo.Text = "File: " .. fileInfo.name
-            progText.TextColor3 = C.warn; setProgress(0.05, "MEMBACA FILE...")
-
-            task.spawn(function()
-                local data, err = importer.readFile(fileInfo.path)
-                if not data then
-                    selBtn.Text = "FAIL"; selBtn.TextColor3 = C.warn; selBtn.BackgroundColor3 = Color3.fromRGB(250, 238, 215)
-                    setProgress(0, "Gagal baca: " .. tostring(err)); busy = false
-                    task.wait(1.5); selBtn.Text = "SELECT"; selBtn.TextColor3 = C.txt0; selBtn.BackgroundColor3 = C.bg0; return
-                end
-
-                local res = importer.import(data, {
-                    FileName = fileInfo.name, Scripts = false, Terrain = true, StudioLite = true,
-                    AnchorDuringLoad = false,
-                    Cancel = function() return cancelled end,
-                    OnProgress = function(stage, pct, detail)
-                        setProgress((tonumber(pct) or 0) / 100, string.format("[%s] %s", tostring(stage), tostring(detail or "")))
-                    end,
-                })
-
-                if res.ok then
-                    selBtn.Text = "DONE"; selBtn.TextColor3 = C.ok; selBtn.BackgroundColor3 = Color3.fromRGB(225, 245, 235)
-                    totalLoaded += 1; statusInfo.Text = "LOADED: " .. tostring(totalLoaded)
-                    setProgress(1, string.format("DONE — %d inst (SL SYNC)", res.created or 0))
-                    progText.TextColor3 = C.ok
-                elseif res.cancelled then
-                    selBtn.Text = "CANCEL"; selBtn.TextColor3 = C.warn; selBtn.BackgroundColor3 = Color3.fromRGB(250, 238, 215)
-                    setProgress(0, "DIBATALKAN"); progText.TextColor3 = C.warn
-                else
-                    selBtn.Text = "FAIL"; selBtn.TextColor3 = C.warn; selBtn.BackgroundColor3 = Color3.fromRGB(250, 238, 215)
-                    setProgress(0, "GAGAL: " .. tostring(res.err or "?")); progText.TextColor3 = C.warn
-                end
-
-                busy = false; task.wait(1.5); selBtn.Text = "SELECT"; selBtn.TextColor3 = C.txt0; selBtn.BackgroundColor3 = C.bg0
-            end)
-        end)
-    end
-
-    local function filterCards(query)
-        query = tostring(query or ""):lower():gsub("^%s*", ""):gsub("%s*$", "")
-        local anyVisible = false
-        for _, entry in ipairs(allFileCards) do
-            local vis = (query == "") or (entry.fileInfo.name:lower():find(query, 1, true) ~= nil) or (entry.fileInfo.path:lower():find(query, 1, true) ~= nil)
-            entry.row.Visible = vis; if vis then anyVisible = true end
+    local function renderList()
+        for _, ch in ipairs(listFrame:GetChildren()) do
+            if ch:IsA("TextButton") then ch:Destroy() end
         end
-        leftEmptyLbl.Visible = not anyVisible
+        local q = string.lower(searchBox.Text or "")
+        local count = 0
+        for _, f in ipairs(allFiles) do
+            if q == "" or string.find(string.lower(f.name), q, 1, true) then
+                count = count + 1
+                local row = Instance.new("TextButton", listFrame)
+                row.Size = UDim2.new(1, -8, 0, 28)
+                row.BackgroundColor3 = (selectedFile == f) and Color3.fromRGB(58, 82, 190) or Color3.fromRGB(30, 30, 38)
+                row.Text = string.format("[%s] %s", string.upper(f.ext), f.name)
+                row.TextColor3 = Color3.fromRGB(240, 240, 250)
+                row.Font = Enum.Font.Gotham
+                row.TextSize = 11
+                row.TextXAlignment = Enum.TextXAlignment.Left
+                Instance.new("UICorner", row).CornerRadius = UDim.new(0, 6)
+                row.MouseButton1Click:Connect(function()
+                    selectedFile = f
+                    statusLbl.Text = "Terpilih: " .. f.path
+                    renderList()
+                end)
+            end
+        end
+        listFrame.CanvasSize = UDim2.new(0, 0, 0, count * 32)
     end
-    leftSearchInput:GetPropertyChangedSignal("Text"):Connect(function() filterCards(leftSearchInput.Text) end)
-
-    cancelBtn.MouseButton1Click:Connect(function()
-        if busy then cancelled = true; progText.Text = "Membatalkan import..."; progText.TextColor3 = C.warn end
-    end)
 
     scanBtn.MouseButton1Click:Connect(function()
-        if busy or not scanBtn.Active then return end
-        busy = true; scanBtn.Text = "SCANNING..."; scanBtn.TextColor3 = C.txt1; scanBtn.Active = false
-        progText.TextColor3 = C.warn; setProgress(0.2, "SCANNING...", 0)
+        if busy then return end
+        allFiles = importer.scanFiles({
+            "ZADataStorage/Copy Map",
+            "ZADataStorage/RBXM",
+            "Delta/Workspace",
+            "workspace",
+        }, 2, importer.EXT)
+        selectedFile = allFiles[1]
+        renderList()
+        statusLbl.Text = "Ditemukan " .. tostring(#allFiles) .. " file (.rbxl/.rbxlx/.rbxm/.rbxmx)."
+    end)
 
-        for _, c in ipairs(leftFileScroll:GetChildren()) do if c:IsA("Frame") then c:Destroy() end end
-        allFileCards = {}; leftEmptyLbl.Visible = true; leftEmptyLbl.Text = "Memindai folder..."
-        totalLoaded = 0; statusInfo.Text = "LOADED: 0"
+    searchBox:GetPropertyChangedSignal("Text"):Connect(renderList)
 
+    cancelBtn.MouseButton1Click:Connect(function()
+        if busy then
+            cancelled = true
+            statusLbl.Text = "Membatalkan import..."
+        end
+    end)
+
+    importBtn.MouseButton1Click:Connect(function()
+        if busy then return end
+        if not selectedFile then
+            statusLbl.Text = "Pilih file terlebih dahulu."
+            return
+        end
+        busy = true
+        cancelled = false
         task.spawn(function()
-            local found = importer.scanFiles({"ZADataStorage/Copy Map", "Delta/Workspace", "workspace", ".", ""}, 2, importer.EXT)
-            for _, f in ipairs(found) do buildFileCard(f) end
-            if #found == 0 then
-                leftEmptyLbl.Visible = true; leftEmptyLbl.Text = "Tidak ditemukan file .rbxl / .rbxlx"
-                setProgress(1, "NO FILES FOUND", 0); progText.TextColor3 = C.warn
-            else
-                setProgress(1, "DONE — " .. #found .. " FILE(S)", #found); progText.TextColor3 = C.ok
+            local data, err = importer.readFile(selectedFile.path)
+            if not data then
+                statusLbl.Text = "Gagal baca file: " .. tostring(err)
+                busy = false
+                return
             end
-            scanBtn.Text = "SCAN"; scanBtn.TextColor3 = C.txt0; scanBtn.Active = true; busy = false
+            local res = importer.import(data, {
+                FileName = selectedFile.name,
+                Scripts = true,
+                Terrain = true,
+                StudioLite = true,
+                RepairAssets = true,
+                Cancel = function() return cancelled end,
+                OnProgress = function(stage, pct, detail)
+                    barFill.Size = UDim2.new(math.clamp((pct or 0) / 100, 0, 1), 0, 1, 0)
+                    statusLbl.Text = string.format("[%s] %.0f%% %s", tostring(stage), tonumber(pct) or 0, tostring(detail or ""))
+                end,
+            })
+            barFill.Size = UDim2.new(res.ok and 1 or 0, 0, 1, 0)
+            statusLbl.Text = res.report
+            busy = false
         end)
     end)
 
-    local panelOpen = false
-    local function togglePanel(f)
-        panelOpen = (f ~= nil) and f or (not panelOpen)
-        Panel.Visible = panelOpen; ActiveDot.BackgroundColor3 = panelOpen and C.ok or C.txt3
-    end
-    ToolbarBtn.MouseButton1Click:Connect(function() togglePanel() end)
-    CloseBtn.MouseButton1Click:Connect(function() togglePanel(false) end)
+    local minimized = false
+    minBtn.MouseButton1Click:Connect(function()
+        minimized = not minimized
+        body.Visible = not minimized
+        main.Size = minimized and UDim2.new(0, 390, 0, 42) or UDim2.new(0, 390, 0, 330)
+    end)
 
-    local drag, dragStart, startPos
-    Panel.InputBegan:Connect(function(i) if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 then drag = true; dragStart = i.Position; startPos = Panel.Position end end)
-    Panel.InputChanged:Connect(function(i) if drag and (i.UserInputType == Enum.UserInputType.Touch or i.UserInputType.MouseMovement) then local d = i.Position - dragStart; Panel.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y) end end)
-    Panel.InputEnded:Connect(function(i) if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 then drag = false end end)
-    togglePanel(false)
+    closeBtn.MouseButton1Click:Connect(function()
+        cancelled = true
+        gui:Destroy()
+    end)
 end
 
 ENV.RBXLImporter = RBXLImporter
