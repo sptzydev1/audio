@@ -1,7 +1,5 @@
----SC IMPORT RBXL
-
 -- IKYY IMPORTER + UI PANEL (by ikyyXD / @sptzyy)
--- Mendukung import .rbxl, .rbxlx, .rbxm, .rbxmx (tanpa export & tanpa Firebase)
+-- Mendukung import .rbxl, .rbxlx (tanpa export & tanpa Firebase)
 
 if not game:IsLoaded() then
     game.Loaded:Wait()
@@ -960,7 +958,7 @@ local RBXLImporter = (function()
         S.getters = G
 
         function S.binOpen(fb, flen)
-            if flen < 32 then error("File terlalu kecil untuk .rbxl/.rbxm", 0) end
+            if flen < 32 then error("File terlalu kecil untuk .rbxl", 0) end
             if readstring(fb, 0, 14) ~= SIG then error("Header biner tidak valid", 0) end
             local bin = {
                 fb = fb, flen = flen,
@@ -1273,7 +1271,7 @@ local RBXLImporter = (function()
         local tmpCounter = 0
         function S.nativeLoad(ctx, str, ext)
             local opts = ctx.opts
-            ext = ext or "rbxm"
+            ext = ext or "rbxl"
             if not ctx.tier1Dead then
                 local ok, res = pcall(function()
                     return game:GetService("SerializationService"):DeserializeInstancesAsync(buffer.fromstring(str))
@@ -1288,7 +1286,7 @@ local RBXLImporter = (function()
             local gca = S.fn("getcustomasset") or S.fn("getsynasset")
             if not (wf and gca) then return nil, "writefile/getcustomasset tidak tersedia" end
             tmpCounter = tmpCounter + 1
-            local dir = opts.TempDir or "ZADataStorage/RBXM"
+            local dir = opts.TempDir or "ZADataStorage/Copy Map"
             local path = dir .. "/_native_" .. tostring(os.time()) .. "_" .. tostring(tmpCounter) .. "." .. ext
             if not pcall(wf, path, str) then return nil, "writefile gagal" end
             local result
@@ -1304,7 +1302,7 @@ local RBXLImporter = (function()
             local df = S.fn("delfile")
             if df then pcall(df, path) end
             if result then ctx.nativeTier = ctx.nativeTier or "GetObjects"; return result end
-            return nil, "engine menolak mini-rbxm"
+            return nil, "engine menolak mini-rbxl"
         end
     end
 
@@ -2551,8 +2549,8 @@ local RBXLImporter = (function()
     end
 
     local M = {
-        version = "1.1-ui-rbxm",
-        EXT = {rbxl = true, rbxlx = true, rbxm = true, rbxmx = true},
+        version = "1.1-ui-rbxl",
+        EXT = {rbxl = true, rbxlx = true},
     }
     function M.import(data, opts) return S.runImport(data, opts) end
     function M.scanFiles(dirs, maxDepth, extSet)
@@ -2602,7 +2600,7 @@ pcall(function()
     })
 end)
 
--- UI PANEL IKYY (Dark-Mode / Glassmorphism + RBXL/RBXM Import)
+-- UI PANEL IKYY (Dark-Mode / Glassmorphism + RBXL Import)
 local function buildImporterPanel(importer)
     local Players = game:GetService("Players")
     local CoreGui = game:GetService("CoreGui")
@@ -2643,7 +2641,7 @@ local function buildImporterPanel(importer)
     title.Size = UDim2.new(1, -90, 1, 0)
     title.Position = UDim2.new(0, 14, 0, 0)
     title.BackgroundTransparency = 1
-    title.Text = "IKYY IMPORTER  •  RBXL / RBXM"
+    title.Text = "IKYY IMPORTER  •  RBXL"
     title.TextColor3 = Color3.fromRGB(255, 255, 255)
     title.Font = Enum.Font.GothamBold
     title.TextSize = 13
@@ -2677,7 +2675,7 @@ local function buildImporterPanel(importer)
     local searchBox = Instance.new("TextBox", body)
     searchBox.Size = UDim2.new(1, -86, 0, 32)
     searchBox.BackgroundColor3 = Color3.fromRGB(26, 26, 33)
-    searchBox.PlaceholderText = "Cari file (.rbxl / .rbxm)..."
+    searchBox.PlaceholderText = "Cari file (.rbxl / .rbxlx)..."
     searchBox.Text = ""
     searchBox.TextColor3 = Color3.fromRGB(255, 255, 255)
     searchBox.PlaceholderColor3 = Color3.fromRGB(130, 130, 150)
@@ -2723,7 +2721,7 @@ local function buildImporterPanel(importer)
     statusLbl.Size = UDim2.new(1, 0, 0, 48)
     statusLbl.Position = UDim2.new(0, 0, 0, 198)
     statusLbl.BackgroundTransparency = 1
-    statusLbl.Text = "Siap. Tekan SCAN untuk mencari file .rbxl/.rbxm."
+    statusLbl.Text = "Siap. Tekan SCAN untuk mencari file .rbxl/.rbxlx."
     statusLbl.TextColor3 = Color3.fromRGB(190, 195, 215)
     statusLbl.Font = Enum.Font.Gotham
     statusLbl.TextSize = 11
@@ -2786,13 +2784,12 @@ local function buildImporterPanel(importer)
         if busy then return end
         allFiles = importer.scanFiles({
             "ZADataStorage/Copy Map",
-            "ZADataStorage/RBXM",
             "Delta/Workspace",
             "workspace",
         }, 2, importer.EXT)
         selectedFile = allFiles[1]
         renderList()
-        statusLbl.Text = "Ditemukan " .. tostring(#allFiles) .. " file (.rbxl/.rbxlx/.rbxm/.rbxmx)."
+        statusLbl.Text = "Ditemukan " .. tostring(#allFiles) .. " file (.rbxl/.rbxlx)."
     end)
 
     searchBox:GetPropertyChangedSignal("Text"):Connect(renderList)
