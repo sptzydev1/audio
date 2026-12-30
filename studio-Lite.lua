@@ -1,4 +1,4 @@
--- ==== IKYY BRIDGE IMPORTER (FULL UPDATED SINGLE-FILE) ====
+-- ==== IKYY BRIDGE IMPORTER (SIMPLE UI + FULL FEATURES) ====
 if not game:IsLoaded() then
     game.Loaded:Wait()
 end
@@ -24,7 +24,7 @@ end
 
 local CoreDest = (pcall(function() return CoreGui.Name end) and CoreGui)
     or LocalPlayer:WaitForChild("PlayerGui")
-local VERSION = "v21.1-FULL"
+local VERSION = "v21.3-COMPLETE"
 
 local ENV = _G
 pcall(function()
@@ -51,26 +51,22 @@ local writefile = getFn("writefile")
 _G.MA_IMPORTER_SOURCES = _G.MA_IMPORTER_SOURCES or {}
 
 local C = {
-    bg0        = Color3.fromRGB(255, 255, 255),
-    bg1        = Color3.fromRGB(250, 250, 252),
-    bg2        = Color3.fromRGB(244, 244, 247),
-    bg3        = Color3.fromRGB(238, 238, 242),
-    bg4        = Color3.fromRGB(230, 230, 236),
-    border     = Color3.fromRGB(215, 215, 222),
-    borderHi   = Color3.fromRGB(190, 190, 200),
-    borderGlow = Color3.fromRGB(220, 220, 228),
-    btnWhite   = Color3.fromRGB(242, 242, 246),
-    btnWhiteH  = Color3.fromRGB(228, 228, 235),
-    txt0       = Color3.fromRGB(15,  15,  15),
-    txt1       = Color3.fromRGB(25,  25,  25),
-    txt2       = Color3.fromRGB(55,  55,  55),
-    txt3       = Color3.fromRGB(90,  90,  90),
-    ok         = Color3.fromRGB(20,  120, 70),
-    warn       = Color3.fromRGB(140, 95,  10),
+    bg0      = Color3.fromRGB(255, 255, 255),
+    bg1      = Color3.fromRGB(250, 250, 252),
+    bg2      = Color3.fromRGB(244, 244, 247),
+    bg3      = Color3.fromRGB(238, 238, 242),
+    border   = Color3.fromRGB(215, 215, 222),
+    btnWhite = Color3.fromRGB(242, 242, 246),
+    txt0     = Color3.fromRGB(15,  15,  15),
+    txt2     = Color3.fromRGB(55,  55,  55),
+    txt3     = Color3.fromRGB(90,  90,  90),
+    ok       = Color3.fromRGB(20,  120, 70),
+    warn     = Color3.fromRGB(140, 95,  10),
 }
 
 local totalLoaded = 0
-local selectedFiles = {}
+local activeFile = nil
+local scannedFiles = {}
 
 -- ════════════════════════════════
 --   SOURCEBRIDGE (FULL)
@@ -78,29 +74,11 @@ local selectedFiles = {}
 local SourceBridge = (function()
     local B = {}
     local CFG = {
-        UseGC = true,
-        UseUpvalues = true,
-        UseGuiProviders = true,
-        UseDataModelScan = true,
         UseLinkedText = true,
         HideSLInternals = true,
-        LinkMaxDepth = 3,
-        LinkMaxNodes = 120,
-        AllowStitchedLines = true,
-        AllowUnverifiedLineStitch = false,
         MaxSourceBytes = 8 * 1024 * 1024,
-        GcMaxObjects = 700000,
-        GcTimeBudget = 4,
-        GcYieldEvery = 3000,
-        KeyedScanMax = 8000,
-        UpvalueMaxFunctions = 40000,
-        UpvalueTimeBudget = 2,
-        GuiMaxNodes = 80000,
-        GuiTimeBudget = 3,
         DmMaxNodes = 150000,
         DmTimeBudget = 3,
-        TitleMaxLevel = 4,
-        TitlePaneMaxNodes = 1500,
     }
     B.cfg = CFG
 
@@ -147,23 +125,6 @@ local SourceBridge = (function()
         return type(text) == "string" and #text <= CFG.MaxSourceBytes
     end
 
-    local LUA_TOKENS = {
-        "local ", "function", "print(", "game", "script", "--", "return",
-        "require", "Instance.new", "task.", "wait(", "if ", "for ", "while ",
-    }
-
-    local function plausibleSource(text, strict)
-        if not usableSource(text) or #text == 0 then return false end
-        if text:find("\0", 1, true) then return false end
-        if text:find("[\1-\8\14-\31]") then return false end
-        if not strict then return true end
-        if text:find("\n", 1, true) then return true end
-        for _, tok in ipairs(LUA_TOKENS) do
-            if text:find(tok, 1, true) then return true end
-        end
-        return false
-    end
-
     local function stripRichText(s)
         s = s:gsub("<br%s*/?>", "\n"):gsub("<[^<>]*>", "")
         return s:gsub("&lt;", "<"):gsub("&gt;", ">"):gsub("&quot;", "\""):gsub("&apos;", "'"):gsub("&amp;", "&")
@@ -183,11 +144,7 @@ local SourceBridge = (function()
     local Session
     local captured = setmetatable({}, { __mode = "k" })
     function B.newSession()
-        Session = {
-            cache = {}, kind = {}, info = {},
-            gc = nil, gui = nil, dm = nil,
-            nameCount = nil, pathCount = nil, universeLower = nil,
-        }
+        Session = { cache = {}, kind = {}, nameCount = nil, pathCount = nil }
         return Session
     end
     B.newSession()
@@ -223,9 +180,6 @@ local SourceBridge = (function()
             end
         end
         S.nameCount, S.pathCount = names, paths
-        local lower = {}
-        for n in pairs(names) do lower[n:lower()] = true end
-        S.universeLower = lower
     end
 
     local function providerCaptured(scr)
@@ -390,12 +344,11 @@ local SourceBridge = (function()
 end)()
 
 -- ════════════════════════════════
---   RBXLIMPORTER (FULL LZ4 + ZSTD + BRIDGE STORE)
+--   RBXLIMPORTER (LZ4 + ZSTD + SCAN)
 -- ════════════════════════════════
 local RBXLImporter = (function()
     if type(buffer) ~= "table" or type(buffer.create) ~= "function" or type(bit32) ~= "table" then
         return {
-            unsupported = "buffer/bit32 tidak tersedia",
             EXT_ALL = { rbxl = true, rbxlx = true, rbxm = true, rbxmx = true },
             scanFiles = function() return {} end,
             readFile = function() return nil end,
@@ -406,10 +359,7 @@ local RBXLImporter = (function()
 
     local S = { X = {}, pace = function() end }
     function S.store() return SourceBridge.store() end
-    function S.fn(name)
-        local f = S.X[name]; if type(f) == "function" then return f end
-        return getFn(name)
-    end
+    function S.fn(name) return S.X[name] or getFn(name) end
 
     do
         local floor = math.floor
@@ -429,7 +379,6 @@ local RBXLImporter = (function()
                 while left > 0 do local n = (left < off) and left or off; bcopy(dst, at, dst, from, n); at += n; left -= n end
             end
         end
-        S.copyMatch = copyMatch
 
         function S.lz4(src, sOff, sLen, dLen, stopAt)
             local cap = (stopAt and stopAt < dLen) and stopAt or dLen
@@ -640,19 +589,12 @@ local RBXLImporter = (function()
         end
     end
 
-    local M = {
-        EXT_ALL = { rbxl = true, rbxlx = true, rbxm = true, rbxmx = true },
-        S = S,
-    }
+    local M = { EXT_ALL = { rbxl = true, rbxlx = true, rbxm = true, rbxmx = true }, S = S }
     function M.setEnv(t)
-        for k, v in pairs(t or {}) do
-            if type(v) == "function" then S.X[k] = v end
-        end
+        for k, v in pairs(t or {}) do if type(v) == "function" then S.X[k] = v end end
     end
     function M.scanFiles(dirs, maxDepth, extSet)
-        maxDepth = maxDepth or 3
-        local exts = extSet or M.EXT_ALL
-        local out, seen = {}, {}
+        maxDepth = maxDepth or 3; local exts = extSet or M.EXT_ALL; local out, seen = {}, {}
         local function visit(dir, depth)
             local lf = S.fn("listfiles"); if not lf then return end
             local ok, list = pcall(lf, dir); if not ok or type(list) ~= "table" then return end
@@ -665,11 +607,7 @@ local RBXLImporter = (function()
                     local ext = string.match(p, "%.(%w+)$")
                     if ext and exts[string.lower(ext)] and not seen[p] then
                         seen[p] = true
-                        out[#out + 1] = {
-                            path = p,
-                            name = string.match(p, "([^/\\]+)$") or p,
-                            ext = string.lower(ext),
-                        }
+                        out[#out + 1] = { path = p, name = string.match(p, "([^/\\]+)$") or p, ext = string.lower(ext) }
                     end
                 end
             end
@@ -695,7 +633,7 @@ pcall(function()
 end)
 
 -- ════════════════════════════════
---   RBXM BINARY SOURCE PARSER
+--   RBXM SOURCE PARSER
 -- ════════════════════════════════
 local function Buffer(str)
     local S = { Offset = 0, Source = str or "", Length = #(str or "") }
@@ -708,8 +646,7 @@ local function Buffer(str)
     end
     function S:seek(len) self.Offset = math.clamp(self.Offset + (len or 0), 0, self.Length) end
     function S:readNumber(fmt, shift)
-        local sz = string.packsize(fmt or "I1")
-        local c = self:read(sz, shift)
+        local sz = string.packsize(fmt or "I1"); local c = self:read(sz, shift)
         return (#c < sz) and 0 or string.unpack(fmt or "I1", c)
     end
     return S
@@ -751,13 +688,15 @@ local function b64encode(str)
     return table.concat(out)
 end
 
-local function zstdViaJson(stream)
+local function zstdDecode(stream, decLen)
     local ok, res = pcall(function()
         return buffer.tostring(HttpService:JSONDecode('{"m":null,"t":"buffer","zbase64":"' .. b64encode(stream) .. '"}'))
     end)
-    if ok then return res end
-    local src = buffer.fromstring(stream)
-    return buffer.tostring(RBXLImporter.S.zstd(src, 0, #stream, 4 * 1024 * 1024))
+    if ok and type(res) == "string" and #res > 0 then return res end
+    local ok2, res2 = pcall(function()
+        return buffer.tostring(RBXLImporter.S.zstd(buffer.fromstring(stream), 0, #stream, decLen or (4 * 1024 * 1024)))
+    end)
+    return ok2 and res2 or ""
 end
 
 local function parseRBXMForSources(data)
@@ -778,12 +717,10 @@ local function parseRBXMForSources(data)
         local zchk = string.sub(lz4Hdr, 13, 16)
         local payload
         if comp == 0 then payload = rb:read(decomp + 12)
-        elseif zchk == string.char(40, 181, 47, 253) then rb:seek(12); payload = zstdViaJson(rb:read(comp))
+        elseif zchk == string.char(40, 181, 47, 253) then rb:seek(12); payload = zstdDecode(rb:read(comp), decomp)
         else
             local raw = rb:read(comp + 12)
-            local okL, dec = pcall(function()
-                return buffer.tostring(RBXLImporter.S.lz4(buffer.fromstring(raw), 12, comp, decomp))
-            end)
+            local okL, dec = pcall(function() return buffer.tostring(RBXLImporter.S.lz4(buffer.fromstring(raw), 12, comp, decomp)) end)
             payload = okL and dec or ""
         end
         last = { Header = hdr, Data = Buffer(payload) }
@@ -795,11 +732,8 @@ local function parseRBXMForSources(data)
         if buf:read(1) == "\1" then return sources end
         local count = buf:readNumber("<I4"); local refs = basicTypes.RefArray(buf, count)
         classRefs[classID] = { Name = className, Sizeof = count, Refs = refs }
-        for _, ref in ipairs(refs) do
-            virtualInstances[ref] = { ClassName = className, Ref = ref, Properties = {}, Children = {} }
-        end
+        for _, ref in ipairs(refs) do virtualInstances[ref] = { ClassName = className, Ref = ref, Properties = {}, Children = {} } end
     end
-
     for _, chunk in ipairs(chunkInfo.PROP) do
         local buf = chunk.Data; local classID = buf:readNumber("<I4"); local cr = classRefs[classID]
         if cr then
@@ -820,38 +754,26 @@ local function parseRBXMForSources(data)
             end
         end
     end
-
     for _, chunk in ipairs(chunkInfo.PRNT) do
         local buf = chunk.Data
         if buf:read(1) == string.char(0) then
             local count = buf:readNumber("<I4"); local cr = basicTypes.RefArray(buf, count); local pr = basicTypes.RefArray(buf, count)
-            for i = 1, count do
-                local child, parent = virtualInstances[cr[i]], virtualInstances[pr[i]]
-                if child and parent then table.insert(parent.Children, child) end
-            end
+            for i = 1, count do local child, parent = virtualInstances[cr[i]], virtualInstances[pr[i]]; if child and parent then table.insert(parent.Children, child) end end
         end
     end
-
     local hasParent = {}
-    for _, inst in pairs(virtualInstances) do
-        for _, ch in ipairs(inst.Children) do hasParent[ch.Ref] = true end
-    end
-
+    for _, inst in pairs(virtualInstances) do for _, ch in ipairs(inst.Children) do hasParent[ch.Ref] = true end end
     local function walk(node, path)
         local src = node.Properties.Source or node.Properties.ContentText
         if type(src) == "string" and #src > 0 then sources[path] = src end
-        for _, ch in ipairs(node.Children) do
-            walk(ch, path .. "." .. ch.ClassName .. ":" .. (ch.Properties.Name or "unnamed"))
-        end
+        for _, ch in ipairs(node.Children) do walk(ch, path .. "." .. ch.ClassName .. ":" .. (ch.Properties.Name or "unnamed")) end
     end
-    for _, inst in pairs(virtualInstances) do
-        if not hasParent[inst.Ref] then walk(inst, inst.ClassName .. ":" .. (inst.Properties.Name or "root")) end
-    end
+    for _, inst in pairs(virtualInstances) do if not hasParent[inst.Ref] then walk(inst, inst.ClassName .. ":" .. (inst.Properties.Name or "root")) end end
     return sources
 end
 
 -- ════════════════════════════════
---   STUDIO LITE + IMPORT ENGINE
+--   STUDIO LITE INJECTOR + IMPORT
 -- ════════════════════════════════
 local slFolder    = ReplicatedStorage:FindFirstChild("StudioLiteFolder")
 local serverFuncs = slFolder and slFolder:FindFirstChild("ServerFunctions")
@@ -863,14 +785,12 @@ local function triggerServerLoad(idStr)
     if id then pcall(function() serverFuncs:InvokeServer("LoadMeshToRuntimeMeshes", tonumber(id)) end) end
 end
 
-local function injectStudioLiteUI(scr, sourceMap)
+local function injectToStudioLite(scr, sourceMap)
     if not scr or not scr:IsA("LuaSourceContainer") then return end
     local realSource = (sourceMap and sourceMap[scr.ClassName .. ":" .. scr.Name]) or SourceBridge.read(scr)
-    if type(realSource) == "string" and #realSource > 0 then
-        realSource = realSource:gsub("%z*$", "")
-    else
-        realSource = "-- [IKYY Importer] Source tidak ditemukan."
-    end
+    realSource = (type(realSource) == "string" and #realSource > 0)
+        and realSource:gsub("%z*$", "")
+        or "-- [IKYY Importer] Source tidak ditemukan."
     SourceBridge.write(scr, realSource)
 
     local uiText = (#realSource > 150000)
@@ -880,14 +800,14 @@ local function injectStudioLiteUI(scr, sourceMap)
     local tb = scr:FindFirstChild("SL_CodeTextBox")
     if tb then
         pcall(function() tb.Text = uiText end)
+        if scr.ClassName == "ModuleScript" then
+            local ro = scr:FindFirstChild("SL_1ReadOnly")
+            if ro then pcall(function() ro.ContentText = uiText; ro.Text = uiText end) end
+        end
         return
     end
     if not serverFuncs then return end
-    local map = {
-        Script = "InsertScriptScript",
-        LocalScript = "InsertLocalScriptLocalScript",
-        ModuleScript = "InsertModuleScriptModuleScript",
-    }
+    local map = { Script = "InsertScriptScript", LocalScript = "InsertLocalScriptLocalScript", ModuleScript = "InsertModuleScriptModuleScript" }
     local assetName = map[scr.ClassName]; if not assetName then return end
     if not SL_CACHE[assetName] then
         pcall(function()
@@ -905,12 +825,16 @@ local function injectStudioLiteUI(scr, sourceMap)
             for _, c in ipairs(SL_CACHE[assetName]) do c:Clone().Parent = scr end
             local codeBox = scr:FindFirstChild("SL_CodeTextBox")
             if codeBox then codeBox.Text = uiText end
+            if scr.ClassName == "ModuleScript" then
+                local ro = scr:FindFirstChild("SL_1ReadOnly")
+                if ro then pcall(function() ro.ContentText = uiText; ro.Text = uiText end) end
+            end
         end)
     end
 end
 
-local function applyPropsAndAssets(root, sourceMap)
-    local scripts = {}
+local function processAndInjectToSL(root, sourceMap)
+    local scripts, injected = {}, 0
     if root:IsA("LuaSourceContainer") then table.insert(scripts, root) end
     for _, d in ipairs(root:GetDescendants()) do
         if d:IsA("LuaSourceContainer") then table.insert(scripts, d) end
@@ -923,14 +847,19 @@ local function applyPropsAndAssets(root, sourceMap)
         end)
     end
     for _, s in ipairs(scripts) do
-        pcall(injectStudioLiteUI, s, sourceMap)
+        pcall(injectToStudioLite, s, sourceMap)
+        injected += 1
         task.wait(0.01)
     end
+    return injected
 end
 
-local function importFile(fileInfo)
+local function runImportAndInject(fileInfo, onStep)
+    if onStep then onStep(0.25, "Membaca file...") end
     local data = RBXLImporter.readFile(fileInfo.path)
     if not data or #data == 0 then return false, "readfile gagal" end
+
+    if onStep then onStep(0.5, "Parse source & bridge...") end
     local sourceMap = parseRBXMForSources(data)
 
     local objs
@@ -947,129 +876,81 @@ local function importFile(fileInfo)
     end
     if not objs then return false, "GetObjects gagal" end
 
-    local count = 0
+    if onStep then onStep(0.8, "Inject ke SL...") end
+    local objCount, scriptCount = 0, 0
     for _, obj in ipairs(objs) do
         pcall(function()
             obj.Parent = obj:IsA("Service") and ReplicatedStorage or workspace
-            applyPropsAndAssets(obj, sourceMap)
-            count += 1
+            scriptCount += processAndInjectToSL(obj, sourceMap)
+            objCount += 1
         end)
     end
-    return true, string.format("%d obj (Bridge Sync)", count)
+    return true, string.format("%d obj • %d SL injected", objCount, scriptCount)
 end
 
-local SCAN_DIRS = {
-    "ZADataStorage/Copy Map",
-    "workspace",
-    "Delta/workspace",
-    "delta/workspace",
-    "Android/Delta/workspace",
-    "/sdcard/Delta/workspace",
-    ".",
-}
+local SCAN_DIRS = { "ZADataStorage/Copy Map", "workspace", "Delta/workspace", "delta/workspace", "Android/Delta/workspace", "/sdcard/Delta/workspace", "." }
 
 -- ════════════════════════════════
---   UI PANEL (FITUR BARU SAJA)
+--   UI SIMPEL (SCAN | IMPORT)
 -- ════════════════════════════════
 for _, name in ipairs({ "MA_Importer", "LANGZImporterUI", "VNY_Importer", "IKYY_Importer" }) do
     local old = CoreDest:FindFirstChild(name); if old then old:Destroy() end
 end
 
 local ScreenGui = Instance.new("ScreenGui")
-ScreenGui.Name = "IKYY_Importer"
-ScreenGui.ResetOnSpawn = false
-ScreenGui.IgnoreGuiInset = true
-ScreenGui.DisplayOrder = 999
-ScreenGui.Parent = CoreDest
+ScreenGui.Name = "IKYY_Importer"; ScreenGui.ResetOnSpawn = false; ScreenGui.IgnoreGuiInset = true; ScreenGui.DisplayOrder = 999; ScreenGui.Parent = CoreDest
 SourceBridge.setGui(ScreenGui)
 
 local function corner(p, r) local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(0, r or 7); c.Parent = p end
 local function stroke(p, col, th) local s = Instance.new("UIStroke"); s.Color = col or C.border; s.Thickness = th or 1.2; s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border; s.Parent = p end
 local function mkBtn(parent, txt, sz, pos, bg, tc, fs)
-    local b = Instance.new("TextButton")
-    b.Size = sz; b.Position = pos; b.BackgroundColor3 = bg; b.BorderSizePixel = 0
-    b.Text = txt; b.TextColor3 = tc or C.txt0; b.TextSize = fs or 10; b.Font = Enum.Font.GothamBold
-    b.AutoButtonColor = false; b.ZIndex = 18; b.Parent = parent
-    return b
+    local b = Instance.new("TextButton"); b.Size = sz; b.Position = pos; b.BackgroundColor3 = bg; b.BorderSizePixel = 0
+    b.Text = txt; b.TextColor3 = tc or C.txt0; b.TextSize = fs or 10; b.Font = Enum.Font.GothamBold; b.AutoButtonColor = false; b.ZIndex = 18; b.Parent = parent; return b
 end
 local function mkLbl(parent, txt, sz, pos, col, fs, font, xa)
-    local l = Instance.new("TextLabel")
-    l.Size = sz; l.Position = pos; l.BackgroundTransparency = 1; l.Text = txt
+    local l = Instance.new("TextLabel"); l.Size = sz; l.Position = pos; l.BackgroundTransparency = 1; l.Text = txt
     l.TextColor3 = col or C.txt0; l.TextSize = fs or 10; l.Font = font or Enum.Font.Gotham
-    l.TextXAlignment = xa or Enum.TextXAlignment.Left; l.TextTruncate = Enum.TextTruncate.AtEnd
-    l.ZIndex = 18; l.Parent = parent
-    return l
+    l.TextXAlignment = xa or Enum.TextXAlignment.Left; l.TextTruncate = Enum.TextTruncate.AtEnd; l.ZIndex = 18; l.Parent = parent; return l
 end
 
-local ToolbarBtn = mkBtn(ScreenGui, "", UDim2.new(0, 76, 0, 30), UDim2.new(0, 710, 0, 38), C.bg0, C.txt0, 10)
+local ToolbarBtn = mkBtn(ScreenGui, "", UDim2.new(0, 74, 0, 30), UDim2.new(0, 710, 0, 38), C.bg0, C.txt0, 10)
 corner(ToolbarBtn, 7); stroke(ToolbarBtn, C.border, 1.2)
-local tbIcon = Instance.new("ImageLabel")
-tbIcon.Size = UDim2.new(0, 16, 0, 16); tbIcon.Position = UDim2.new(0, 7, 0.5, -8)
+local tbIcon = Instance.new("ImageLabel"); tbIcon.Size = UDim2.new(0, 16, 0, 16); tbIcon.Position = UDim2.new(0, 7, 0.5, -8)
 tbIcon.BackgroundTransparency = 1; tbIcon.Image = "rbxassetid://6031280882"; tbIcon.ImageColor3 = C.txt0; tbIcon.ZIndex = 19; tbIcon.Parent = ToolbarBtn
 mkLbl(ToolbarBtn, "IKYY", UDim2.new(1, -28, 1, 0), UDim2.new(0, 26, 0, 0), C.txt0, 10, Enum.Font.GothamBold)
-
-local ActiveDot = Instance.new("Frame")
-ActiveDot.Size = UDim2.new(0, 6, 0, 6); ActiveDot.Position = UDim2.new(1, -7, 0, 1)
-ActiveDot.BackgroundColor3 = C.txt3; ActiveDot.BorderSizePixel = 0; ActiveDot.ZIndex = 21; ActiveDot.Parent = ToolbarBtn
-corner(ActiveDot, 10)
+local ActiveDot = Instance.new("Frame"); ActiveDot.Size = UDim2.new(0, 6, 0, 6); ActiveDot.Position = UDim2.new(1, -7, 0, 1)
+ActiveDot.BackgroundColor3 = C.txt3; ActiveDot.BorderSizePixel = 0; ActiveDot.ZIndex = 21; ActiveDot.Parent = ToolbarBtn; corner(ActiveDot, 10)
 
 local Panel = Instance.new("Frame")
-Panel.Name = "MainPanel"; Panel.Size = UDim2.new(0, 360, 0, 360); Panel.Position = UDim2.new(0.5, -180, 0.5, -180)
+Panel.Name = "MainPanel"; Panel.Size = UDim2.new(0, 350, 0, 315); Panel.Position = UDim2.new(0.5, -175, 0.5, -157)
 Panel.BackgroundColor3 = C.bg1; Panel.BorderSizePixel = 0; Panel.Visible = false; Panel.ZIndex = 15; Panel.Parent = ScreenGui
 corner(Panel, 12); stroke(Panel, C.border, 1.5)
 
-local hdIcon = Instance.new("ImageLabel")
-hdIcon.Size = UDim2.new(0, 18, 0, 18); hdIcon.Position = UDim2.new(0, 12, 0, 12)
+local hdIcon = Instance.new("ImageLabel"); hdIcon.Size = UDim2.new(0, 18, 0, 18); hdIcon.Position = UDim2.new(0, 12, 0, 12)
 hdIcon.BackgroundTransparency = 1; hdIcon.Image = "rbxassetid://6031280882"; hdIcon.ImageColor3 = C.txt0; hdIcon.ZIndex = 18; hdIcon.Parent = Panel
-mkLbl(Panel, "IKYY BRIDGE IMPORTER", UDim2.new(1, -80, 0, 18), UDim2.new(0, 35, 0, 10), C.txt0, 12, Enum.Font.GothamBold)
-mkLbl(Panel, "RBXL / RBXM + SOURCEBRIDGE (" .. VERSION .. ")", UDim2.new(1, -80, 0, 11), UDim2.new(0, 35, 0, 27), C.txt2, 8)
+mkLbl(Panel, "IKYY IMPORTER", UDim2.new(1, -76, 0, 18), UDim2.new(0, 35, 0, 10), C.txt0, 12, Enum.Font.GothamBold)
+mkLbl(Panel, "SCAN -> IMPORT -> SL (" .. VERSION .. ")", UDim2.new(1, -76, 0, 11), UDim2.new(0, 35, 0, 27), C.txt2, 8)
+local CloseBtn = mkBtn(Panel, "X", UDim2.new(0, 26, 0, 26), UDim2.new(1, -36, 0, 9), C.bg2, C.txt0, 11); corner(CloseBtn, 6); stroke(CloseBtn, C.border, 1)
 
-local CloseBtn = mkBtn(Panel, "X", UDim2.new(0, 26, 0, 26), UDim2.new(1, -36, 0, 9), C.bg2, C.txt0, 11)
-corner(CloseBtn, 6); stroke(CloseBtn, C.border, 1)
-
-local searchBoxBg = Instance.new("Frame")
-searchBoxBg.Size = UDim2.new(1, -24, 0, 28); searchBoxBg.Position = UDim2.new(0, 12, 0, 46)
-searchBoxBg.BackgroundColor3 = C.bg2; searchBoxBg.BorderSizePixel = 0; searchBoxBg.ZIndex = 17; searchBoxBg.Parent = Panel
-corner(searchBoxBg, 7); stroke(searchBoxBg, C.border, 1.2)
-local searchInput = Instance.new("TextBox")
-searchInput.Size = UDim2.new(1, -14, 1, 0); searchInput.Position = UDim2.new(0, 7, 0, 0)
-searchInput.BackgroundTransparency = 1; searchInput.PlaceholderText = "Cari .rbxl / .rbxlx / .rbxm / .rbxmx..."
-searchInput.PlaceholderColor3 = C.txt3; searchInput.TextColor3 = C.txt0; searchInput.Font = Enum.Font.Gotham
-searchInput.TextSize = 10; searchInput.TextXAlignment = Enum.TextXAlignment.Left; searchInput.ClearTextOnFocus = false
-searchInput.ZIndex = 18; searchInput.Parent = searchBoxBg
+local scanBtn = mkBtn(Panel, "SCAN", UDim2.new(0.5, -16, 0, 34), UDim2.new(0, 12, 0, 48), C.btnWhite, C.txt0, 11); corner(scanBtn, 7); stroke(scanBtn, C.border, 1.2)
+local importBtn = mkBtn(Panel, "IMPORT", UDim2.new(0.5, -16, 0, 34), UDim2.new(0.5, 4, 0, 48), C.bg0, C.txt0, 11); corner(importBtn, 7); stroke(importBtn, C.border, 1.2)
 
 local fileScroll = Instance.new("ScrollingFrame")
-fileScroll.Size = UDim2.new(1, -24, 0, 152); fileScroll.Position = UDim2.new(0, 12, 0, 80)
+fileScroll.Size = UDim2.new(1, -24, 0, 152); fileScroll.Position = UDim2.new(0, 12, 0, 90)
 fileScroll.BackgroundColor3 = C.bg2; fileScroll.BorderSizePixel = 0; fileScroll.ScrollBarThickness = 3
-fileScroll.CanvasSize = UDim2.new(0, 0, 0, 0); fileScroll.ZIndex = 17; fileScroll.Parent = Panel
-corner(fileScroll, 7); stroke(fileScroll, C.border, 1.2)
+fileScroll.CanvasSize = UDim2.new(0, 0, 0, 0); fileScroll.ZIndex = 17; fileScroll.Parent = Panel; corner(fileScroll, 7); stroke(fileScroll, C.border, 1.2)
 local listLayout = Instance.new("UIListLayout"); listLayout.Padding = UDim.new(0, 5); listLayout.Parent = fileScroll
 local listPad = Instance.new("UIPadding"); listPad.PaddingLeft = UDim.new(0, 6); listPad.PaddingRight = UDim.new(0, 6); listPad.PaddingTop = UDim.new(0, 6); listPad.PaddingBottom = UDim.new(0, 6); listPad.Parent = fileScroll
-listLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
-    fileScroll.CanvasSize = UDim2.new(0, 0, 0, listLayout.AbsoluteContentSize.Y + 12)
-end)
-local emptyLbl = mkLbl(fileScroll, "Tekan SCAN untuk memindai file RBXL/RBXM", UDim2.new(1, -12, 1, 0), UDim2.new(0, 6, 0, 0), C.txt2, 10, Enum.Font.Gotham, Enum.TextXAlignment.Center)
-
-local scanBtn = mkBtn(Panel, "SCAN", UDim2.new(0.45, -14, 0, 32), UDim2.new(0, 12, 0, 238), C.btnWhite, C.txt0, 10)
-corner(scanBtn, 7); stroke(scanBtn, C.border, 1.2)
-local importSelBtn = mkBtn(Panel, "IMPORT TERPILIH", UDim2.new(0.55, -14, 0, 32), UDim2.new(0.45, 2, 0, 238), C.bg0, C.txt0, 10)
-corner(importSelBtn, 7); stroke(importSelBtn, C.border, 1.2)
+listLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function() fileScroll.CanvasSize = UDim2.new(0, 0, 0, listLayout.AbsoluteContentSize.Y + 12) end)
+local emptyLbl = mkLbl(fileScroll, "Klik SCAN untuk menampilkan file", UDim2.new(1, -12, 1, 0), UDim2.new(0, 6, 0, 0), C.txt2, 10, Enum.Font.Gotham, Enum.TextXAlignment.Center)
 
 local statusCard = Instance.new("Frame")
-statusCard.Size = UDim2.new(1, -24, 0, 72); statusCard.Position = UDim2.new(0, 12, 0, 276)
-statusCard.BackgroundColor3 = C.bg2; statusCard.BorderSizePixel = 0; statusCard.ZIndex = 17; statusCard.Parent = Panel
-corner(statusCard, 7); stroke(statusCard, C.border, 1.2)
-local statusLbl = mkLbl(statusCard, "READY — SourceBridge Active", UDim2.new(1, -14, 0, 15), UDim2.new(0, 7, 0, 6), C.txt0, 9, Enum.Font.GothamBold)
-local barBg = Instance.new("Frame"); barBg.Size = UDim2.new(1, -14, 0, 12); barBg.Position = UDim2.new(0, 7, 0, 25); barBg.BackgroundColor3 = C.bg3; barBg.BorderSizePixel = 0; barBg.ZIndex = 17; barBg.Parent = statusCard; corner(barBg, 4)
+statusCard.Size = UDim2.new(1, -24, 0, 56); statusCard.Position = UDim2.new(0, 12, 0, 248)
+statusCard.BackgroundColor3 = C.bg2; statusCard.BorderSizePixel = 0; statusCard.ZIndex = 17; statusCard.Parent = Panel; corner(statusCard, 7); stroke(statusCard, C.border, 1.2)
+local statusLbl = mkLbl(statusCard, "READY — Klik SCAN", UDim2.new(1, -14, 0, 16), UDim2.new(0, 7, 0, 6), C.txt0, 9, Enum.Font.GothamBold)
+local barBg = Instance.new("Frame"); barBg.Size = UDim2.new(1, -14, 0, 10); barBg.Position = UDim2.new(0, 7, 0, 25); barBg.BackgroundColor3 = C.bg3; barBg.BorderSizePixel = 0; barBg.ZIndex = 17; barBg.Parent = statusCard; corner(barBg, 4)
 local barFill = Instance.new("Frame"); barFill.Size = UDim2.new(0, 0, 1, 0); barFill.BackgroundColor3 = C.ok; barFill.BorderSizePixel = 0; barFill.ZIndex = 18; barFill.Parent = barBg; corner(barFill, 4)
-local metaLbl = mkLbl(statusCard, "FILES: 0 | SELECTED: 0 | LOADED: 0", UDim2.new(1, -14, 0, 16), UDim2.new(0, 7, 0, 44), C.txt2, 8)
-
-local fileCards = {}
-local function updateMeta(filesCount)
-    local selCount = 0
-    for _, v in pairs(selectedFiles) do if v then selCount += 1 end end
-    metaLbl.Text = string.format("FILES: %d | SELECTED: %d | LOADED: %d", filesCount or #fileCards, selCount, totalLoaded)
-end
+local fileLbl = mkLbl(statusCard, "Target: - | Loaded: 0", UDim2.new(1, -14, 0, 14), UDim2.new(0, 7, 0, 38), C.txt2, 8)
 
 local function setBar(pct, text)
     pct = math.clamp(pct or 0, 0, 1)
@@ -1077,108 +958,77 @@ local function setBar(pct, text)
     if text then statusLbl.Text = text end
 end
 
-local function buildCard(info)
-    emptyLbl.Visible = false
-    local row = Instance.new("Frame")
-    row.Size = UDim2.new(1, 0, 0, 36); row.BackgroundColor3 = C.bg3; row.BorderSizePixel = 0; row.ZIndex = 18; row.Parent = fileScroll
-    corner(row, 6); stroke(row, C.border, 1)
-
-    local chk = mkBtn(row, "[ ]", UDim2.new(0, 30, 0, 22), UDim2.new(0, 6, 0.5, -11), C.bg0, C.txt0, 9)
-    corner(chk, 4); stroke(chk, C.border, 1)
-
-    mkLbl(row, info.name, UDim2.new(1, -104, 0, 14), UDim2.new(0, 42, 0, 4), C.txt0, 9, Enum.Font.GothamBold)
-    mkLbl(row, string.upper(info.ext) .. " • " .. info.path, UDim2.new(1, -104, 0, 12), UDim2.new(0, 42, 0, 19), C.txt2, 7)
-
-    local impBtn = mkBtn(row, "IMPORT", UDim2.new(0, 54, 0, 22), UDim2.new(1, -60, 0.5, -11), C.bg0, C.txt0, 8)
-    corner(impBtn, 5); stroke(impBtn, C.border, 1)
-
-    local function toggleSel()
-        local active = not selectedFiles[info.path]
-        selectedFiles[info.path] = active or nil
-        chk.Text = active and "[x]" or "[ ]"
-        chk.TextColor3 = active and C.ok or C.txt0
-        updateMeta()
-    end
-    chk.MouseButton1Click:Connect(toggleSel)
-
-    impBtn.MouseButton1Click:Connect(function()
-        if impBtn.Text == "..." then return end
-        impBtn.Text = "..."
-        task.spawn(function()
-            setBar(0.5, "IMPORTING " .. info.name .. "...")
-            local ok, msg = importFile(info)
-            if ok then
-                totalLoaded += 1
-                impBtn.Text = "OK"; impBtn.TextColor3 = C.ok
-                statusLbl.TextColor3 = C.ok
-                setBar(1, info.name .. ": " .. msg)
-            else
-                impBtn.Text = "ERR"; impBtn.TextColor3 = C.warn
-                statusLbl.TextColor3 = C.warn
-                setBar(1, info.name .. ": " .. tostring(msg))
-            end
-            updateMeta()
-            task.wait(1.2)
-            impBtn.Text = "IMPORT"; impBtn.TextColor3 = C.txt0; statusLbl.TextColor3 = C.txt0
-        end)
-    end)
-
-    table.insert(fileCards, { info = info, row = row })
+local function refreshMeta()
+    fileLbl.Text = string.format("Target: %s | Loaded: %d", activeFile and activeFile.name or "-", totalLoaded)
 end
 
-searchInput:GetPropertyChangedSignal("Text"):Connect(function()
-    local q = searchInput.Text:lower():gsub("^%s*", ""):gsub("%s*$", "")
-    local any = false
-    for _, c in ipairs(fileCards) do
-        local vis = (q == "") or c.info.name:lower():find(q, 1, true) or c.info.path:lower():find(q, 1, true)
-        c.row.Visible = vis
-        if vis then any = true end
+local rowButtons = {}
+local function renderFiles(files)
+    for _, c in ipairs(fileScroll:GetChildren()) do if c:IsA("Frame") then c:Destroy() end end
+    rowButtons = {}
+    scannedFiles = files
+    activeFile = files[1]
+    if #files == 0 then
+        emptyLbl.Visible = true; emptyLbl.Text = "Tidak ada file RBXL/RBXM"; refreshMeta(); return
     end
-    emptyLbl.Visible = not any
-end)
+    emptyLbl.Visible = false
+    for i, info in ipairs(files) do
+        local row = Instance.new("Frame"); row.Size = UDim2.new(1, 0, 0, 34); row.BackgroundColor3 = (i == 1) and C.bg0 or C.bg3
+        row.BorderSizePixel = 0; row.ZIndex = 18; row.Parent = fileScroll; corner(row, 6); stroke(row, (i == 1) and C.ok or C.border, 1)
+        mkLbl(row, info.name, UDim2.new(1, -68, 0, 14), UDim2.new(0, 8, 0, 3), C.txt0, 9, Enum.Font.GothamBold)
+        mkLbl(row, string.upper(info.ext) .. " • " .. info.path, UDim2.new(1, -68, 0, 12), UDim2.new(0, 8, 0, 18), C.txt2, 7)
+        local pick = mkBtn(row, (i == 1) and "ACTIVE" or "PILIH", UDim2.new(0, 54, 0, 22), UDim2.new(1, -60, 0.5, -11), C.bg2, (i == 1) and C.ok or C.txt0, 8)
+        corner(pick, 5); stroke(pick, C.border, 1)
+        rowButtons[i] = { info = info, row = row, pick = pick }
+        pick.MouseButton1Click:Connect(function()
+            activeFile = info
+            for _, rb in ipairs(rowButtons) do
+                local sel = (rb.info == activeFile)
+                rb.row.BackgroundColor3 = sel and C.bg0 or C.bg3
+                rb.pick.Text = sel and "ACTIVE" or "PILIH"
+                rb.pick.TextColor3 = sel and C.ok or C.txt0
+            end
+            refreshMeta()
+        end)
+    end
+    refreshMeta()
+end
 
 scanBtn.MouseButton1Click:Connect(function()
     if scanBtn.Text == "..." then return end
     scanBtn.Text = "..."
-    selectedFiles = {}
-    for _, c in ipairs(fileScroll:GetChildren()) do if c:IsA("Frame") then c:Destroy() end end
-    fileCards = {}
-    emptyLbl.Visible = true; emptyLbl.Text = "Scanning..."
-    setBar(0.25, "SCANNING DIRS...")
-
+    setBar(0.3, "SCANNING...")
     task.spawn(function()
         local found = RBXLImporter.scanFiles(SCAN_DIRS, 3, RBXLImporter.EXT_ALL)
-        for _, f in ipairs(found) do buildCard(f) end
-        emptyLbl.Visible = (#found == 0)
-        if #found == 0 then emptyLbl.Text = "Tidak ada file RBXL/RBXM ditemukan" end
-        updateMeta(#found)
-        setBar(1, "FOUND " .. #found .. " FILE(S)")
+        renderFiles(found)
+        setBar(1, "TAMPIL: " .. #found .. " FILE")
+        statusLbl.TextColor3 = (#found > 0) and C.ok or C.warn
         scanBtn.Text = "SCAN"
     end)
 end)
 
-importSelBtn.MouseButton1Click:Connect(function()
-    local queue = {}
-    for _, c in ipairs(fileCards) do
-        if selectedFiles[c.info.path] then table.insert(queue, c.info) end
-    end
-    if #queue == 0 then
+importBtn.MouseButton1Click:Connect(function()
+    if importBtn.Text == "..." then return end
+    local target = activeFile or scannedFiles[1]
+    if not target then
         statusLbl.TextColor3 = C.warn
-        setBar(0, "Pilih minimal 1 file ([x]) dulu")
+        setBar(0, "Klik SCAN dulu")
         return
     end
-    importSelBtn.Text = "..."
+    importBtn.Text = "..."
+    statusLbl.TextColor3 = C.txt0
     task.spawn(function()
-        for i, f in ipairs(queue) do
-            setBar((i - 1) / #queue, string.format("[%d/%d] %s", i, #queue, f.name))
-            local ok, msg = importFile(f)
-            if ok then totalLoaded += 1 end
-            statusLbl.Text = (ok and "OK: " or "ERR: ") .. msg
-            updateMeta()
-            task.wait(0.05)
+        local ok, msg = runImportAndInject(target, function(p, t) setBar(p, t) end)
+        if ok then
+            totalLoaded += 1
+            statusLbl.TextColor3 = C.ok
+            setBar(1, "OK: " .. msg)
+        else
+            statusLbl.TextColor3 = C.warn
+            setBar(1, "ERR: " .. tostring(msg))
         end
-        setBar(1, "SELESAI IMPORT " .. #queue .. " FILE")
-        importSelBtn.Text = "IMPORT TERPILIH"
+        refreshMeta()
+        importBtn.Text = "IMPORT"
     end)
 end)
 
@@ -1263,7 +1113,7 @@ task.spawn(function()
             local objects = oldGetObjects(self, url, ...)
             if type(objects) == "table" then
                 for _, obj in ipairs(objects) do
-                    pcall(function() applyPropsAndAssets(obj, {}) end)
+                    pcall(function() processAndInjectToSL(obj, {}) end)
                 end
             end
             return objects
@@ -1274,7 +1124,7 @@ task.spawn(function()
             oldLoadAsset = hookfunction(InsertService.LoadAsset, function(self, assetId, ...)
                 triggerServerLoad(tostring(assetId or ""))
                 local obj = oldLoadAsset(self, assetId, ...)
-                if obj then pcall(function() applyPropsAndAssets(obj, {}) end) end
+                if obj then pcall(function() processAndInjectToSL(obj, {}) end) end
                 return obj
             end)
         end
@@ -1282,4 +1132,4 @@ task.spawn(function()
 end)
 
 togglePanel(false)
-print("[IKYY Studio] Full Bridge Importer " .. VERSION .. " loaded!")
+print("[IKYY Studio] Complete Bridge Importer " .. VERSION .. " loaded!")
