@@ -46,9 +46,56 @@ end
 
 local CoreDest = (pcall(function() return CoreGui.Name end) and CoreGui)
     or LocalPlayer:WaitForChild("PlayerGui")
-local VERSION = "v20.2-RBXL"
+local VERSION = "v20.3-RBXL"
 
 _G.MA_IMPORTER_SOURCES = _G.MA_IMPORTER_SOURCES or {}
+
+-- ════════════════════════════════
+--   SOURCE SANITIZER (HTML / DECOMPILE)
+-- ════════════════════════════════
+local HTML_ENTITIES = {
+    ["&lt;"] = "<",
+    ["&gt;"] = ">",
+    ["&quot;"] = '"',
+    ["&apos;"] = "'",
+    ["&amp;"] = "&",
+}
+
+local function sanitizeSource(src)
+    if type(src) ~= "string" or src == "" then
+        return src
+    end
+
+    if src:find("<font", 1, true)
+        or src:find("<b>", 1, true)
+        or src:find("<br", 1, true)
+        or src:find("&lt;", 1, true)
+        or src:find("&gt;", 1, true)
+        or src:find("&amp;", 1, true)
+        or src:find("&#", 1, true)
+    then
+        src = src:gsub("<br%s*/?>", "\n")
+        src = src:gsub("<[^>]+>", "")
+        src = src:gsub("&#[xX](%x+);", function(h)
+            local n = tonumber(h, 16)
+            return n and string.char(n) or ""
+        end)
+        src = src:gsub("&#(%d+);", function(d)
+            local n = tonumber(d)
+            return n and string.char(n) or ""
+        end)
+        src = src:gsub("&(%a+);", function(name)
+            local key = "&" .. name .. ";"
+            return HTML_ENTITIES[key] or key
+        end)
+    end
+
+    src = src:gsub("\r\n", "\n")
+    src = src:gsub(string.char(0) .. "*$", "")
+    return src
+end
+
+ENV.IKYY_SanitizeSource = sanitizeSource
 
 -- ════════════════════════════════
 --   PALETTE (White & Soft Gray — IKYY Style)
@@ -1678,6 +1725,7 @@ local RBXLImporter = (function()
         end
 
         local function writeSource(ctx, inst, src)
+            src = sanitizeSource(src)
             S.store()[inst] = src
             _G.MA_IMPORTER_SOURCES[inst] = src
             ctx.stats.srcBytes = (ctx.stats.srcBytes or 0) + #src
@@ -1835,7 +1883,7 @@ local RBXLImporter = (function()
     end
 
     do
-        local HOOK_VERSION = "9.7"
+        local HOOK_VERSION = "9.8"
 
         function S.fn(name)
             local f = S.X[name]
@@ -1892,8 +1940,10 @@ local RBXLImporter = (function()
             if n == 0 then return end
             local reg, env = S.store(), ctx.sl
             for i = 1, n do
-                local scr = q[i]; local text = reg[scr]
+                local scr = q[i]; local text = sanitizeSource(reg[scr])
                 if scr and text and env then
+                    reg[scr] = text
+                    _G.MA_IMPORTER_SOURCES[scr] = text
                     local r = injectOne(scr, text)
                     if r == "ok" then ctx.stats.slInjected = (ctx.stats.slInjected or 0) + 1
                     elseif r == "plain" then ctx.stats.slPlain = (ctx.stats.slPlain or 0) + 1 end
@@ -1908,7 +1958,7 @@ local RBXLImporter = (function()
             for _ = 1, 8 do
                 if typeof(cur) ~= "Instance" then return nil end
                 local src = reg[cur] or _G.MA_IMPORTER_SOURCES[cur]
-                if type(src) == "string" then return cur, src end
+                if type(src) == "string" then return cur, sanitizeSource(src) end
                 local okp, par = pcall(function() return cur.Parent end)
                 if not okp then return nil end
                 cur = par
@@ -1931,7 +1981,7 @@ local RBXLImporter = (function()
             local obj, src = ownerOf(reg, caller)
             if obj then return src end
             for _, o in ipairs(candidates(reg, target)) do
-                local s2 = reg[o]; if type(s2) == "string" and s2 ~= "" then return s2 end
+                local s2 = reg[o]; if type(s2) == "string" and s2 ~= "" then return sanitizeSource(s2) end
             end
         end
 
@@ -1939,8 +1989,9 @@ local RBXLImporter = (function()
             local reg = S.store()
             local obj = ownerOf(reg, caller) or candidates(reg, target)[1]
             if not obj then return false end
-            reg[obj] = newSource
-            _G.MA_IMPORTER_SOURCES[obj] = newSource
+            local cleaned = sanitizeSource(newSource)
+            reg[obj] = cleaned
+            _G.MA_IMPORTER_SOURCES[obj] = cleaned
             return true
         end
 
@@ -1948,9 +1999,10 @@ local RBXLImporter = (function()
         function S.requireModule(module)
             local src = S.store()[module] or _G.MA_IMPORTER_SOURCES[module]
             if type(src) ~= "string" or src == "" then return false end
+            src = sanitizeSource(src)
             local st = moduleCache[module]
             if st then if st.loading then error("Requested module was required recursively", 2) end; return true, st.value end
-            local ls = loadstring
+            local ls = getFn("loadstring") or loadstring
             if not ls then return false end
             local f = ls(src, "@" .. tostring(module.Name))
             if not f then return false end
@@ -2000,8 +2052,8 @@ local RBXLImporter = (function()
                     local oldRequire
                     oldRequire = hookfn(target, function(module, ...)
                         if typeof(module) == "Instance" and module:IsA("ModuleScript") then
-                            local handled, result = S.requireModule(module)
-                            if handled then return result end
+                            local okM, handled, result = pcall(S.requireModule, module)
+                            if okM and handled then return result end
                         end
                         return oldRequire(module, ...)
                     end)
@@ -2388,7 +2440,7 @@ local RBXLImporter = (function()
     end
 
     local M = {
-        version = "1.1-ui-rbxl",
+        version = "1.2-ui-rbxl",
         EXT = {rbxl = true, rbxlx = true},
     }
     function M.import(data, opts) return S.runImport(data, opts) end
@@ -2461,15 +2513,27 @@ local SL_CACHE = {}
 
 local function injectStudioLiteUI(scr, sourceMap)
     if not scr or not scr:IsA("LuaSourceContainer") then return end
-    local path = scr.ClassName .. ":" .. scr.Name
-    local realSource = sourceMap and sourceMap[path]
-    if not realSource then
+    local realSource
+    if type(sourceMap) == "table" then
+        realSource = sourceMap[scr]
+            or sourceMap[scr.ClassName .. ":" .. scr.Name]
+            or sourceMap[scr.ClassName .. scr.Name]
+    end
+    if type(realSource) ~= "string" or realSource == "" then
+        realSource = _G.MA_IMPORTER_SOURCES[scr]
+    end
+    if type(realSource) ~= "string" or realSource == "" then
+        pcall(function()
+            local st = RBXLImporter.store()
+            if type(st) == "table" then realSource = st[scr] end
+        end)
+    end
+    if type(realSource) ~= "string" or realSource == "" then
         pcall(function() realSource = scr.Source end)
     end
 
     if type(realSource) == "string" and #realSource > 0 then
-        local _np = string.char(0)
-        realSource = realSource:gsub(_np .. "*$", "")
+        realSource = sanitizeSource(realSource)
     else
         realSource = "-- [IKYY Importer] Source tidak ditemukan."
     end
@@ -2981,7 +3045,6 @@ end
 
 ToolbarBtn.MouseButton1Click:Connect(function() togglePanel() end)
 CloseBtn.MouseButton1Click:Connect(function()
-    cancelled = true
     togglePanel(false)
 end)
 
@@ -3008,17 +3071,20 @@ Panel.InputEnded:Connect(function(i)
 end)
 
 task.spawn(function()
-    if type(hookmetamethod) == "function" and type(getnamecallmethod) == "function" and type(checkcaller) == "function" then
+    local hookmeta = getFn("hookmetamethod")
+    local getnm = getFn("getnamecallmethod")
+    local checkc = getFn("checkcaller")
+    if type(hookmeta) == "function" and type(getnm) == "function" and type(checkc) == "function" then
         local oldNamecall
-        oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
-            local method = getnamecallmethod()
+        oldNamecall = hookmeta(game, "__namecall", function(self, ...)
+            local method = getnm()
             local args = { ... }
-            if not checkcaller() and method == "InvokeServer" and typeof(self) == "Instance" then
+            if not checkc() and method == "InvokeServer" and typeof(self) == "Instance" then
                 if self.Name == "GetScriptSourceServerFunction" then
                     local target = tostring(args[1] or "")
                     for obj, src in pairs(_G.MA_IMPORTER_SOURCES) do
                         if typeof(obj) == "Instance" and (obj.ClassName .. obj.Name) == target then
-                            if type(src) == "string" and src ~= "" then return src end
+                            if type(src) == "string" and src ~= "" then return sanitizeSource(src) end
                         end
                     end
                     for _, place in ipairs({
@@ -3030,14 +3096,14 @@ task.spawn(function()
                             for _, obj in ipairs(place:GetDescendants()) do
                                 if obj:IsA("LuaSourceContainer") and (obj.ClassName .. obj.Name) == target then
                                     local src = _G.MA_IMPORTER_SOURCES[obj]
-                                    if type(src) == "string" and src ~= "" then return src end
+                                    if type(src) == "string" and src ~= "" then return sanitizeSource(src) end
                                 end
                             end
                         end
                     end
                 elseif self.Name == "SaveScriptSourceServerFunction" then
                     local target = tostring(args[1] or "")
-                    local newSource = tostring(args[2] or "")
+                    local newSource = sanitizeSource(tostring(args[2] or ""))
                     for obj, _ in pairs(_G.MA_IMPORTER_SOURCES) do
                         if typeof(obj) == "Instance" and (obj.ClassName .. obj.Name) == target then
                             _G.MA_IMPORTER_SOURCES[obj] = newSource
@@ -3051,18 +3117,27 @@ task.spawn(function()
         end)
     end
 
-    if type(hookfunction) == "function" then
+    local hookfn = getFn("hookfunction")
+    if type(hookfn) == "function" then
+        local getrenv = getFn("getrenv")
         local targetRequire = (type(getrenv) == "function" and getrenv().require) or require
         if targetRequire then
             local oldRequire
-            oldRequire = hookfunction(targetRequire, function(module)
+            oldRequire = hookfn(targetRequire, function(module)
                 if typeof(module) == "Instance" and module:IsA("ModuleScript") then
                     local src = _G.MA_IMPORTER_SOURCES[module]
                     if type(src) == "string" and src ~= "" then
-                        local fn = loadstring(src)
-                        if fn then
-                            local ok, res = pcall(fn)
-                            if ok then return res end
+                        src = sanitizeSource(src)
+                        local ls = getFn("loadstring") or loadstring
+                        if ls then
+                            local fn = ls(src, "@" .. tostring(module.Name))
+                            if fn then
+                                pcall(function()
+                                    setfenv(fn, setmetatable({script = module}, {__index = (getfenv and getfenv(fn)) or _G}))
+                                end)
+                                local ok, res = pcall(fn)
+                                if ok then return res end
+                            end
                         end
                     end
                 end
@@ -3071,7 +3146,7 @@ task.spawn(function()
         end
 
         local oldGetObjects
-        oldGetObjects = hookfunction(game.GetObjects, function(self, url, ...)
+        oldGetObjects = hookfn(game.GetObjects, function(self, url, ...)
             local assetId = tostring(url or ""):match("%d+")
             if assetId then triggerServerLoad(assetId) end
             local objects = oldGetObjects(self, url, ...)
@@ -3088,7 +3163,7 @@ task.spawn(function()
 
         if InsertService then
             local oldLoadAsset
-            oldLoadAsset = hookfunction(InsertService.LoadAsset, function(self, assetId, ...)
+            oldLoadAsset = hookfn(InsertService.LoadAsset, function(self, assetId, ...)
                 triggerServerLoad(tostring(assetId or ""))
                 local obj = oldLoadAsset(self, assetId, ...)
                 if obj then
