@@ -2721,8 +2721,8 @@ corner(ActiveDot, 10)
 
 local Panel = Instance.new("Frame")
 Panel.Name = "MainPanel"
-Panel.Size = UDim2.new(0, 380, 0, 355)
-Panel.Position = UDim2.new(0.5, -190, 0.5, -177)
+Panel.Size = UDim2.new(0, 380, 0, 330)
+Panel.Position = UDim2.new(0.5, -190, 0.5, -165)
 Panel.BackgroundColor3 = C.bg0
 Panel.BorderSizePixel = 0
 Panel.Visible = false
@@ -2749,31 +2749,12 @@ corner(CloseBtn, 6)
 stroke(CloseBtn, C.border, 1)
 addHover(CloseBtn, C.bg2, C.bg4)
 
--- Tab bar
-local tabBar = Instance.new("Frame")
-tabBar.Size = UDim2.new(1, -24, 0, 26)
-tabBar.Position = UDim2.new(0, 12, 0, 42)
-tabBar.BackgroundColor3 = C.bg2
-tabBar.BorderSizePixel = 0
-tabBar.ZIndex = 17
-tabBar.Parent = mainCard
-corner(tabBar, 7)
-stroke(tabBar, C.border, 1)
-
-local tabRbxlBtn = mkBtn(tabBar, "RBXL / RBXLX", UDim2.new(0.5, -3, 1, -4), UDim2.new(0, 2, 0, 2), C.bg0, C.txt0, 9)
-corner(tabRbxlBtn, 5)
-addHover(tabRbxlBtn, C.bg0, C.bg4)
-
-local tabHookBtn = mkBtn(tabBar, "HOOK STATUS", UDim2.new(0.5, -3, 1, -4), UDim2.new(0.5, 1, 0, 2), C.bg2, C.txt2, 9)
-corner(tabHookBtn, 5)
-addHover(tabHookBtn, C.bg2, C.bg4)
-
 -- ════════════════════════════════
---   TAB 1: RBXL / RBXLX IMPORTER
+--   RBXL / RBXLX IMPORTER
 -- ════════════════════════════════
 local rbxlTab = Instance.new("Frame")
-rbxlTab.Size = UDim2.new(1, 0, 1, -74)
-rbxlTab.Position = UDim2.new(0, 0, 0, 74)
+rbxlTab.Size = UDim2.new(1, 0, 1, -48)
+rbxlTab.Position = UDim2.new(0, 0, 0, 48)
 rbxlTab.BackgroundTransparency = 1
 rbxlTab.ZIndex = 17
 rbxlTab.Parent = mainCard
@@ -2809,7 +2790,7 @@ stroke(scanBtn, C.border, 1)
 addHover(scanBtn, C.btnWhite, C.btnWhiteH)
 
 local listScroll = Instance.new("ScrollingFrame")
-listScroll.Size = UDim2.new(1, -24, 0, 122)
+listScroll.Size = UDim2.new(1, -24, 0, 146)
 listScroll.Position = UDim2.new(0, 12, 0, 34)
 listScroll.BackgroundColor3 = C.bg2
 listScroll.BorderSizePixel = 0
@@ -2833,7 +2814,7 @@ listPad.Parent = listScroll
 
 local barBg = Instance.new("Frame")
 barBg.Size = UDim2.new(1, -24, 0, 10)
-barBg.Position = UDim2.new(0, 12, 0, 162)
+barBg.Position = UDim2.new(0, 12, 0, 186)
 barBg.BackgroundColor3 = C.bg3
 barBg.BorderSizePixel = 0
 barBg.ZIndex = 17
@@ -2849,8 +2830,8 @@ barFill.Parent = barBg
 corner(barFill, 5)
 
 local statusCard = Instance.new("Frame")
-statusCard.Size = UDim2.new(1, -24, 0, 58)
-statusCard.Position = UDim2.new(0, 12, 0, 178)
+statusCard.Size = UDim2.new(1, -24, 0, 52)
+statusCard.Position = UDim2.new(0, 12, 0, 202)
 statusCard.BackgroundColor3 = C.bg2
 statusCard.BorderSizePixel = 0
 statusCard.ZIndex = 17
@@ -2862,78 +2843,108 @@ local statusLbl = lbl(statusCard, RBXLImporter.unsupported or "Siap. Tekan SCAN 
 statusLbl.TextWrapped = true
 statusLbl.TextYAlignment = Enum.TextYAlignment.Top
 
-local importBtn = mkBtn(rbxlTab, "IMPORT TERPILIH", UDim2.new(0.68, -16, 0, 30), UDim2.new(0, 12, 1, -34), C.btnWhite, C.txt0, 10)
-corner(importBtn, 7)
-stroke(importBtn, C.border, 1)
-addHover(importBtn, C.btnWhite, C.btnWhiteH)
-
-local cancelBtn = mkBtn(rbxlTab, "BATAL", UDim2.new(0.32, -12, 0, 30), UDim2.new(0.68, 0, 1, -34), C.bg3, C.txt0, 10)
+local cancelBtn = mkBtn(rbxlTab, "BATAL IMPORT", UDim2.new(1, -24, 0, 24), UDim2.new(0, 12, 1, -24), C.bg3, C.txt0, 9)
 corner(cancelBtn, 7)
 stroke(cancelBtn, C.border, 1)
 addHover(cancelBtn, C.bg3, C.bg4)
 
--- ════════════════════════════════
---   TAB 2: HOOK STATUS
--- ════════════════════════════════
-local hookTab = Instance.new("Frame")
-hookTab.Size = UDim2.new(1, 0, 1, -74)
-hookTab.Position = UDim2.new(0, 0, 0, 74)
-hookTab.BackgroundTransparency = 1
-hookTab.Visible = false
-hookTab.ZIndex = 17
-hookTab.Parent = mainCard
-
-local hookCard = Instance.new("Frame")
-hookCard.Size = UDim2.new(1, -24, 0, 110)
-hookCard.Position = UDim2.new(0, 12, 0, 0)
-hookCard.BackgroundColor3 = C.bg2
-hookCard.BorderSizePixel = 0
-hookCard.ZIndex = 17
-hookCard.Parent = hookTab
-corner(hookCard, 7)
-stroke(hookCard, C.border, 1)
-
-lbl(hookCard, "MODE: " .. (serverFuncs and "Studio Lite Connected" or "Standalone Hook"), UDim2.new(1, -16, 0, 18), UDim2.new(0, 8, 0, 8), C.txt0, 10, "GothamBold", "Left")
-lbl(hookCard, "Hook aktif: require, GetObjects, LoadAsset, SourceBridge", UDim2.new(1, -16, 0, 16), UDim2.new(0, 8, 0, 30), C.txt2, 9, "Gotham", "Left")
-local loadedLbl = lbl(hookCard, "HOOKED LOADED: 0", UDim2.new(1, -16, 0, 18), UDim2.new(0, 8, 0, 54), C.ok, 9, "GothamBold", "Left")
-lbl(hookCard, "Engine: " .. tostring(RBXLImporter.version or "unavailable"), UDim2.new(1, -16, 0, 16), UDim2.new(0, 8, 0, 76), C.txt3, 8, "Gotham", "Left")
-
-local function setTab(tabName)
-    local isRbxl = (tabName == "rbxl")
-    rbxlTab.Visible = isRbxl
-    hookTab.Visible = not isRbxl
-    tabRbxlBtn.BackgroundColor3 = isRbxl and C.bg0 or C.bg2
-    tabRbxlBtn.TextColor3 = isRbxl and C.txt0 or C.txt2
-    tabHookBtn.BackgroundColor3 = (not isRbxl) and C.bg0 or C.bg2
-    tabHookBtn.TextColor3 = (not isRbxl) and C.txt0 or C.txt2
-end
-
-tabRbxlBtn.MouseButton1Click:Connect(function() setTab("rbxl") end)
-tabHookBtn.MouseButton1Click:Connect(function() setTab("hook") end)
-
 local allFiles, selectedFile = {}, nil
 local busy, cancelled = false, false
 
+local function startImport(file)
+    if busy then return end
+    if RBXLImporter.unsupported then
+        statusLbl.Text = RBXLImporter.unsupported
+        return
+    end
+    if not file then
+        statusLbl.Text = "Pilih file terlebih dahulu."
+        return
+    end
+    selectedFile = file
+    busy = true
+    cancelled = false
+    task.spawn(function()
+        local data, err = RBXLImporter.readFile(file.path)
+        if not data then
+            statusLbl.Text = "Gagal baca file: " .. tostring(err)
+            busy = false
+            return
+        end
+        local res = RBXLImporter.import(data, {
+            FileName = file.name,
+            Scripts = true,
+            Terrain = true,
+            StudioLite = true,
+            RepairAssets = true,
+            Cancel = function() return cancelled end,
+            OnProgress = function(stage, pct, detail)
+                barFill.Size = UDim2.new(math.clamp((pct or 0) / 100, 0, 1), 0, 1, 0)
+                statusLbl.Text = string.format("[%s] %.0f%% %s", tostring(stage), tonumber(pct) or 0, tostring(detail or ""))
+            end,
+        })
+        barFill.Size = UDim2.new(res.ok and 1 or 0, 0, 1, 0)
+        statusLbl.Text = res.report
+        if res.ok then
+            totalLoaded += (res.attached or 0)
+        end
+        busy = false
+    end)
+end
+
 local function renderList()
     for _, ch in ipairs(listScroll:GetChildren()) do
-        if ch:IsA("TextButton") then ch:Destroy() end
+        if ch:IsA("Frame") then ch:Destroy() end
     end
     local q = string.lower(searchBox.Text or "")
     local count = 0
     for _, f in ipairs(allFiles) do
         if q == "" or string.find(string.lower(f.name), q, 1, true) then
             count = count + 1
-            local row = mkBtn(listScroll, string.format("[%s] %s", string.upper(f.ext), f.name), UDim2.new(1, -10, 0, 26), UDim2.new(0, 0, 0, 0), (selectedFile == f) and C.btnWhiteH or C.bg3, C.txt0, 9)
-            row.TextXAlignment = Enum.TextXAlignment.Left
+            local isSel = (selectedFile == f)
+
+            local row = Instance.new("Frame")
+            row.Size = UDim2.new(1, -10, 0, 28)
+            row.BackgroundColor3 = isSel and C.btnWhiteH or C.bg3
+            row.BorderSizePixel = 0
+            row.ZIndex = 17
+            row.Parent = listScroll
             corner(row, 5)
-            row.MouseButton1Click:Connect(function()
+            stroke(row, isSel and C.borderHi or C.border, 0.8)
+
+            local selectArea = mkBtn(row, "", UDim2.new(1, -66, 1, 0), UDim2.new(0, 0, 0, 0), C.bg3, C.txt0, 9)
+            selectArea.BackgroundTransparency = 1
+            selectArea.ZIndex = 18
+
+            lbl(
+                row,
+                string.format("[%s] %s", string.upper(f.ext), f.name),
+                UDim2.new(1, -74, 1, 0),
+                UDim2.new(0, 7, 0, 0),
+                C.txt0,
+                9,
+                isSel and "GothamBold" or "Gotham",
+                "Left"
+            )
+
+            local rowImportBtn = mkBtn(row, "IMPORT", UDim2.new(0, 56, 0, 20), UDim2.new(1, -60, 0.5, -10), C.btnWhite, C.txt0, 8)
+            corner(rowImportBtn, 4)
+            stroke(rowImportBtn, C.border, 0.8)
+            addHover(rowImportBtn, C.btnWhite, C.btnWhiteH)
+
+            selectArea.MouseButton1Click:Connect(function()
                 selectedFile = f
                 statusLbl.Text = "Terpilih: " .. f.path
                 renderList()
             end)
+
+            rowImportBtn.MouseButton1Click:Connect(function()
+                renderList()
+                startImport(f)
+            end)
         end
     end
-    listScroll.CanvasSize = UDim2.new(0, 0, 0, count * 30 + 10)
+    listScroll.CanvasSize = UDim2.new(0, 0, 0, count * 32 + 10)
 end
 
 scanBtn.MouseButton1Click:Connect(function()
@@ -2955,47 +2966,6 @@ cancelBtn.MouseButton1Click:Connect(function()
         cancelled = true
         statusLbl.Text = "Membatalkan import..."
     end
-end)
-
-importBtn.MouseButton1Click:Connect(function()
-    if busy then return end
-    if RBXLImporter.unsupported then
-        statusLbl.Text = RBXLImporter.unsupported
-        return
-    end
-    if not selectedFile then
-        statusLbl.Text = "Pilih file terlebih dahulu."
-        return
-    end
-    busy = true
-    cancelled = false
-    task.spawn(function()
-        local data, err = RBXLImporter.readFile(selectedFile.path)
-        if not data then
-            statusLbl.Text = "Gagal baca file: " .. tostring(err)
-            busy = false
-            return
-        end
-        local res = RBXLImporter.import(data, {
-            FileName = selectedFile.name,
-            Scripts = true,
-            Terrain = true,
-            StudioLite = true,
-            RepairAssets = true,
-            Cancel = function() return cancelled end,
-            OnProgress = function(stage, pct, detail)
-                barFill.Size = UDim2.new(math.clamp((pct or 0) / 100, 0, 1), 0, 1, 0)
-                statusLbl.Text = string.format("[%s] %.0f%% %s", tostring(stage), tonumber(pct) or 0, tostring(detail or ""))
-            end,
-        })
-        barFill.Size = UDim2.new(res.ok and 1 or 0, 0, 1, 0)
-        statusLbl.Text = res.report
-        if res.ok then
-            totalLoaded += (res.attached or 0)
-            loadedLbl.Text = "HOOKED LOADED: " .. tostring(totalLoaded)
-        end
-        busy = false
-    end)
 end)
 
 local panelOpen = false
@@ -3032,7 +3002,7 @@ Panel.InputChanged:Connect(function(i)
 end)
 
 Panel.InputEnded:Connect(function(i)
-    if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 then
+    if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType.MouseButton1 then
         drag = false
     end
 end)
@@ -3112,7 +3082,6 @@ task.spawn(function()
                     pcall(function() LoadAssetsToSLServer(obj) end)
                 end
                 totalLoaded += #objects
-                loadedLbl.Text = "HOOKED LOADED: " .. tostring(totalLoaded)
             end
             return objects
         end)
@@ -3127,7 +3096,6 @@ task.spawn(function()
                     pcall(function() ApplyStudioLiteProperties(obj) end)
                     pcall(function() LoadAssetsToSLServer(obj) end)
                     totalLoaded += 1
-                    loadedLbl.Text = "HOOKED LOADED: " .. tostring(totalLoaded)
                 end
                 return obj
             end)
