@@ -21,8 +21,7 @@ end
 
 local CoreDest = (pcall(function() return CoreGui.Name end) and CoreGui)
     or LocalPlayer:WaitForChild("PlayerGui")
-local VERSION = "v2.4-MESHPART"
-local DEFAULT_MESH_ID = "rbxassetid://11294911" -- fallback mesh (bisa diganti di UI)
+local VERSION = "v2.5-MESHPART-BLOCK"
 
 local C = {
     bg0        = Color3.fromRGB(255, 255, 255),
@@ -46,7 +45,7 @@ local C = {
 local IKYYStage = {}
 IKYYStage.FolderName = "IKYY_StageBuild"
 IKYYStage.InsertedParts = {}
-IKYYStage.CurrentMeshId = DEFAULT_MESH_ID
+IKYYStage.CurrentMeshId = ""
 
 local PART_LIST = {
     { key = "Blok",      label = "Blok" },
@@ -98,18 +97,18 @@ local PART_PRESETS = {
     },
     MeshPart = {
         ClassName = "MeshPart",
-        Size = Vector3.new(4, 4, 4),
+        Size = Vector3.new(4, 1, 2),
         Color = Color3.fromRGB(163, 162, 165),
         Material = Enum.Material.Plastic,
         Anchored = false,
-        MeshId = DEFAULT_MESH_ID,
+        MeshId = "",
     },
 }
 
-local function normalizeAssetId(raw, fallback)
+local function normalizeAssetId(raw)
     local s = tostring(raw or ""):gsub("^%s+", ""):gsub("%s+$", "")
     if s == "" then
-        return fallback or ""
+        return ""
     end
     if s:match("^rbxassetid://") or s:match("^rbxasset://") or s:match("^https?://") then
         return s
@@ -118,7 +117,7 @@ local function normalizeAssetId(raw, fallback)
     if digits then
         return "rbxassetid://" .. digits
     end
-    return fallback or ""
+    return ""
 end
 
 local function trySet(inst, prop, val)
@@ -246,26 +245,30 @@ function IKYYStage.createPart(spec, parent)
             end
         end
 
+        local meshId = normalizeAssetId(spec.MeshId)
         if part then
-            local meshId = normalizeAssetId(spec.MeshId, DEFAULT_MESH_ID)
-            local setOk = pcall(function() part.MeshId = meshId end)
-            if not setOk and typeof(setfflag) == "nil" then
-                -- beberapa executor memblokir write MeshId pada MeshPart baru
+            if meshId ~= "" then
+                pcall(function() part.MeshId = meshId end)
+                pcall(function() part:SetAttribute("MeshId", meshId) end)
             end
             if spec.TextureId and spec.TextureId ~= "" then
-                trySet(part, "TextureID", normalizeAssetId(spec.TextureId, ""))
+                trySet(part, "TextureID", normalizeAssetId(spec.TextureId))
             end
-            pcall(function() part:SetAttribute("MeshId", meshId) end)
         else
             local okP, p = pcall(Instance.new, "Part")
             if not okP or not p then return nil end
             part = p
             usedFallbackMesh = true
             local sm = Instance.new("SpecialMesh")
-            sm.MeshType = Enum.MeshType.FileMesh
-            sm.MeshId = normalizeAssetId(spec.MeshId, DEFAULT_MESH_ID)
+            if meshId ~= "" then
+                sm.MeshType = Enum.MeshType.FileMesh
+                sm.MeshId = meshId
+            else
+                sm.MeshType = Enum.MeshType.Brick
+            end
+            sm.Scale = Vector3.new(1, 1, 1)
             if spec.TextureId and spec.TextureId ~= "" then
-                sm.TextureId = normalizeAssetId(spec.TextureId, "")
+                sm.TextureId = normalizeAssetId(spec.TextureId)
             end
             sm.Parent = part
         end
@@ -375,7 +378,7 @@ end
 function IKYYStage.insertStudioPart(kind, anchored, meshIdOverride)
     local preset = PART_PRESETS[kind] or PART_PRESETS.Blok
     local spawnPos = getStudioLiteSpawnPos(preset.Size.Y)
-    local meshId = kind == "MeshPart" and normalizeAssetId(meshIdOverride or IKYYStage.CurrentMeshId, DEFAULT_MESH_ID) or nil
+    local meshId = kind == "MeshPart" and normalizeAssetId(meshIdOverride or IKYYStage.CurrentMeshId) or nil
 
     local obj, fallback = IKYYStage.createPart({
         Name = kind == "MeshPart" and "MeshPart" or "Part",
@@ -741,12 +744,12 @@ for _, item in ipairs(PART_LIST) do
     corner(optBtn, 6)
     addHover(optBtn, C.bg2, C.bg4)
     optBtn.MouseButton1Click:Connect(function()
-        local meshOverride = meshInput and meshInput.Text or IKYYStage.CurrentMeshId
-        IKYYStage.CurrentMeshId = normalizeAssetId(meshOverride, DEFAULT_MESH_ID)
+        local meshOverride = meshInput and meshInput.Text or ""
+        IKYYStage.CurrentMeshId = normalizeAssetId(meshOverride)
         local obj, fallback = IKYYStage.insertStudioPart(item.key, anchorState, IKYYStage.CurrentMeshId)
         if obj and statusLbl then
             local p = obj.Position
-            local suffix = fallback and " (SpecialMesh)" or ""
+            local suffix = fallback and " (BrickMesh)" or ""
             statusLbl.Text = string.format("%s%s @ %.1f, %.1f, %.1f", item.label, suffix, p.X, p.Y, p.Z)
             statusLbl.TextColor3 = C.ok
         end
@@ -769,8 +772,8 @@ meshInput = Instance.new("TextBox")
 meshInput.Size = UDim2.new(1, -64, 1, 0)
 meshInput.Position = UDim2.new(0, 58, 0, 0)
 meshInput.BackgroundTransparency = 1
-meshInput.Text = DEFAULT_MESH_ID
-meshInput.PlaceholderText = "rbxassetid://..."
+meshInput.Text = ""
+meshInput.PlaceholderText = "opsional (kosong = balok)"
 meshInput.TextColor3 = C.txt0
 meshInput.Font = Enum.Font.Gotham
 meshInput.TextSize = 8.5
