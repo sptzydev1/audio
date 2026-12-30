@@ -1,4 +1,4 @@
--- ==== IKYY BRIDGE IMPORTER (UI PANEL + FULL RBXL IMPORTER) ====
+-- ==== IKYY BRIDGE IMPORTER (UI PANEL + FULL RBXL IMPORTER • NO CAMERA TOUCH) ====
 if not game:IsLoaded() then
     game.Loaded:Wait()
 end
@@ -22,7 +22,7 @@ end
 
 local CoreDest = (pcall(function() return CoreGui.Name end) and CoreGui)
     or LocalPlayer:WaitForChild("PlayerGui")
-local VERSION = "v22.0-FULL-RBXL"
+local VERSION = "v22.1-FULL-RBXL-NOCAM"
 
 local ENV = _G
 pcall(function()
@@ -338,7 +338,7 @@ local SourceBridge = (function()
 end)()
 
 -- ════════════════════════════════
---   RBXLIMPORTER (FULL FEATURED)
+--   RBXLIMPORTER (FULL FEATURED • CAMERA PROTECTED)
 -- ════════════════════════════════
 local RBXLImporter = (function()
     if type(buffer) ~= "table" or type(buffer.create) ~= "function" or type(bit32) ~= "table" then
@@ -360,6 +360,10 @@ local RBXLImporter = (function()
         local f = S.X[name]
         if type(f) == "function" then return f end
         return getFn(name)
+    end
+
+    local function isProtectedCamera(className)
+        return className == "Camera"
     end
 
     -- LZ4 & ZSTD
@@ -812,11 +816,22 @@ local RBXLImporter = (function()
         end
     end
 
-    -- Importer Engine (Binary + XML + SL + Ref + Asset)
+    -- Importer Engine (Binary + XML + SL + Ref • Camera Protected)
     local function setPropSafe(inst, name, val)
         if pcall(function() inst[name] = val end) then return true end
         local sh = S.fn("sethiddenproperty")
         if sh and pcall(sh, inst, name, val) then return true end
+        return false
+    end
+
+    local function isUnderCamera(idx, parentMap, nodeClass)
+        local cur = idx
+        for _ = 1, 64 do
+            if not cur or cur <= 0 then return false end
+            local cls = nodeClass[cur]
+            if cls and isProtectedCamera(cls.name) then return true end
+            cur = parentMap[cur]
+        end
         return false
     end
 
@@ -838,10 +853,11 @@ local RBXLImporter = (function()
         local total = model.count > 0 and model.count or 1
         local made = 0
         for _, cls in ipairs(model.classList) do
-            local cols = S.binColumns(model, cls)
+            local skipClass = isProtectedCamera(cls.name)
+            local cols = skipClass and {} or S.binColumns(model, cls)
             for i = 0, cls.count - 1 do
                 local idx = cls.refs[i + 1] + 1
-                if g.included[idx] then
+                if g.included[idx] and not skipClass and not isUnderCamera(idx, model.parent, model.nodeClass) then
                     local inst
                     if cls.isService then
                         local okS, svc = pcall(game.GetService, game, cls.name)
@@ -921,36 +937,41 @@ local RBXLImporter = (function()
             if closeTag == "" then
                 count += 1
                 local className = string.match(head, 'class="([^"]+)"') or "Folder"
-                local okI, inst = pcall(Instance.new, className)
-                if not okI or not inst then
-                    inst = Instance.new("Folder")
-                    inst:SetAttribute("RBXLImporter_OriginalClass", className)
-                    ctx.stats.placeholders += 1
+                local skipCam = isProtectedCamera(className) or (stack[#stack] and stack[#stack].skipCam)
+                if skipCam then
+                    stack[#stack + 1] = { inst = nil, skipCam = true }
                 else
-                    ctx.stats.created += 1
-                end
-                local propsBlock = string.match(inner, "<Properties>(.-)</Properties>")
-                if propsBlock then
-                    for pType, pName, pVal in string.gmatch(propsBlock, '<(%w+)%s+name="([^"]+)">(.-)</%1>') do
-                        if pName == "Source" and inst:IsA("LuaSourceContainer") then
-                            SourceBridge.write(inst, pVal)
-                            store[inst] = pVal
-                            setPropSafe(inst, "Source", pVal)
-                            ctx.stats.scripts += 1
-                        elseif pType == "string" or pType == "ProtectedString" then
-                            setPropSafe(inst, pName, pVal)
-                        elseif pType == "bool" then
-                            setPropSafe(inst, pName, pVal == "true")
-                        elseif pType == "float" or pType == "double" or pType == "int" then
-                            local n = tonumber(pVal); if n then setPropSafe(inst, pName, n) end
+                    local okI, inst = pcall(Instance.new, className)
+                    if not okI or not inst then
+                        inst = Instance.new("Folder")
+                        inst:SetAttribute("RBXLImporter_OriginalClass", className)
+                        ctx.stats.placeholders += 1
+                    else
+                        ctx.stats.created += 1
+                    end
+                    local propsBlock = string.match(inner, "<Properties>(.-)</Properties>")
+                    if propsBlock then
+                        for pType, pName, pVal in string.gmatch(propsBlock, '<(%w+)%s+name="([^"]+)">(.-)</%1>') do
+                            if pName == "Source" and inst:IsA("LuaSourceContainer") then
+                                SourceBridge.write(inst, pVal)
+                                store[inst] = pVal
+                                setPropSafe(inst, "Source", pVal)
+                                ctx.stats.scripts += 1
+                            elseif pType == "string" or pType == "ProtectedString" then
+                                setPropSafe(inst, pName, pVal)
+                            elseif pType == "bool" then
+                                setPropSafe(inst, pName, pVal == "true")
+                            elseif pType == "float" or pType == "double" or pType == "int" then
+                                local n = tonumber(pVal); if n then setPropSafe(inst, pName, n) end
+                            end
                         end
                     end
+                    local parentInst = (stack[#stack] and stack[#stack].inst) or targetRoot
+                    pcall(function() inst.Parent = parentInst end)
+                    ctx.stats.attached += 1
+                    nodes[count] = inst
+                    stack[#stack + 1] = { inst = inst, skipCam = false }
                 end
-                local parentInst = stack[#stack] or targetRoot
-                pcall(function() inst.Parent = parentInst end)
-                ctx.stats.attached += 1
-                nodes[count] = inst
-                stack[#stack + 1] = inst
                 if count % 150 == 0 then
                     if opts.OnProgress then opts.OnProgress(0.15 + 0.55 * math.min(1, count / 1000), "XML: " .. count) end
                     task.wait()
@@ -1362,4 +1383,4 @@ task.spawn(function()
 end)
 
 togglePanel(false)
-print("[IKYY Studio] Full RBXL Importer " .. VERSION .. " loaded!")
+print("[IKYY Studio] Full RBXL Importer " .. VERSION .. " loaded (Camera protected)!")
