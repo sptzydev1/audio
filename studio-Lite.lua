@@ -21,7 +21,7 @@ end
 
 local CoreDest = (pcall(function() return CoreGui.Name end) and CoreGui)
     or LocalPlayer:WaitForChild("PlayerGui")
-local VERSION = "v2.0-STUDIO-LITE-INSERT"
+local VERSION = "v2.1-STUDIO-LITE-WORKSPACE"
 
 local C = {
     bg0        = Color3.fromRGB(255, 255, 255),
@@ -44,6 +44,7 @@ local C = {
 
 local IKYYStage = {}
 IKYYStage.FolderName = "IKYY_StageBuild"
+IKYYStage.InsertedParts = {}
 
 local PART_LIST = {
     { key = "Blok",      label = "Blok" },
@@ -154,21 +155,22 @@ local function applyDefaultPartProps(part, spec)
     trySet(part, "Transparency", spec.Transparency or 0)
     trySet(part, "Material", spec.Material or Enum.Material.Plastic)
     trySet(part, "MaterialVariant", "")
-    trySet(part, "BrickColor", BrickColor.new("Medium stone grey"))
 
-    if spec.Color then
-        trySet(part, "Color", typeof(spec.Color) == "Color3" and spec.Color or toColor3(spec.Color))
-    end
     if spec.Shape and part:IsA("Part") then
         trySet(part, "Shape", spec.Shape)
     end
     if spec.Size then
         trySet(part, "Size", typeof(spec.Size) == "Vector3" and spec.Size or toVector3(spec.Size))
     end
+    if spec.Color then
+        trySet(part, "Color", typeof(spec.Color) == "Color3" and spec.Color or toColor3(spec.Color))
+    end
 
-    pcall(function()
-        part.CustomPhysicalProperties = PhysicalProperties.new(0.7, 0.3, 0.5, 1, 1)
-    end)
+    if spec.ClearCustomPhysics then
+        pcall(function()
+            part.CustomPhysicalProperties = nil
+        end)
+    end
 
     trySet(part, "PivotOffset", CFrame.new(0, 0, 0))
     trySet(part, "TopSurface", Enum.SurfaceType.Smooth)
@@ -215,45 +217,56 @@ function IKYYStage.createPart(spec, parent)
     return part
 end
 
+local function cleanupInsertedRefs()
+    local alive = {}
+    for _, inst in ipairs(IKYYStage.InsertedParts) do
+        if typeof(inst) == "Instance" and inst.Parent ~= nil then
+            table.insert(alive, inst)
+        end
+    end
+    IKYYStage.InsertedParts = alive
+end
+
 function IKYYStage.setAllAnchored(anchored)
-    local root = workspace:FindFirstChild(IKYYStage.FolderName)
-    if not root then return 0 end
+    cleanupInsertedRefs()
     local count = 0
-    for _, d in ipairs(root:GetDescendants()) do
-        if d:IsA("BasePart") then
-            trySet(d, "Anchored", anchored)
+
+    for _, inst in ipairs(IKYYStage.InsertedParts) do
+        if inst:IsA("BasePart") then
+            trySet(inst, "Anchored", anchored)
             count += 1
         end
     end
+
+    local root = workspace:FindFirstChild(IKYYStage.FolderName)
+    if root then
+        for _, d in ipairs(root:GetDescendants()) do
+            if d:IsA("BasePart") then
+                trySet(d, "Anchored", anchored)
+                count += 1
+            end
+        end
+    end
+
     return count
 end
 
 local function getStudioLiteSpawnPos(sizeY)
     local cam = workspace.CurrentCamera
     local char = LocalPlayer.Character
+    local root = workspace:FindFirstChild(IKYYStage.FolderName)
+
     local rayParams = RaycastParams.new()
     rayParams.FilterType = Enum.RaycastFilterType.Exclude
-    rayParams.FilterDescendantsInstances = { char }
+    rayParams.FilterDescendantsInstances = { char, root }
 
     if cam then
         local camCF = cam.CFrame
         local hit = workspace:Raycast(camCF.Position, camCF.LookVector * 80, rayParams)
-        local targetXZ
-        if hit then
-            local proj = (hit.Position - camCF.Position):Dot(camCF.LookVector)
-            local dist = math.clamp(proj, 10, 32)
-            targetXZ = camCF.Position + camCF.LookVector * dist
-        else
-            local flatLook = Vector3.new(camCF.LookVector.X, 0, camCF.LookVector.Z)
-            flatLook = (flatLook.Magnitude < 1e-4) and Vector3.new(0, 0, -1) or flatLook.Unit
-            targetXZ = camCF.Position + flatLook * 18
-        end
-
-        local snapX = math.round(targetXZ.X * 2) * 0.5
-        local snapZ = math.round(targetXZ.Z * 2) * 0.5
-        local downHit = workspace:Raycast(Vector3.new(snapX, targetXZ.Y + 25, snapZ), Vector3.new(0, -100, 0), rayParams)
-        local baseY = downHit and downHit.Position.Y or 0
-        return Vector3.new(snapX, baseY + (sizeY * 0.5), snapZ)
+        local p = hit and hit.Position or (camCF.Position + camCF.LookVector * 16)
+        local floorHit = workspace:Raycast(p + Vector3.new(0, 10, 0), Vector3.new(0, -40, 0), rayParams)
+        local baseY = floorHit and floorHit.Position.Y or p.Y
+        return Vector3.new(p.X, baseY + (sizeY * 0.5), p.Z)
     end
 
     return Vector3.new(0, sizeY * 0.5, 0)
@@ -261,7 +274,6 @@ end
 
 function IKYYStage.insertStudioPart(kind, anchored)
     local preset = PART_PRESETS[kind] or PART_PRESETS.Blok
-    local root = IKYYStage.getRoot(false)
     local spawnPos = getStudioLiteSpawnPos(preset.Size.Y)
 
     local obj = IKYYStage.createPart({
@@ -271,11 +283,14 @@ function IKYYStage.insertStudioPart(kind, anchored)
         Size = preset.Size,
         Color = preset.Color,
         Material = preset.Material,
-        Anchored = (anchored ~= nil) and anchored or false,
+        Anchored = anchored == true,
+        ClearCustomPhysics = true,
         CFrame = CFrame.new(spawnPos),
-        Attributes = { Role = "InsertPart", Kind = kind },
-    }, root)
+    }, workspace)
 
+    if obj then
+        table.insert(IKYYStage.InsertedParts, obj)
+    end
     return obj
 end
 
@@ -366,43 +381,62 @@ function IKYYStage.buildPreset(originPos, clearExisting)
 end
 
 function IKYYStage.clearStage()
+    local removed = false
     local root = workspace:FindFirstChild(IKYYStage.FolderName)
     if root then
         root:Destroy()
-        return true
+        removed = true
     end
-    return false
+    for _, inst in ipairs(IKYYStage.InsertedParts) do
+        if typeof(inst) == "Instance" and inst.Parent then
+            pcall(function() inst:Destroy() end)
+            removed = true
+        end
+    end
+    IKYYStage.InsertedParts = {}
+    return removed
 end
 
 function IKYYStage.exportSnapshot(fileName)
-    local root = workspace:FindFirstChild(IKYYStage.FolderName)
-    if not root then
-        return nil, 0
+    cleanupInsertedRefs()
+    local items = {}
+
+    local function pushPart(d)
+        if not d:IsA("BasePart") then return end
+        local pos = d.Position
+        local col = d.Color
+        local shapeName = d:IsA("Part") and d.Shape.Name or d.ClassName
+        table.insert(items, {
+            Name = d.Name,
+            ClassName = d.ClassName,
+            Shape = shapeName,
+            Material = d.Material.Name,
+            Anchored = d.Anchored,
+            CanCollide = d.CanCollide,
+            Transparency = d.Transparency,
+            Size = { d.Size.X, d.Size.Y, d.Size.Z },
+            Position = { pos.X, pos.Y, pos.Z },
+            ColorRGB = {
+                math.round(col.R * 255),
+                math.round(col.G * 255),
+                math.round(col.B * 255),
+            },
+        })
     end
 
-    local items = {}
-    for _, d in ipairs(root:GetDescendants()) do
-        if d:IsA("BasePart") then
-            local pos = d.Position
-            local col = d.Color
-            local shapeName = d:IsA("Part") and d.Shape.Name or d.ClassName
-            table.insert(items, {
-                Name = d.Name,
-                ClassName = d.ClassName,
-                Shape = shapeName,
-                Material = d.Material.Name,
-                Anchored = d.Anchored,
-                CanCollide = d.CanCollide,
-                Transparency = d.Transparency,
-                Size = { d.Size.X, d.Size.Y, d.Size.Z },
-                Position = { pos.X, pos.Y, pos.Z },
-                ColorRGB = {
-                    math.round(col.R * 255),
-                    math.round(col.G * 255),
-                    math.round(col.B * 255),
-                },
-            })
+    for _, inst in ipairs(IKYYStage.InsertedParts) do
+        pushPart(inst)
+    end
+
+    local root = workspace:FindFirstChild(IKYYStage.FolderName)
+    if root then
+        for _, d in ipairs(root:GetDescendants()) do
+            pushPart(d)
         end
+    end
+
+    if #items == 0 then
+        return nil, 0
     end
 
     local encoded = HttpService:JSONEncode({
@@ -694,7 +728,7 @@ Panel.InputBegan:Connect(function(i)
 end)
 
 Panel.InputChanged:Connect(function(i)
-    if drag and (i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseMovement) then
+    if drag and (i.UserInputType == Enum.UserInputType.Touch or i.UserInputType.MouseMovement) then
         local d = i.Position - dragStart
         Panel.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
     end
