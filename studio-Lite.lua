@@ -21,7 +21,7 @@ end
 
 local CoreDest = (pcall(function() return CoreGui.Name end) and CoreGui)
     or LocalPlayer:WaitForChild("PlayerGui")
-local VERSION = "v1.8-STUDIO-UNANCHORED-DEFAULT"
+local VERSION = "v1.9-STRAIGHT-STUDIO"
 
 local C = {
     bg0        = Color3.fromRGB(255, 255, 255),
@@ -77,7 +77,6 @@ local PART_PRESETS = {
         Color = Color3.fromRGB(163, 162, 165),
         Material = Enum.Material.Plastic,
         Anchored = false,
-        Rot = Vector3.new(0, 0, 90),
     },
     Baji = {
         ClassName = "WedgePart",
@@ -229,7 +228,7 @@ function IKYYStage.setAllAnchored(anchored)
     return count
 end
 
-local function getStudioSpawnCFrame(originPos, useCharFront)
+local function getStudioSpawnPos(originPos, useCharFront)
     local cam = workspace.CurrentCamera
     local char = LocalPlayer.Character
     local hrp = char and char:FindFirstChild("HumanoidRootPart")
@@ -255,19 +254,17 @@ local function getStudioSpawnCFrame(originPos, useCharFront)
         end
 
         local floorHit = workspace:Raycast(anchorPoint + Vector3.new(0, 12, 0), Vector3.new(0, -40, 0), rayParams)
-        local finalPos = floorHit and Vector3.new(anchorPoint.X, floorHit.Position.Y, anchorPoint.Z) or anchorPoint
-        return CFrame.lookAt(finalPos, finalPos + flatLook)
+        return floorHit and Vector3.new(anchorPoint.X, floorHit.Position.Y, anchorPoint.Z) or anchorPoint
     end
 
     if useCharFront and hrp then
         local flatLook = Vector3.new(hrp.CFrame.LookVector.X, 0, hrp.CFrame.LookVector.Z)
         flatLook = (flatLook.Magnitude < 1e-4) and Vector3.new(0, 0, -1) or flatLook.Unit
-        local targetPos = hrp.Position + flatLook * 18
-        return CFrame.lookAt(targetPos, targetPos + flatLook)
+        return hrp.Position + flatLook * 18
     end
 
     local o = originPos or { 0, 0, 0 }
-    return CFrame.new(o[1], o[2], o[3])
+    return Vector3.new(o[1], o[2], o[3])
 end
 
 function IKYYStage.insertBasicPart(kind, originPos, useCharFront, count, anchored)
@@ -276,7 +273,7 @@ function IKYYStage.insertBasicPart(kind, originPos, useCharFront, count, anchore
     local qty = math.clamp(math.floor(tonumber(count) or 1), 1, 25)
     local created = {}
 
-    local baseCF = getStudioSpawnCFrame(originPos, useCharFront)
+    local basePos = getStudioSpawnPos(originPos, useCharFront)
     local rayParams = RaycastParams.new()
     rayParams.FilterType = Enum.RaycastFilterType.Exclude
     rayParams.FilterDescendantsInstances = { root, LocalPlayer.Character }
@@ -285,8 +282,7 @@ function IKYYStage.insertBasicPart(kind, originPos, useCharFront, count, anchore
 
     for i = 1, qty do
         local spacing = (i - 1 - centerOffset) * (preset.Size.X + 1.5)
-        local targetCF = baseCF * CFrame.new(spacing, 0, 0)
-        local pos = targetCF.Position
+        local pos = basePos + Vector3.new(spacing, 0, 0)
 
         if useCharFront then
             local hit = workspace:Raycast(pos + Vector3.new(0, 12, 0), Vector3.new(0, -40, 0), rayParams)
@@ -299,15 +295,7 @@ function IKYYStage.insertBasicPart(kind, originPos, useCharFront, count, anchore
             pos = Vector3.new(pos.X, pos.Y + (preset.Size.Y * 0.5), pos.Z)
         end
 
-        local finalCF = CFrame.lookAt(pos, pos + baseCF.LookVector)
-        if preset.Rot then
-            finalCF *= CFrame.Angles(
-                math.rad(preset.Rot.X),
-                math.rad(preset.Rot.Y),
-                math.rad(preset.Rot.Z)
-            )
-        end
-
+        local finalCF = CFrame.new(pos)
         local obj = IKYYStage.createPart({
             Name = "Part",
             ClassName = preset.ClassName,
