@@ -21,7 +21,7 @@ end
 
 local CoreDest = (pcall(function() return CoreGui.Name end) and CoreGui)
     or LocalPlayer:WaitForChild("PlayerGui")
-local VERSION = "v1.4-PART-LIST-PROPS"
+local VERSION = "v1.7-STUDIO-RAY-FLOOR"
 
 local C = {
     bg0        = Color3.fromRGB(255, 255, 255),
@@ -60,7 +60,7 @@ local PART_PRESETS = {
         Size = Vector3.new(4, 1, 2),
         Color = Color3.fromRGB(163, 162, 165),
         Material = Enum.Material.Plastic,
-        Anchored = false,
+        Anchored = true,
     },
     Ball = {
         ClassName = "Part",
@@ -68,7 +68,7 @@ local PART_PRESETS = {
         Size = Vector3.new(4, 4, 4),
         Color = Color3.fromRGB(163, 162, 165),
         Material = Enum.Material.Plastic,
-        Anchored = false,
+        Anchored = true,
     },
     Silinder = {
         ClassName = "Part",
@@ -76,7 +76,7 @@ local PART_PRESETS = {
         Size = Vector3.new(4, 3, 3),
         Color = Color3.fromRGB(163, 162, 165),
         Material = Enum.Material.Plastic,
-        Anchored = false,
+        Anchored = true,
         Rot = Vector3.new(0, 0, 90),
     },
     Baji = {
@@ -84,14 +84,14 @@ local PART_PRESETS = {
         Size = Vector3.new(4, 2, 4),
         Color = Color3.fromRGB(163, 162, 165),
         Material = Enum.Material.Plastic,
-        Anchored = false,
+        Anchored = true,
     },
     BajiSudut = {
         ClassName = "CornerWedgePart",
         Size = Vector3.new(4, 2, 4),
         Color = Color3.fromRGB(163, 162, 165),
         Material = Enum.Material.Plastic,
-        Anchored = false,
+        Anchored = true,
     },
 }
 
@@ -137,8 +137,7 @@ end
 
 local function applyDefaultPartProps(part, spec)
     part.Name = spec.Name or "Part"
-    local isStage = spec.IsStagePreset == true
-    local anchored = (spec.Anchored ~= nil) and spec.Anchored or isStage
+    local anchored = (spec.Anchored ~= nil) and spec.Anchored or true
 
     trySet(part, "Anchored", anchored)
     trySet(part, "Archivable", true)
@@ -217,50 +216,80 @@ function IKYYStage.createPart(spec, parent)
     return part
 end
 
-local function getSpawnBaseCFrame(originPos, useCharFront)
+function IKYYStage.setAllAnchored(anchored)
+    local root = workspace:FindFirstChild(IKYYStage.FolderName)
+    if not root then return 0 end
+    local count = 0
+    for _, d in ipairs(root:GetDescendants()) do
+        if d:IsA("BasePart") then
+            trySet(d, "Anchored", anchored)
+            count += 1
+        end
+    end
+    return count
+end
+
+local function getStudioSpawnCFrame(originPos, useCharFront)
+    local cam = workspace.CurrentCamera
     local char = LocalPlayer.Character
     local hrp = char and char:FindFirstChild("HumanoidRootPart")
-    local cam = workspace.CurrentCamera
-
-    if useCharFront and hrp then
-        local pos = hrp.Position
-        local look = hrp.CFrame.LookVector
-        local flatLook = Vector3.new(look.X, 0, look.Z)
-        flatLook = (flatLook.Magnitude < 1e-4) and Vector3.new(0, 0, -1) or flatLook.Unit
-        local spawnPos = pos + flatLook * 8
-        return CFrame.lookAt(spawnPos, spawnPos + flatLook)
-    end
+    local root = workspace:FindFirstChild(IKYYStage.FolderName)
 
     if useCharFront and cam then
-        local look = cam.CFrame.LookVector
-        local flatLook = Vector3.new(look.X, 0, look.Z)
+        local camCF = cam.CFrame
+        local flatLook = Vector3.new(camCF.LookVector.X, 0, camCF.LookVector.Z)
         flatLook = (flatLook.Magnitude < 1e-4) and Vector3.new(0, 0, -1) or flatLook.Unit
-        local spawnPos = cam.CFrame.Position + flatLook * 10
-        return CFrame.lookAt(spawnPos, spawnPos + flatLook)
+
+        local rayParams = RaycastParams.new()
+        rayParams.FilterType = Enum.RaycastFilterType.Exclude
+        rayParams.FilterDescendantsInstances = { root, char }
+
+        local hit = workspace:Raycast(camCF.Position, camCF.LookVector * 80, rayParams)
+        local anchorPoint
+        if hit then
+            local proj = (hit.Position - camCF.Position):Dot(camCF.LookVector)
+            local dist = math.clamp(proj, 14, 34)
+            anchorPoint = camCF.Position + camCF.LookVector * dist
+        else
+            anchorPoint = camCF.Position + flatLook * 20
+        end
+
+        local floorHit = workspace:Raycast(anchorPoint + Vector3.new(0, 12, 0), Vector3.new(0, -40, 0), rayParams)
+        local finalPos = floorHit and Vector3.new(anchorPoint.X, floorHit.Position.Y, anchorPoint.Z) or anchorPoint
+        return CFrame.lookAt(finalPos, finalPos + flatLook)
+    end
+
+    if useCharFront and hrp then
+        local flatLook = Vector3.new(hrp.CFrame.LookVector.X, 0, hrp.CFrame.LookVector.Z)
+        flatLook = (flatLook.Magnitude < 1e-4) and Vector3.new(0, 0, -1) or flatLook.Unit
+        local targetPos = hrp.Position + flatLook * 18
+        return CFrame.lookAt(targetPos, targetPos + flatLook)
     end
 
     local o = originPos or { 0, 0, 0 }
     return CFrame.new(o[1], o[2], o[3])
 end
 
-function IKYYStage.insertBasicPart(kind, originPos, useCharFront, count)
+function IKYYStage.insertBasicPart(kind, originPos, useCharFront, count, anchored)
     local preset = PART_PRESETS[kind] or PART_PRESETS.Blok
     local root = IKYYStage.getRoot(false)
     local qty = math.clamp(math.floor(tonumber(count) or 1), 1, 25)
     local created = {}
 
-    local baseCF = getSpawnBaseCFrame(originPos, useCharFront)
+    local baseCF = getStudioSpawnCFrame(originPos, useCharFront)
     local rayParams = RaycastParams.new()
     rayParams.FilterType = Enum.RaycastFilterType.Exclude
     rayParams.FilterDescendantsInstances = { root, LocalPlayer.Character }
 
+    local centerOffset = (qty - 1) * 0.5
+
     for i = 1, qty do
-        local spacing = (i - 1) * (preset.Size.X + 1.5)
+        local spacing = (i - 1 - centerOffset) * (preset.Size.X + 1.5)
         local targetCF = baseCF * CFrame.new(spacing, 0, 0)
         local pos = targetCF.Position
 
         if useCharFront then
-            local hit = workspace:Raycast(pos + Vector3.new(0, 4, 0), Vector3.new(0, -24, 0), rayParams)
+            local hit = workspace:Raycast(pos + Vector3.new(0, 12, 0), Vector3.new(0, -40, 0), rayParams)
             if hit then
                 pos = Vector3.new(pos.X, hit.Position.Y + (preset.Size.Y * 0.5), pos.Z)
             else
@@ -286,7 +315,7 @@ function IKYYStage.insertBasicPart(kind, originPos, useCharFront, count)
             Size = preset.Size,
             Color = preset.Color,
             Material = preset.Material,
-            Anchored = preset.Anchored,
+            Anchored = (anchored ~= nil) and anchored or true,
             CFrame = finalCF,
             Attributes = { Role = "InsertPart", Kind = kind },
         }, root)
@@ -298,14 +327,15 @@ function IKYYStage.insertBasicPart(kind, originPos, useCharFront, count)
     return created
 end
 
-function IKYYStage.buildPreset(originPos, clearExisting)
+function IKYYStage.buildPreset(originPos, clearExisting, anchored)
     local o = originPos or { 0, 0, 0 }
     local root = IKYYStage.getRoot(clearExisting == true)
+    local isAnchored = (anchored ~= nil) and anchored or true
 
     local specs = {
         {
             Name = "MainDeck",
-            IsStagePreset = true,
+            Anchored = isAnchored,
             Size = { 36, 1.5, 24 },
             Pos = { o[1], o[2] + 0.75, o[3] },
             Color = { 18, 20, 26 },
@@ -314,7 +344,7 @@ function IKYYStage.buildPreset(originPos, clearExisting)
         },
         {
             Name = "FrontTrim_Cyan",
-            IsStagePreset = true,
+            Anchored = isAnchored,
             Size = { 36, 0.35, 0.6 },
             Pos = { o[1], o[2] + 1.45, o[3] + 11.75 },
             Color = { 0, 229, 255 },
@@ -323,7 +353,7 @@ function IKYYStage.buildPreset(originPos, clearExisting)
         },
         {
             Name = "Ramp_Left",
-            IsStagePreset = true,
+            Anchored = isAnchored,
             ClassName = "WedgePart",
             Size = { 8, 1.5, 8 },
             Pos = { o[1] - 22, o[2] + 0.75, o[3] },
@@ -334,7 +364,7 @@ function IKYYStage.buildPreset(originPos, clearExisting)
         },
         {
             Name = "Ramp_Right",
-            IsStagePreset = true,
+            Anchored = isAnchored,
             ClassName = "WedgePart",
             Size = { 8, 1.5, 8 },
             Pos = { o[1] + 22, o[2] + 0.75, o[3] },
@@ -345,7 +375,7 @@ function IKYYStage.buildPreset(originPos, clearExisting)
         },
         {
             Name = "Rig_Left",
-            IsStagePreset = true,
+            Anchored = isAnchored,
             ClassName = "TrussPart",
             Size = { 2, 14, 2 },
             Pos = { o[1] - 15, o[2] + 8.5, o[3] - 9 },
@@ -354,7 +384,7 @@ function IKYYStage.buildPreset(originPos, clearExisting)
         },
         {
             Name = "Rig_Right",
-            IsStagePreset = true,
+            Anchored = isAnchored,
             ClassName = "TrussPart",
             Size = { 2, 14, 2 },
             Pos = { o[1] + 15, o[2] + 8.5, o[3] - 9 },
@@ -363,7 +393,7 @@ function IKYYStage.buildPreset(originPos, clearExisting)
         },
         {
             Name = "TopHeader",
-            IsStagePreset = true,
+            Anchored = isAnchored,
             Size = { 34, 1.2, 2.2 },
             Pos = { o[1], o[2] + 15.8, o[3] - 9 },
             Color = { 14, 16, 22 },
@@ -584,8 +614,8 @@ corner(ActiveDot, 10)
 
 local Panel = Instance.new("Frame")
 Panel.Name = "MainPanel"
-Panel.Size = UDim2.new(0, 356, 0, 376)
-Panel.Position = UDim2.new(0.5, -178, 0.5, -188)
+Panel.Size = UDim2.new(0, 356, 0, 384)
+Panel.Position = UDim2.new(0.5, -178, 0.5, -192)
 Panel.BackgroundColor3 = C.bg0
 Panel.BorderSizePixel = 0
 Panel.Visible = false
@@ -755,10 +785,52 @@ local xInput = mkAxisBox("X", 0, 8)
 local yInput = mkAxisBox("Y", 0, 114)
 local zInput = mkAxisBox("Z", 0, 220)
 
+local anchorState = true
+local anchorToggleBtn = mkBtn(mainCard, "ANCHOR: ON", UDim2.new(0.5, -15, 0, 28), UDim2.new(0, 12, 0, 252), Color3.fromRGB(225, 245, 235), C.ok, 8.5)
+corner(anchorToggleBtn, 7)
+stroke(anchorToggleBtn, C.border, 1)
+
 local clearOld = true
-local clearToggleBtn = mkBtn(mainCard, "CLEAR OLD: ON", UDim2.new(0.5, -15, 0, 28), UDim2.new(0, 12, 0, 252), Color3.fromRGB(225, 245, 235), C.ok, 8.5)
+local clearToggleBtn = mkBtn(mainCard, "CLEAR OLD: ON", UDim2.new(0.5, -15, 0, 28), UDim2.new(0.5, 3, 0, 252), Color3.fromRGB(225, 245, 235), C.ok, 8.5)
 corner(clearToggleBtn, 7)
 stroke(clearToggleBtn, C.border, 1)
+
+local buildBtn = mkBtn(mainCard, "BUILD STAGE", UDim2.new(1, -24, 0, 28), UDim2.new(0, 12, 0, 286), C.bg2, C.txt0, 9)
+corner(buildBtn, 7)
+stroke(buildBtn, C.border, 1)
+addHover(buildBtn, C.bg2, C.bg4)
+
+local resetBtn = mkBtn(mainCard, "RESET STAGE", UDim2.new(0.5, -15, 0, 28), UDim2.new(0, 12, 0, 320), C.bg3, C.txt0, 8.5)
+corner(resetBtn, 7)
+stroke(resetBtn, C.border, 1)
+addHover(resetBtn, C.bg3, C.bg4)
+
+local exportBtn = mkBtn(mainCard, "EXPORT JSON", UDim2.new(0.5, -15, 0, 28), UDim2.new(0.5, 3, 0, 320), C.bg2, C.txt0, 8.5)
+corner(exportBtn, 7)
+stroke(exportBtn, C.border, 1)
+addHover(exportBtn, C.bg2, C.bg4)
+
+local statusCard = Instance.new("Frame")
+statusCard.Size = UDim2.new(1, -24, 0, 26)
+statusCard.Position = UDim2.new(0, 12, 0, 353)
+statusCard.BackgroundColor3 = C.bg2
+statusCard.BorderSizePixel = 0
+statusCard.ZIndex = 17
+statusCard.Parent = mainCard
+corner(statusCard, 7)
+stroke(statusCard, C.border, 1.2)
+
+local statusLbl = lbl(statusCard, "READY — ANCHOR: ON (aman di runtime)", UDim2.new(1, -14, 1, 0), UDim2.new(0, 7, 0, 0), C.txt0, 8.5, "GothamBold", "Left")
+
+anchorToggleBtn.MouseButton1Click:Connect(function()
+    anchorState = not anchorState
+    anchorToggleBtn.Text = anchorState and "ANCHOR: ON" or "ANCHOR: OFF"
+    anchorToggleBtn.BackgroundColor3 = anchorState and Color3.fromRGB(225, 245, 235) or C.bg3
+    anchorToggleBtn.TextColor3 = anchorState and C.ok or C.txt2
+    local updated = IKYYStage.setAllAnchored(anchorState)
+    statusLbl.Text = string.format("ANCHOR %s (%d part)", anchorState and "ON" or "OFF", updated)
+    statusLbl.TextColor3 = anchorState and C.ok or C.warn
+end)
 
 clearToggleBtn.MouseButton1Click:Connect(function()
     clearOld = not clearOld
@@ -767,39 +839,12 @@ clearToggleBtn.MouseButton1Click:Connect(function()
     clearToggleBtn.TextColor3 = clearOld and C.ok or C.txt2
 end)
 
-local buildBtn = mkBtn(mainCard, "BUILD STAGE", UDim2.new(0.5, -15, 0, 28), UDim2.new(0.5, 3, 0, 252), C.bg2, C.txt0, 8.5)
-corner(buildBtn, 7)
-stroke(buildBtn, C.border, 1)
-addHover(buildBtn, C.bg2, C.bg4)
-
-local resetBtn = mkBtn(mainCard, "RESET STAGE", UDim2.new(0.5, -15, 0, 28), UDim2.new(0, 12, 0, 286), C.bg3, C.txt0, 8.5)
-corner(resetBtn, 7)
-stroke(resetBtn, C.border, 1)
-addHover(resetBtn, C.bg3, C.bg4)
-
-local exportBtn = mkBtn(mainCard, "EXPORT JSON", UDim2.new(0.5, -15, 0, 28), UDim2.new(0.5, 3, 0, 286), C.bg2, C.txt0, 8.5)
-corner(exportBtn, 7)
-stroke(exportBtn, C.border, 1)
-addHover(exportBtn, C.bg2, C.bg4)
-
-local statusCard = Instance.new("Frame")
-statusCard.Size = UDim2.new(1, -24, 0, 32)
-statusCard.Position = UDim2.new(0, 12, 0, 326)
-statusCard.BackgroundColor3 = C.bg2
-statusCard.BorderSizePixel = 0
-statusCard.ZIndex = 17
-statusCard.Parent = mainCard
-corner(statusCard, 7)
-stroke(statusCard, C.border, 1.2)
-
-local statusLbl = lbl(statusCard, "READY — Pilih part lalu klik INSERT PART", UDim2.new(1, -14, 1, 0), UDim2.new(0, 7, 0, 0), C.txt0, 8.5, "GothamBold", "Left")
-
 insertPartBtn.MouseButton1Click:Connect(function()
     dropdownMenu.Visible = false
     local ox = tonumber(xInput.Text) or 0
     local oy = tonumber(yInput.Text) or 0
     local oz = tonumber(zInput.Text) or 0
-    local created = IKYYStage.insertBasicPart(selectedPart.key, { ox, oy, oz }, useCharFront, qtyInput.Text)
+    local created = IKYYStage.insertBasicPart(selectedPart.key, { ox, oy, oz }, useCharFront, qtyInput.Text, anchorState)
     if created[1] then
         local p = created[1].Position
         statusLbl.Text = string.format("INSERT %s (%d) @ %.1f, %.1f, %.1f", selectedPart.label, #created, p.X, p.Y, p.Z)
@@ -815,7 +860,7 @@ buildBtn.MouseButton1Click:Connect(function()
     local ox = tonumber(xInput.Text) or 0
     local oy = tonumber(yInput.Text) or 0
     local oz = tonumber(zInput.Text) or 0
-    local _, created = IKYYStage.buildPreset({ ox, oy, oz }, clearOld)
+    local _, created = IKYYStage.buildPreset({ ox, oy, oz }, clearOld, anchorState)
     statusLbl.Text = string.format("BUILT: %d part(s) @ (%.0f, %.0f, %.0f)", #created, ox, oy, oz)
     statusLbl.TextColor3 = C.ok
 end)
