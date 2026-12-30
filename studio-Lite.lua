@@ -1,6 +1,5 @@
 --IMPORT RBXL (COPY)
 
-
 -- IKYY IMPORTER + UI PANEL (by ikyyXD / @sptzyy)
 -- Mode: Import .rbxl / .rbxlx DENGAN dukungan Script.Source | Force Anchored ON | Shadow OFF | SL Inject Sync
 
@@ -378,8 +377,8 @@ local RBXLImporter = (function()
                 nw = hb - 127
                 weights = {}
                 for i = 0, nw - 1 do
-                    local byte = readu8(buf, pos + 1 + rshift(i, 1))
-                    weights[i] = (band(i, 1) == 0) and rshift(byte, 4) or band(byte, 15)
+                    local b = readu8(buf, pos + 1 + rshift(i, 1))
+                    weights[i] = (band(i, 1) == 0) and rshift(b, 4) or band(b, 15)
                 end
                 consumed = 1 + rshift(nw + 1, 1)
             else
@@ -719,11 +718,11 @@ local RBXLImporter = (function()
             return function(i) return readstring(cb, offs[i + 1], lens[i + 1]) end
         end
         G[0x02] = function(cb, p0) return function(i) return readu8(cb, p0 + i) ~= 0 end end
-        G[0x03] = function(cb, p0, pEnd, n) return function(i) return rint(cb, p0, n, i) end end
-        G[0x04] = function(cb, p0, pEnd, n) return function(i) return rfloat(cb, p0, n, i) end end
+        G[0x03] = function(cb, p0, _, n) return function(i) return rint(cb, p0, n, i) end end
+        G[0x04] = function(cb, p0, _, n) return function(i) return rfloat(cb, p0, n, i) end end
         G[0x05] = function(cb, p0) return function(i) return readf64(cb, p0 + 8 * i) end end
-        G[0x06] = function(cb, p0, pEnd, n) return function(i) return UDim.new(rfloat(cb, p0, n, i), rint(cb, p0 + 4 * n, n, i)) end end
-        G[0x07] = function(cb, p0, pEnd, n)
+        G[0x06] = function(cb, p0, _, n) return function(i) return UDim.new(rfloat(cb, p0, n, i), rint(cb, p0 + 4 * n, n, i)) end end
+        G[0x07] = function(cb, p0, _, n)
             return function(i)
                 return UDim2.new(rfloat(cb, p0, n, i), rint(cb, p0 + 8 * n, n, i), rfloat(cb, p0 + 4 * n, n, i), rint(cb, p0 + 12 * n, n, i))
             end
@@ -755,16 +754,16 @@ local RBXLImporter = (function()
                 return Axes.new(table.unpack(list))
             end
         end
-        G[0x0b] = function(cb, p0, pEnd, n)
+        G[0x0b] = function(cb, p0, _, n)
             return function(i)
                 local num = be32(cb, p0, n, i)
                 local ok, bc = pcall(BrickColor.new, num)
                 return ok and bc or BrickColor.new(194)
             end
         end
-        G[0x0c] = function(cb, p0, pEnd, n) return function(i) return Color3.new(rfloat(cb, p0, n, i), rfloat(cb, p0 + 4 * n, n, i), rfloat(cb, p0 + 8 * n, n, i)) end end
-        G[0x0d] = function(cb, p0, pEnd, n) return function(i) return Vector2.new(rfloat(cb, p0, n, i), rfloat(cb, p0 + 4 * n, n, i)) end end
-        G[0x0e] = function(cb, p0, pEnd, n) return function(i) return Vector3.new(rfloat(cb, p0, n, i), rfloat(cb, p0 + 4 * n, n, i), rfloat(cb, p0 + 8 * n, n, i)) end end
+        G[0x0c] = function(cb, p0, _, n) return function(i) return Color3.new(rfloat(cb, p0, n, i), rfloat(cb, p0 + 4 * n, n, i), rfloat(cb, p0 + 8 * n, n, i)) end end
+        G[0x0d] = function(cb, p0, _, n) return function(i) return Vector2.new(rfloat(cb, p0, n, i), rfloat(cb, p0 + 4 * n, n, i)) end end
+        G[0x0e] = function(cb, p0, _, n) return function(i) return Vector3.new(rfloat(cb, p0, n, i), rfloat(cb, p0 + 4 * n, n, i), rfloat(cb, p0 + 8 * n, n, i)) end end
         local function cframeColumn(cb, p0, n)
             local ids, rots, p = {}, {}, p0
             for i = 1, n do local id = readu8(cb, p); p = p + 1; ids[i] = id; if id == 0 then rots[i] = p; p = p + 36 end end
@@ -782,15 +781,15 @@ local RBXLImporter = (function()
             end
             return get, pos + 12 * n
         end
-        G[0x10] = function(cb, p0, pEnd, n) return cframeColumn(cb, p0, n) end
-        G[0x12] = function(cb, p0, pEnd, n) return function(i) return be32(cb, p0, n, i) end end
-        G[0x13] = function(cb, p0, pEnd, n)
+        G[0x10] = function(cb, p0, _, n) return cframeColumn(cb, p0, n) end
+        G[0x12] = function(cb, p0, _, n) return function(i) return be32(cb, p0, n, i) end end
+        G[0x13] = function(cb, p0, _, n)
             local arr, acc = {}, 0
             for i = 0, n - 1 do acc = acc + rint(cb, p0, n, i); arr[i + 1] = acc end
             return function(i) return arr[i + 1] end
         end
         G[0x14] = function(cb, p0) return function(i) local b = p0 + 6 * i; return Vector3int16.new(readi16(cb, b), readi16(cb, b + 2), readi16(cb, b + 4)) end end
-        G[0x15] = function(cb, p0, pEnd, n)
+        G[0x15] = function(cb, p0, _, n)
             local offs, cnts, p = {}, {}, p0
             for i = 1, n do local c = readu32(cb, p); offs[i] = p + 4; cnts[i] = c; p = p + 4 + c * 12 end
             return function(i)
@@ -799,7 +798,7 @@ local RBXLImporter = (function()
                 local ok, ns = pcall(NumberSequence.new, kps); return ok and ns or NumberSequence.new(0)
             end
         end
-        G[0x16] = function(cb, p0, pEnd, n)
+        G[0x16] = function(cb, p0, _, n)
             local offs, cnts, p = {}, {}, p0
             for i = 1, n do local c = readu32(cb, p); offs[i] = p + 4; cnts[i] = c; p = p + 4 + c * 20 end
             return function(i)
@@ -809,8 +808,8 @@ local RBXLImporter = (function()
             end
         end
         G[0x17] = function(cb, p0) return function(i) local a, b = readf32(cb, p0 + 8 * i), readf32(cb, p0 + 8 * i + 4); local ok, nr = pcall(NumberRange.new, a, b); return ok and nr or NumberRange.new(0, 0) end end
-        G[0x18] = function(cb, p0, pEnd, n) return function(i) return Rect.new(rfloat(cb, p0, n, i), rfloat(cb, p0 + 4 * n, n, i), rfloat(cb, p0 + 8 * n, n, i), rfloat(cb, p0 + 12 * n, n, i)) end end
-        G[0x19] = function(cb, p0, pEnd, n)
+        G[0x18] = function(cb, p0, _, n) return function(i) return Rect.new(rfloat(cb, p0, n, i), rfloat(cb, p0 + 4 * n, n, i), rfloat(cb, p0 + 8 * n, n, i), rfloat(cb, p0 + 12 * n, n, i)) end end
+        G[0x19] = function(cb, p0, _, n)
             local offs, flags, p = {}, {}, p0
             for i = 1, n do local f = readu8(cb, p); flags[i] = f; offs[i] = p + 1; p = p + 1; if band(f, 1) ~= 0 then p = p + 20; if band(f, 2) ~= 0 then p = p + 4 end end end
             return function(i)
@@ -821,15 +820,15 @@ local RBXLImporter = (function()
                 return ok and pp or S.NIL
             end
         end
-        G[0x1a] = function(cb, p0, pEnd, n) return function(i) return Color3.fromRGB(readu8(cb, p0 + i), readu8(cb, p0 + n + i), readu8(cb, p0 + 2 * n + i)) end end
-        G[0x1b] = function(cb, p0, pEnd, n)
+        G[0x1a] = function(cb, p0, _, n) return function(i) return Color3.fromRGB(readu8(cb, p0 + i), readu8(cb, p0 + n + i), readu8(cb, p0 + 2 * n + i)) end end
+        G[0x1b] = function(cb, p0, _, n)
             return function(i)
                 local v = 0; for k = 0, 7 do v = v * 256 + readu8(cb, p0 + k * n + i) end
                 local low = v % 2; local half = (v - low) / 2; return low == 1 and -(half + 1) or half
             end
         end
-        G[0x1c] = function(cb, p0, pEnd, n, model) local sstr = model and model.sstr or {}; return function(i) return sstr[be32(cb, p0, n, i) + 1] end end
-        G[0x1e] = function(cb, p0, pEnd, n)
+        G[0x1c] = function(cb, p0, _, n, model) local sstr = model and model.sstr or {}; return function(i) return sstr[be32(cb, p0, n, i) + 1] end end
+        G[0x1e] = function(cb, p0, _, n)
             if readu8(cb, p0) ~= 0x10 then error("OptionalCoordinateFrame: tipe CFrame tidak ditemukan", 0) end
             local getCF, p = cframeColumn(cb, p0 + 1, n)
             if readu8(cb, p) ~= 0x02 then error("OptionalCoordinateFrame: array bool tidak ditemukan", 0) end
@@ -838,7 +837,7 @@ local RBXLImporter = (function()
         end
         local fontCache = {}
         local function makeFont(family, weight, style)
-            local key = family .. "|" .. weight .. "|" .. style
+            local key = tostring(family) .. "|" .. tostring(weight) .. "|" .. tostring(style)
             local f = fontCache[key]; if f then return f end
             local w, st
             for _, it in ipairs(Enum.FontWeight:GetEnumItems()) do if it.Value == weight then w = it break end end
@@ -848,12 +847,12 @@ local RBXLImporter = (function()
             fontCache[key] = fnt; return fnt
         end
         S.makeFont = makeFont
-        G[0x20] = function(cb, p0, pEnd, n)
+        G[0x20] = function(cb, p0, _, n)
             local fam, wt, st, p = {}, {}, {}, p0
             for i = 1, n do local l = readu32(cb, p); fam[i] = readstring(cb, p + 4, l); p = p + 4 + l; wt[i] = readu16(cb, p); st[i] = readu8(cb, p + 2); p = p + 3; local l2 = readu32(cb, p); p = p + 4 + l2 end
             return function(i) return makeFont(fam[i + 1], wt[i + 1], st[i + 1]) end
         end
-        G[0x22] = function(cb, p0, pEnd, n)
+        G[0x22] = function(cb, p0, _, n)
             local p = p0 + 4 * n; local uriCount = readu32(cb, p); p = p + 4; local uris = {}
             for k = 1, uriCount do local l = readu32(cb, p); uris[k] = readstring(cb, p + 4, l); p = p + 4 + l end
             local map, c, types, c1, c2 = {}, 0, {}, 0, 0
@@ -1217,14 +1216,13 @@ local RBXLImporter = (function()
 
         local function injectStudioLiteCode(ctx, inst, src)
             if not ctx.sl or not ctx.sl.folder then return false end
-            local ok = pcall(function()
+            return pcall(function()
                 for _, d in ipairs(ctx.sl.folder:GetDescendants()) do
                     if d:IsA("TextBox") and d.Name == "SL_CodeTextBox" then
                         d.Text = src
                     end
                 end
             end)
-            return ok
         end
 
         local function writeSource(ctx, inst, src)
@@ -1413,7 +1411,10 @@ local RBXLImporter = (function()
             if not ctx or not ctx.scriptQ or #ctx.scriptQ == 0 then return end
             for _, entry in ipairs(ctx.scriptQ) do
                 if entry.inst and entry.inst.Parent and type(entry.source) == "string" then
-                    pcall(S.forceSource, entry.inst, entry.source)
+                    local ok = pcall(S.forceSource, entry.inst, entry.source)
+                    if ok then
+                        ctx.stats.srcVerified = (ctx.stats.srcVerified or 0) + 1
+                    end
                 end
             end
         end
@@ -1608,13 +1609,24 @@ local RBXLImporter = (function()
             local opts = ctx.opts; local g = {parent = model.parent, kids = model.kids, roots = model.roots, inst = {}, live = {}, included = {}}
             ctx.classCounts = {}; local serviceCounts = {}
             for _, r in ipairs(model.roots) do
-                local cls = model.nodeClass[r]; local svcName = rootName(cls); local selectName, svcInst
+                local cls = model.nodeClass[r]; local svcName = cls and rootName(cls); local selectName, svcInst
                 if svcName then svcInst = serviceInstance(svcName, false); if svcInst then selectName = svcName end
                 else selectName = "Workspace" end
                 if selectName then
                     if svcInst then g.inst[r] = svcInst; g.live[r] = true end
                     local stack, sp, isWs, count = {r}, 1, (selectName == "Workspace"), 0
-                    while sp > 0 do local x = stack[sp]; stack[sp] = nil; sp = sp - 1; g.included[x] = true; count = count + 1; local kids = model.kids[x]; if kids then for _, c in ipairs(kids) do if not dropClass(opts, model.nodeClass[c].name, x == r and isWs and svcInst ~= nil) then sp = sp + 1; stack[sp] = c end end end end
+                    while sp > 0 do
+                        local x = stack[sp]; stack[sp] = nil; sp = sp - 1; g.included[x] = true; count = count + 1
+                        local kids = model.kids[x]
+                        if kids then
+                            for _, c in ipairs(kids) do
+                                local ccls = model.nodeClass[c]
+                                if not ccls or not dropClass(opts, ccls.name, x == r and isWs and svcInst ~= nil) then
+                                    sp = sp + 1; stack[sp] = c
+                                end
+                            end
+                        end
+                    end
                     serviceCounts[selectName] = (serviceCounts[selectName] or 0) + count - ((svcInst and 1) or 0)
                 end
             end
@@ -1716,7 +1728,7 @@ local RBXLImporter = (function()
         end
     end
 
-    local M = {version = "1.7-ui-rbxl-source-sl-sync", EXT = {rbxl = true, rbxlx = true}, SourceBridge = {store = function() return ScriptStore end, forceSource = S.forceSource}}
+    local M = {version = "1.8-ui-rbxl-source-sl-sync", EXT = {rbxl = true, rbxlx = true}, SourceBridge = {store = function() return ScriptStore end, forceSource = S.forceSource}}
     function M.import(data, opts) return S.runImport(data, opts) end
     function M.scanFiles(dirs, maxDepth, extSet)
         maxDepth = maxDepth or 2; local exts, out, seen = extSet or M.EXT, {}, {}
@@ -1773,7 +1785,7 @@ local function buildImporterPanel(importer)
     end
 
     local CoreDest = (pcall(function() return CoreGui.Name end) and CoreGui) or LocalPlayer:WaitForChild("PlayerGui")
-    local VERSION = "v20.5-source-sl-sync"
+    local VERSION = "v20.6-source-sl-sync"
     local slFolder = ReplicatedStorage:FindFirstChild("StudioLiteFolder")
     local serverFuncs = slFolder and slFolder:FindFirstChild("ServerFunctions")
 
@@ -1876,7 +1888,7 @@ local function buildImporterPanel(importer)
 
     leftSearchInput.Text = ""
 
-    local allFileCards, totalLoaded, busy, cancelled = {}, 0, false, false
+    local allFileCards, totalLoaded, busy, scanning, cancelled = {}, 0, false, false, false
 
     local function setProgress(pct, text, filesCount)
         pct = math.clamp(pct or 0, 0, 1)
@@ -1901,8 +1913,9 @@ local function buildImporterPanel(importer)
         corner(selBtn, 5); stroke(selBtn, C.border, 1); shimmerBtn(selBtn); addHover(selBtn, C.bg0, C.bg4)
 
         selBtn.MouseButton1Click:Connect(function()
-            if busy then return end
+            if busy or scanning then return end
             busy = true; cancelled = false
+            ActiveDot.BackgroundColor3 = C.warn
             selBtn.Text = "LOADING..."; selBtn.TextColor3 = C.txt1
             selectedInfo.Text = "File: " .. fileInfo.name
             progText.TextColor3 = C.warn; setProgress(0.05, "MEMBACA FILE...")
@@ -1911,8 +1924,8 @@ local function buildImporterPanel(importer)
                 local data, err = importer.readFile(fileInfo.path)
                 if not data then
                     selBtn.Text = "FAIL"; selBtn.TextColor3 = C.warn; selBtn.BackgroundColor3 = Color3.fromRGB(250, 238, 215)
-                    setProgress(0, "Gagal baca: " .. tostring(err)); busy = false
-                    task.wait(1.5); selBtn.Text = "SELECT"; selBtn.TextColor3 = C.txt0; selBtn.BackgroundColor3 = C.bg0; return
+                    setProgress(0, "Gagal baca: " .. tostring(err)); busy = false; ActiveDot.BackgroundColor3 = C.ok
+                    task.wait(1.5); if selBtn.Parent then selBtn.Text = "SELECT"; selBtn.TextColor3 = C.txt0; selBtn.BackgroundColor3 = C.bg0 end; return
                 end
 
                 local res = importer.import(data, {
@@ -1943,7 +1956,8 @@ local function buildImporterPanel(importer)
                     setProgress(0, "GAGAL: " .. tostring(res.err or "?")); progText.TextColor3 = C.warn
                 end
 
-                busy = false; task.wait(1.5); selBtn.Text = "SELECT"; selBtn.TextColor3 = C.txt0; selBtn.BackgroundColor3 = C.bg0
+                busy = false; ActiveDot.BackgroundColor3 = C.ok
+                task.wait(1.5); if selBtn.Parent then selBtn.Text = "SELECT"; selBtn.TextColor3 = C.txt0; selBtn.BackgroundColor3 = C.bg0 end
             end)
         end)
     end
@@ -1964,8 +1978,8 @@ local function buildImporterPanel(importer)
     end)
 
     scanBtn.MouseButton1Click:Connect(function()
-        if busy or not scanBtn.Active then return end
-        busy = true; scanBtn.Text = "SCANNING..."; scanBtn.TextColor3 = C.txt1; scanBtn.Active = false
+        if busy or scanning then return end
+        scanning = true; scanBtn.Text = "SCANNING..."; scanBtn.TextColor3 = C.txt1
         progText.TextColor3 = C.warn; setProgress(0.2, "SCANNING...", 0)
 
         for _, c in ipairs(leftFileScroll:GetChildren()) do if c:IsA("Frame") then c:Destroy() end end
@@ -1981,14 +1995,14 @@ local function buildImporterPanel(importer)
             else
                 setProgress(1, "DONE — " .. #found .. " FILE(S)", #found); progText.TextColor3 = C.ok
             end
-            scanBtn.Text = "SCAN"; scanBtn.TextColor3 = C.txt0; scanBtn.Active = true; busy = false
+            scanBtn.Text = "SCAN"; scanBtn.TextColor3 = C.txt0; scanning = false
         end)
     end)
 
     local panelOpen = false
     local function togglePanel(f)
         panelOpen = (f ~= nil) and f or (not panelOpen)
-        Panel.Visible = panelOpen; ActiveDot.BackgroundColor3 = panelOpen and C.ok or C.txt3
+        Panel.Visible = panelOpen; ActiveDot.BackgroundColor3 = (busy and C.warn) or (panelOpen and C.ok or C.txt3)
     end
     ToolbarBtn.MouseButton1Click:Connect(function() togglePanel() end)
     CloseBtn.MouseButton1Click:Connect(function() togglePanel(false) end)
