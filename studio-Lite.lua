@@ -1,4 +1,4 @@
--- ==== IKYY BRIDGE IMPORTER (SIMPLE UI + FULL FEATURES) ====
+-- ==== IKYY BRIDGE IMPORTER (UI PANEL + FULL RBXL IMPORTER) ====
 if not game:IsLoaded() then
     game.Loaded:Wait()
 end
@@ -11,8 +11,6 @@ end
 
 local Players           = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local HttpService       = game:GetService("HttpService")
-local InsertService     = game:GetService("InsertService")
 local CoreGui           = game:GetService("CoreGui")
 local TweenService      = game:GetService("TweenService")
 
@@ -24,7 +22,7 @@ end
 
 local CoreDest = (pcall(function() return CoreGui.Name end) and CoreGui)
     or LocalPlayer:WaitForChild("PlayerGui")
-local VERSION = "v21.3-COMPLETE"
+local VERSION = "v22.0-FULL-RBXL"
 
 local ENV = _G
 pcall(function()
@@ -48,8 +46,6 @@ local isfolder  = getFn("isfolder")
 local readfile  = getFn("readfile")
 local writefile = getFn("writefile")
 
-_G.MA_IMPORTER_SOURCES = _G.MA_IMPORTER_SOURCES or {}
-
 local C = {
     bg0      = Color3.fromRGB(255, 255, 255),
     bg1      = Color3.fromRGB(250, 250, 252),
@@ -67,9 +63,10 @@ local C = {
 local totalLoaded = 0
 local activeFile = nil
 local scannedFiles = {}
+local lastReport = ""
 
 -- ════════════════════════════════
---   SOURCEBRIDGE (FULL)
+--   SOURCEBRIDGE
 -- ════════════════════════════════
 local SourceBridge = (function()
     local B = {}
@@ -214,8 +211,6 @@ local SourceBridge = (function()
     local function providerStore(scr)
         local v = B.store()[scr]
         if usableSource(v) and #v > 0 then return v, "STORE" end
-        local g = _G.MA_IMPORTER_SOURCES and _G.MA_IMPORTER_SOURCES[scr]
-        if usableSource(g) and #g > 0 then return g, "MA_STORE" end
         return nil
     end
 
@@ -301,7 +296,6 @@ local SourceBridge = (function()
         if not isLuaSource(scr) or type(text) ~= "string" then return end
         local clean = text:gsub("%z*$", "")
         B.store()[scr] = clean
-        _G.MA_IMPORTER_SOURCES[scr] = clean
         Session.cache[scr], Session.kind[scr] = clean, "STORE"
     end
 
@@ -344,23 +338,31 @@ local SourceBridge = (function()
 end)()
 
 -- ════════════════════════════════
---   RBXLIMPORTER (LZ4 + ZSTD + SCAN)
+--   RBXLIMPORTER (FULL FEATURED)
 -- ════════════════════════════════
 local RBXLImporter = (function()
     if type(buffer) ~= "table" or type(buffer.create) ~= "function" or type(bit32) ~= "table" then
         return {
+            unsupported = "Client Roblox ini tidak mendukung library buffer/bit32.",
+            EXT = { rbxl = true, rbxlx = true },
             EXT_ALL = { rbxl = true, rbxlx = true, rbxm = true, rbxmx = true },
+            analyze = function() return { err = "buffer tidak tersedia" } end,
+            import = function() return { ok = false, err = "buffer tidak tersedia" } end,
             scanFiles = function() return {} end,
             readFile = function() return nil end,
             setEnv = function() end,
-            S = { store = function() return SourceBridge.store() end },
         }
     end
 
     local S = { X = {}, pace = function() end }
     function S.store() return SourceBridge.store() end
-    function S.fn(name) return S.X[name] or getFn(name) end
+    function S.fn(name)
+        local f = S.X[name]
+        if type(f) == "function" then return f end
+        return getFn(name)
+    end
 
+    -- LZ4 & ZSTD
     do
         local floor = math.floor
         local band, rshift, lshift = bit32.band, bit32.rshift, bit32.lshift
@@ -369,34 +371,50 @@ local RBXLImporter = (function()
         local bcopy, bfill, bcreate = buffer.copy, buffer.fill, buffer.create
         local POW2, MASK = {}, {}
         for i = 0, 52 do POW2[i] = 2 ^ i end
-        for i = 0, 31 do MASK[i] = lshift(1, i) - 1 end; MASK[32] = 4294967295
+        for i = 0, 31 do MASK[i] = lshift(1, i) - 1 end
+        MASK[32] = 4294967295
 
         local function copyMatch(dst, dp, off, ml)
-            if off >= ml then bcopy(dst, dp, dst, dp - off, ml)
-            elseif off == 1 then bfill(dst, dp, readu8(dst, dp - 1), ml)
+            if off >= ml then
+                bcopy(dst, dp, dst, dp - off, ml)
+            elseif off == 1 then
+                bfill(dst, dp, readu8(dst, dp - 1), ml)
             else
                 local from, at, left = dp - off, dp, ml
-                while left > 0 do local n = (left < off) and left or off; bcopy(dst, at, dst, from, n); at += n; left -= n end
+                while left > 0 do
+                    local n = (left < off) and left or off
+                    bcopy(dst, at, dst, from, n)
+                    at += n; left -= n
+                end
             end
         end
 
         function S.lz4(src, sOff, sLen, dLen, stopAt)
             local cap = (stopAt and stopAt < dLen) and stopAt or dLen
-            local dst = bcreate(cap > 0 and cap or 1); local sp, sEnd, dp = sOff, sOff + sLen, 0
+            local dst = bcreate(cap > 0 and cap or 1)
+            local sp, sEnd, dp = sOff, sOff + sLen, 0
             while sp < sEnd do
-                local token = readu8(src, sp); sp += 1; local lit = rshift(token, 4)
-                if lit == 15 then local b; repeat b = readu8(src, sp); sp += 1; lit += b until b ~= 255 end
+                local token = readu8(src, sp); sp += 1
+                local lit = rshift(token, 4)
+                if lit == 15 then
+                    local b
+                    repeat b = readu8(src, sp); sp += 1; lit += b until b ~= 255
+                end
                 if lit > 0 then
-                    if sp + lit > sEnd or dp + lit > dLen then error("LZ4: literal melewati batas", 0) end
+                    if sp + lit > sEnd or dp + lit > dLen then error("LZ4: literal melewati batas data", 0) end
                     if dp + lit >= cap and cap < dLen then bcopy(dst, dp, src, sp, cap - dp); return dst end
                     bcopy(dst, dp, src, sp, lit); sp += lit; dp += lit
                 end
                 if sp >= sEnd then break end
-                local off = readu16(src, sp); sp += 2; if off == 0 or off > dp then error("LZ4: offset tidak valid", 0) end
+                local off = readu16(src, sp); sp += 2
+                if off == 0 or off > dp then error("LZ4: offset tidak valid", 0) end
                 local ml = band(token, 15)
-                if ml == 15 then local b; repeat b = readu8(src, sp); sp += 1; ml += b until b ~= 255 end
+                if ml == 15 then
+                    local b
+                    repeat b = readu8(src, sp); sp += 1; ml += b until b ~= 255
+                end
                 ml += 4
-                if dp + ml > dLen then error("LZ4: match melewati batas", 0) end
+                if dp + ml > dLen then error("LZ4: match melewati batas data", 0) end
                 if dp + ml >= cap and cap < dLen then copyMatch(dst, dp, off, cap - dp); return dst end
                 copyMatch(dst, dp, off, ml); dp += ml
             end
@@ -425,16 +443,31 @@ local RBXLImporter = (function()
             local step = rshift(size, 1) + rshift(size, 3) + 3; local mask = size - 1; local pos = 0
             for s = 0, maxSym do local c = norm[s] or 0; for _ = 1, c do symAt[pos] = s; pos = band(pos + step, mask); while pos > high do pos = band(pos + step, mask) end end end
             local sym, nb, base = {}, {}, {}
-            for u = 0, size - 1 do local s = symAt[u]; if s == nil then error("ZSTD: FSE tidak valid", 0) end; local ns = nextState[s]; nextState[s] = ns + 1; local bits = al - highbit(ns); sym[u + 1], nb[u + 1], base[u + 1] = s, bits, lshift(ns, bits) - size end
+            for u = 0, size - 1 do
+                local s = symAt[u]; if s == nil then error("ZSTD: FSE tidak valid", 0) end
+                local ns = nextState[s]; nextState[s] = ns + 1; local bits = al - highbit(ns)
+                sym[u + 1], nb[u + 1], base[u + 1] = s, bits, lshift(ns, bits) - size
+            end
             return {al = al, sym = sym, nb = nb, base = base}
         end
         local PREDEF = {}
-        local function predefined(kind) local t = PREDEF[kind]; if t then return t end; t = (kind == "ll") and buildFSE(LL_DEFAULT, 35, 6) or (kind == "of" and buildFSE(OF_DEFAULT, 28, 5) or buildFSE(ML_DEFAULT, 52, 6)); PREDEF[kind] = t; return t end
+        local function predefined(kind)
+            local t = PREDEF[kind]; if t then return t end
+            t = (kind == "ll") and buildFSE(LL_DEFAULT, 35, 6) or (kind == "of" and buildFSE(OF_DEFAULT, 28, 5) or buildFSE(ML_DEFAULT, 52, 6))
+            PREDEF[kind] = t; return t
+        end
         local function rleTable(symbol) return {al = 0, sym = {symbol}, nb = {0}, base = {0}} end
-        local function fwdBits(src, pos, bitPos, n, limit) local p = pos + rshift(bitPos, 3); local sh = band(bitPos, 7); local b0 = (p < limit) and readu8(src, p) or 0; local b1 = (p + 1 < limit) and readu8(src, p + 1) or 0; local b2 = (p + 2 < limit) and readu8(src, p + 2) or 0; return band(rshift(b0 + b1 * 256 + b2 * 65536, sh), MASK[n]) end
+        local function fwdBits(src, pos, bitPos, n, limit)
+            local p = pos + rshift(bitPos, 3); local sh = band(bitPos, 7)
+            local b0 = (p < limit) and readu8(src, p) or 0
+            local b1 = (p + 1 < limit) and readu8(src, p + 1) or 0
+            local b2 = (p + 2 < limit) and readu8(src, p + 2) or 0
+            return band(rshift(b0 + b1 * 256 + b2 * 65536, sh), MASK[n])
+        end
         local function readFSE(src, pos, limit, maxSym, maxAL)
             local al = fwdBits(src, pos, 0, 4, limit) + 5; if al > maxAL then error("ZSTD: FSE besar", 0) end
-            local bitPos, remaining, threshold, nbBits = 4, lshift(1, al) + 1, lshift(1, al), al + 1; local norm, sym, prev0 = {}, 0, false
+            local bitPos, remaining, threshold, nbBits = 4, lshift(1, al) + 1, lshift(1, al), al + 1
+            local norm, sym, prev0 = {}, 0, false
             while remaining > 1 and sym <= maxSym do
                 if prev0 then local rep; repeat rep = fwdBits(src, pos, bitPos, 2, limit); bitPos += 2; sym += rep until rep ~= 3 end
                 local mx = (2 * threshold - 1) - remaining; local v = fwdBits(src, pos, bitPos, nbBits, limit); local count
@@ -444,7 +477,11 @@ local RBXLImporter = (function()
             end
             return buildFSE(norm, sym - 1, al), pos + rshift(bitPos + 7, 3)
         end
-        local function initBack(buf, start, size) local last = readu8(buf, start + size - 1); local hb = 7; while band(rshift(last, hb), 1) == 0 do hb -= 1 end; return (size - 1) * 8 + hb end
+        local function initBack(buf, start, size)
+            local last = readu8(buf, start + size - 1); local hb = 7
+            while band(rshift(last, hb), 1) == 0 do hb -= 1 end
+            return (size - 1) * 8 + hb
+        end
         local function readBack(buf, start, bp, n)
             if n == 0 then return 0, bp end; local lo = bp - n
             if lo >= 0 then
@@ -517,14 +554,21 @@ local RBXLImporter = (function()
             return out, 0, regen, pos + hdr + comp
         end
         local function pickTable(mode, kind, buf, pos, limit, maxSym, maxAL, ctx)
-            local t = (mode == 0) and predefined(kind) or (mode == 1 and rleTable(readu8(buf, pos)) or (mode == 2 and select(1, readFSE(buf, pos, limit, maxSym, maxAL)) or ctx[kind]))
-            if mode == 1 then pos += 1 elseif mode == 2 then _, pos = readFSE(buf, pos, limit, maxSym, maxAL) end
+            local t
+            if mode == 0 then t = predefined(kind)
+            elseif mode == 1 then t = rleTable(readu8(buf, pos)); pos += 1
+            elseif mode == 2 then t, pos = readFSE(buf, pos, limit, maxSym, maxAL)
+            else t = ctx[kind] end
             ctx[kind] = t; return t, pos
         end
         local function decodeBlock(buf, pos, blockEnd, dst, dp, dLen, ctx)
             local litBuf, litOff, litLen; litBuf, litOff, litLen, pos = decodeLiterals(buf, pos, ctx)
-            local b0 = readu8(buf, pos); pos += 1; local nbSeq = b0 == 0 and 0 or (b0 < 128 and b0 or (b0 < 255 and ((b0 - 128) * 256 + readu8(buf, pos)) or (readu8(buf, pos) + readu8(buf, pos + 1) * 256 + 32512)))
-            if b0 >= 128 and b0 < 255 then pos += 1 elseif b0 >= 255 then pos += 2 end
+            local b0 = readu8(buf, pos); pos += 1
+            local nbSeq
+            if b0 == 0 then nbSeq = 0
+            elseif b0 < 128 then nbSeq = b0
+            elseif b0 < 255 then nbSeq = (b0 - 128) * 256 + readu8(buf, pos); pos += 1
+            else nbSeq = readu8(buf, pos) + readu8(buf, pos + 1) * 256 + 32512; pos += 2 end
             local lp = 0
             if nbSeq > 0 then
                 local modes = readu8(buf, pos); pos += 1; local ll, of, ml
@@ -540,8 +584,17 @@ local RBXLImporter = (function()
                     v, bp = readBack(buf, sStart, bp, ofCode); ofv = POW2[ofCode] + v
                     v, bp = readBack(buf, sStart, bp, ML_BITS[mlCode]); mlen = ML_BASE[mlCode] + v
                     v, bp = readBack(buf, sStart, bp, LL_BITS[llCode]); llen = LL_BASE[llCode] + v
-                    local off = ofv > 3 and (ofv - 3) or (llen == 0 and (ofv == 1 and rep2 or (ofv == 2 and rep3 or rep1 - 1)) or (ofv == 1 and rep1 or (ofv == 2 and rep2 or rep3)))
-                    if ofv > 3 then rep3, rep2, rep1 = rep2, rep1, off elseif llen == 0 or ofv ~= 1 then rep3, rep2, rep1 = rep2, rep1, off end
+                    local off
+                    if ofv > 3 then off = ofv - 3; rep3, rep2, rep1 = rep2, rep1, off
+                    elseif llen == 0 then
+                        if ofv == 1 then off = rep2; rep2, rep1 = rep1, off
+                        elseif ofv == 2 then off = rep3; rep3, rep2, rep1 = rep2, rep1, off
+                        else off = rep1 - 1; rep3, rep2, rep1 = rep2, rep1, off end
+                    else
+                        if ofv == 1 then off = rep1
+                        elseif ofv == 2 then off = rep2; rep2, rep1 = rep1, off
+                        else off = rep3; rep3, rep2, rep1 = rep2, rep1, off end
+                    end
                     if llen > 0 then bcopy(dst, dp, litBuf, litOff + lp, llen); lp += llen; dp += llen end
                     copyMatch(dst, dp, off, mlen); dp += mlen
                     if i < nbSeq then
@@ -585,14 +638,392 @@ local RBXLImporter = (function()
             return dst
         end
         function S.decompress(src, sOff, sLen, dLen, stopAt)
-            return (sLen >= 4 and readu32(src, sOff) == 4247762216) and S.zstd(src, sOff, sLen, dLen, stopAt) or S.lz4(src, sOff, sLen, dLen, stopAt)
+            if sLen >= 4 and readu32(src, sOff) == 4247762216 then
+                return S.zstd(src, sOff, sLen, dLen, stopAt)
+            end
+            return S.lz4(src, sOff, sLen, dLen, stopAt)
         end
     end
 
-    local M = { EXT_ALL = { rbxl = true, rbxlx = true, rbxm = true, rbxmx = true }, S = S }
+    -- Binary Reader & Column Getters
+    do
+        local band, rshift, rrotate = bit32.band, bit32.rshift, bit32.rrotate
+        local readu8, readu16, readi16, readu32, readi32 = buffer.readu8, buffer.readu16, buffer.readi16, buffer.readu32, buffer.readi32
+        local readf32, readf64, readstring = buffer.readf32, buffer.readf64, buffer.readstring
+        local wu32 = buffer.writeu32
+        local SIG = "<roblox!\137\255\r\n\26\n"
+        S.NIL = {}
+        local CF_IDS = {
+            [0x02] = {1,0,0, 0,1,0, 0,0,1}, [0x03] = {1,0,0, 0,0,-1, 0,1,0}, [0x05] = {1,0,0, 0,-1,0, 0,0,-1},
+            [0x06] = {1,0,0, 0,0,1, 0,-1,0}, [0x07] = {0,1,0, 1,0,0, 0,0,-1}, [0x09] = {0,0,1, 1,0,0, 0,1,0},
+            [0x0A] = {0,-1,0, 1,0,0, 0,0,1}, [0x0C] = {0,0,-1, 1,0,0, 0,-1,0}, [0x0D] = {0,1,0, 0,0,1, 1,0,0},
+            [0x0E] = {0,0,-1, 0,1,0, 1,0,0}, [0x10] = {0,-1,0, 0,0,-1, 1,0,0}, [0x11] = {0,0,1, 0,-1,0, 1,0,0},
+            [0x14] = {-1,0,0, 0,1,0, 0,0,-1}, [0x15] = {-1,0,0, 0,0,1, 0,1,0}, [0x17] = {-1,0,0, 0,-1,0, 0,0,1},
+            [0x18] = {-1,0,0, 0,0,-1, 0,-1,0}, [0x19] = {0,1,0, -1,0,0, 0,0,1}, [0x1B] = {0,0,-1, -1,0,0, 0,1,0},
+            [0x1C] = {0,-1,0, -1,0,0, 0,0,-1}, [0x1E] = {0,0,1, -1,0,0, 0,-1,0}, [0x1F] = {0,1,0, 0,0,-1, -1,0,0},
+            [0x20] = {0,0,1, 0,1,0, -1,0,0}, [0x22] = {0,-1,0, 0,0,1, -1,0,0}, [0x23] = {0,0,-1, 0,-1,0, -1,0,0},
+        }
+        S.CF_IDS = CF_IDS
+        local F32 = buffer.create(8)
+        local function be32(cb, base, n, i) return ((readu8(cb, base + i) * 256 + readu8(cb, base + n + i)) * 256 + readu8(cb, base + 2 * n + i)) * 256 + readu8(cb, base + 3 * n + i) end
+        local function rfloat(cb, base, n, i) wu32(F32, 0, rrotate(be32(cb, base, n, i), 1)); return readf32(F32, 0) end
+        local function rint(cb, base, n, i) local v = be32(cb, base, n, i); local h = rshift(v, 1); return band(v, 1) == 1 and (-h - 1) or h end
+        local G = {}
+        G[0x01] = function(cb, p0, pEnd, n)
+            local offs, lens, p = {}, {}, p0
+            for i = 1, n do local len = readu32(cb, p); offs[i], lens[i] = p + 4, len; p += 4 + len end
+            return function(i) return readstring(cb, offs[i + 1], lens[i + 1]) end
+        end
+        G[0x02] = function(cb, p0) return function(i) return readu8(cb, p0 + i) ~= 0 end end
+        G[0x03] = function(cb, p0, _, n) return function(i) return rint(cb, p0, n, i) end end
+        G[0x04] = function(cb, p0, _, n) return function(i) return rfloat(cb, p0, n, i) end end
+        G[0x05] = function(cb, p0) return function(i) return readf64(cb, p0 + 8 * i) end end
+        G[0x06] = function(cb, p0, _, n) return function(i) return UDim.new(rfloat(cb, p0, n, i), rint(cb, p0 + 4 * n, n, i)) end end
+        G[0x07] = function(cb, p0, _, n) return function(i) return UDim2.new(rfloat(cb, p0, n, i), rint(cb, p0 + 8 * n, n, i), rfloat(cb, p0 + 4 * n, n, i), rint(cb, p0 + 12 * n, n, i)) end end
+        G[0x0b] = function(cb, p0, _, n) return function(i) local ok, bc = pcall(BrickColor.new, be32(cb, p0, n, i)); return ok and bc or BrickColor.new(194) end end
+        G[0x0c] = function(cb, p0, _, n) return function(i) return Color3.new(rfloat(cb, p0, n, i), rfloat(cb, p0 + 4 * n, n, i), rfloat(cb, p0 + 8 * n, n, i)) end end
+        G[0x0d] = function(cb, p0, _, n) return function(i) return Vector2.new(rfloat(cb, p0, n, i), rfloat(cb, p0 + 4 * n, n, i)) end end
+        G[0x0e] = function(cb, p0, _, n) return function(i) return Vector3.new(rfloat(cb, p0, n, i), rfloat(cb, p0 + 4 * n, n, i), rfloat(cb, p0 + 8 * n, n, i)) end end
+        local function cframeColumn(cb, p0, n)
+            local ids, rots, p = {}, {}, p0
+            for i = 1, n do local id = readu8(cb, p); p += 1; ids[i] = id; if id == 0 then rots[i] = p; p += 36 end end
+            local pos = p
+            return function(i)
+                local x, y, z = rfloat(cb, pos, n, i), rfloat(cb, pos + 4 * n, n, i), rfloat(cb, pos + 8 * n, n, i)
+                local id = ids[i + 1]
+                if id == 0 then local r = rots[i + 1]; return CFrame.new(x, y, z, readf32(cb, r), readf32(cb, r + 4), readf32(cb, r + 8), readf32(cb, r + 12), readf32(cb, r + 16), readf32(cb, r + 20), readf32(cb, r + 24), readf32(cb, r + 28), readf32(cb, r + 32)) end
+                local m = CF_IDS[id]; if id == 2 or not m then return CFrame.new(x, y, z) end
+                return CFrame.new(x, y, z, m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8], m[9])
+            end
+        end
+        G[0x10] = function(cb, p0, _, n) return cframeColumn(cb, p0, n) end
+        G[0x12] = function(cb, p0, _, n) return function(i) return be32(cb, p0, n, i) end end
+        G[0x13] = function(cb, p0, _, n)
+            local arr, acc = {}, 0
+            for i = 0, n - 1 do acc += rint(cb, p0, n, i); arr[i + 1] = acc end
+            return function(i) return arr[i + 1] end
+        end
+        G[0x1a] = function(cb, p0, _, n) return function(i) return Color3.fromRGB(readu8(cb, p0 + i), readu8(cb, p0 + n + i), readu8(cb, p0 + 2 * n + i)) end end
+        G[0x1c] = function(cb, p0, _, n, model)
+            local sstr = model and model.sstr or {}
+            return function(i) return sstr[be32(cb, p0, n, i) + 1] end
+        end
+        G[0x1d] = G[0x01]
+        G[0x22] = function(cb, p0, _, n)
+            local p = p0 + 4 * n; local uriCount = readu32(cb, p); p += 4; local uris = {}
+            for k = 1, uriCount do local l = readu32(cb, p); uris[k] = readstring(cb, p + 4, l); p += 4 + l end
+            local map, c = {}, 0
+            for i = 0, n - 1 do
+                if be32(cb, p0, n, i) == 1 then c += 1; map[i + 1] = uris[c] end
+            end
+            return function(i) return map[i + 1] or S.NIL end
+        end
+        S.binTypeNames = {
+            [0x01]="String",[0x02]="Bool",[0x03]="Int32",[0x04]="Float32",[0x05]="Float64",
+            [0x06]="UDim",[0x07]="UDim2",[0x0b]="BrickColor",[0x0c]="Color3",[0x0d]="Vector2",
+            [0x0e]="Vector3",[0x10]="CFrame",[0x12]="Enum",[0x13]="Referent",[0x1a]="Color3uint8",
+            [0x1c]="SharedString",[0x1d]="Bytecode",[0x22]="Content",
+        }
+
+        function S.binOpen(fb, flen)
+            if flen < 32 or readstring(fb, 0, 14) ~= SIG then error("Header .rbxl tidak valid", 0) end
+            local bin = { fb = fb, flen = flen, version = readu16(fb, 14), classCount = readi32(fb, 16), instCount = readi32(fb, 20), chunks = {}, compression = "TANPA" }
+            local pos = 32
+            while pos + 16 <= flen do
+                local name = readstring(fb, pos, 4):gsub("%z.*$", "")
+                local comp, unc = readu32(fb, pos + 4), readu32(fb, pos + 8)
+                local dataOff = pos + 16; local dataLen = (comp == 0) and unc or comp
+                if dataOff + dataLen > flen then error("Chunk " .. name .. " terpotong", 0) end
+                bin.chunks[#bin.chunks + 1] = { name = name, comp = comp, unc = unc, off = dataOff, len = dataLen }
+                if comp ~= 0 and bin.compression == "TANPA" and dataLen >= 4 then
+                    bin.compression = (readu32(fb, dataOff) == 4247762216) and "ZSTD" or "LZ4"
+                end
+                pos = dataOff + dataLen
+                if name == "END" then break end
+            end
+            return bin
+        end
+
+        function S.binChunk(bin, ch)
+            if ch.comp == 0 then return bin.fb, ch.off, ch.unc end
+            return S.decompress(bin.fb, ch.off, ch.len, ch.unc), 0, ch.unc
+        end
+
+        local function readRefs(buf, p, n)
+            local arr, acc = {}, 0
+            for i = 0, n - 1 do acc += rint(buf, p, n, i); arr[i + 1] = acc end
+            return arr
+        end
+
+        function S.binLoad(bin)
+            local model = { kind = "binary", bin = bin, classes = {}, classList = {}, parent = {}, kids = {}, roots = {}, nodeClass = {}, sstr = {}, meta = {}, count = 0 }
+            local prnt
+            for _, ch in ipairs(bin.chunks) do
+                if ch.name == "INST" then
+                    local b, o = S.binChunk(bin, ch); local p = o
+                    local cid = readu32(b, p); p += 4; local nlen = readu32(b, p); p += 4
+                    local cname = readstring(b, p, nlen); p += nlen; local fmt = readu8(b, p); p += 1
+                    local count = readu32(b, p); p += 4; local refs = readRefs(b, p, count)
+                    local cls = { id = cid, name = cname, isService = (fmt == 1), count = count, refs = refs, props = {} }
+                    model.classes[cid] = cls; model.classList[#model.classList + 1] = cls; model.count += count
+                    for i = 1, count do model.nodeClass[refs[i] + 1] = cls end
+                elseif ch.name == "PRNT" then prnt = ch
+                elseif ch.name == "SSTR" then
+                    local b, o = S.binChunk(bin, ch); local p = o + 4; local count = readu32(b, p); p += 4; local arr = {}
+                    for i = 1, count do p += 16; local sl = readu32(b, p); arr[i] = readstring(b, p + 4, sl); p += 4 + sl end
+                    model.sstr = arr
+                end
+            end
+            for _, ch in ipairs(bin.chunks) do
+                if ch.name == "PROP" then
+                    local b, o = S.binChunk(bin, ch)
+                    local cid = readu32(b, o); local nlen = readu32(b, o + 4)
+                    local pname = readstring(b, o + 8, nlen); local tid = readu8(b, o + 8 + nlen)
+                    local cls = model.classes[cid]
+                    if cls then cls.props[#cls.props + 1] = { name = pname, tid = tid, chunk = ch, head = 8 + nlen + 1 } end
+                end
+            end
+            if prnt then
+                local b, o = S.binChunk(bin, prnt); local p = o + 1; local count = readu32(b, p); p += 4
+                local childRefs, parentRefs = readRefs(b, p, count), readRefs(b, p + 4 * count, count)
+                for i = 1, count do
+                    local c, pr = childRefs[i] + 1, parentRefs[i]
+                    if pr < 0 then model.parent[c] = 0; model.roots[#model.roots + 1] = c
+                    else
+                        pr += 1; model.parent[c] = pr
+                        local k = model.kids[pr] or {}; model.kids[pr] = k; k[#k + 1] = c
+                    end
+                end
+            end
+            return model
+        end
+
+        function S.binColumns(model, cls)
+            local cols = {}
+            for _, pr in ipairs(cls.props) do
+                local gf = G[pr.tid]
+                if gf then
+                    local b, o, l = S.binChunk(model.bin, pr.chunk)
+                    local ok, getter = pcall(gf, b, o + pr.head, o + l, cls.count, model)
+                    if ok and getter then cols[#cols + 1] = { name = pr.name, tid = pr.tid, get = getter } end
+                end
+            end
+            return cols
+        end
+    end
+
+    -- Importer Engine (Binary + XML + SL + Ref + Asset)
+    local function setPropSafe(inst, name, val)
+        if pcall(function() inst[name] = val end) then return true end
+        local sh = S.fn("sethiddenproperty")
+        if sh and pcall(sh, inst, name, val) then return true end
+        return false
+    end
+
+    local function runBinary(ctx, model, opts)
+        local g = { parent = model.parent, kids = model.kids, roots = model.roots, inst = {}, included = {} }
+        local refsByNode = {}
+        local store = SourceBridge.store()
+        local kindNames = S.binTypeNames
+
+        for _, r in ipairs(model.roots) do
+            local stack = { r }
+            while #stack > 0 do
+                local x = table.remove(stack)
+                g.included[x] = true
+                for _, c in ipairs(model.kids[x] or {}) do stack[#stack + 1] = c end
+            end
+        end
+
+        local total = model.count > 0 and model.count or 1
+        local made = 0
+        for _, cls in ipairs(model.classList) do
+            local cols = S.binColumns(model, cls)
+            for i = 0, cls.count - 1 do
+                local idx = cls.refs[i + 1] + 1
+                if g.included[idx] then
+                    local inst
+                    if cls.isService then
+                        local okS, svc = pcall(game.GetService, game, cls.name)
+                        inst = okS and svc or nil
+                    end
+                    if not inst then
+                        local okI, ni = pcall(Instance.new, cls.name)
+                        inst = okI and ni or nil
+                    end
+                    if not inst then
+                        local ph = Instance.new("Folder")
+                        ph:SetAttribute("RBXLImporter_OriginalClass", cls.name)
+                        inst = ph
+                        ctx.stats.placeholders += 1
+                    else
+                        ctx.stats.created += 1
+                    end
+                    g.inst[idx] = inst
+
+                    for _, c in ipairs(cols) do
+                        local okV, val = pcall(c.get, i)
+                        if okV and val ~= nil and val ~= S.NIL then
+                            if c.name == "Source" and inst:IsA("LuaSourceContainer") and type(val) == "string" then
+                                SourceBridge.write(inst, val)
+                                store[inst] = val
+                                setPropSafe(inst, "Source", val)
+                                ctx.stats.scripts += 1
+                            elseif kindNames[c.tid] == "Referent" then
+                                refsByNode[#refsByNode + 1] = { inst = inst, name = c.name, ref = val }
+                            elseif c.name == "Tags" and type(val) == "string" then
+                                for tg in string.gmatch(val, "[^\0]+") do pcall(inst.AddTag, inst, tg) end
+                            elseif not (cls.isService and c.name == "Name") then
+                                if setPropSafe(inst, c.name, val) then ctx.stats.propsSet += 1 else ctx.stats.propsFailed += 1 end
+                            end
+                        end
+                    end
+                    if inst:IsA("BasePart") then pcall(function() inst.Anchored = true end) end
+                    made += 1
+                    if made % 150 == 0 then
+                        if opts.OnProgress then opts.OnProgress(0.15 + 0.55 * (made / total), "Membuat " .. made .. "/" .. total) end
+                        task.wait()
+                    end
+                end
+            end
+        end
+
+        local targetRoot = opts.Target or workspace
+        for idx, inst in pairs(g.inst) do
+            local pIdx = model.parent[idx]
+            local cls = model.nodeClass[idx]
+            if cls and cls.isService then
+                ctx.stats.attached += 1
+            elseif pIdx and pIdx > 0 and g.inst[pIdx] then
+                pcall(function() inst.Parent = g.inst[pIdx] end)
+                ctx.stats.attached += 1
+            else
+                pcall(function() inst.Parent = targetRoot end)
+                ctx.stats.attached += 1
+            end
+        end
+
+        for _, r in ipairs(refsByNode) do
+            if r.ref and r.ref >= 0 and g.inst[r.ref + 1] then
+                setPropSafe(r.inst, r.name, g.inst[r.ref + 1])
+            end
+        end
+
+        return g
+    end
+
+    local function runXml(ctx, data, opts)
+        local targetRoot = opts.Target or workspace
+        local store = SourceBridge.store()
+        local nodes, stack = {}, {}
+        local count = 0
+        for closeTag, head, inner in string.gmatch(data, "<(/?)Item([^>]*)>(.-)</Item>") do
+            if closeTag == "" then
+                count += 1
+                local className = string.match(head, 'class="([^"]+)"') or "Folder"
+                local okI, inst = pcall(Instance.new, className)
+                if not okI or not inst then
+                    inst = Instance.new("Folder")
+                    inst:SetAttribute("RBXLImporter_OriginalClass", className)
+                    ctx.stats.placeholders += 1
+                else
+                    ctx.stats.created += 1
+                end
+                local propsBlock = string.match(inner, "<Properties>(.-)</Properties>")
+                if propsBlock then
+                    for pType, pName, pVal in string.gmatch(propsBlock, '<(%w+)%s+name="([^"]+)">(.-)</%1>') do
+                        if pName == "Source" and inst:IsA("LuaSourceContainer") then
+                            SourceBridge.write(inst, pVal)
+                            store[inst] = pVal
+                            setPropSafe(inst, "Source", pVal)
+                            ctx.stats.scripts += 1
+                        elseif pType == "string" or pType == "ProtectedString" then
+                            setPropSafe(inst, pName, pVal)
+                        elseif pType == "bool" then
+                            setPropSafe(inst, pName, pVal == "true")
+                        elseif pType == "float" or pType == "double" or pType == "int" then
+                            local n = tonumber(pVal); if n then setPropSafe(inst, pName, n) end
+                        end
+                    end
+                end
+                local parentInst = stack[#stack] or targetRoot
+                pcall(function() inst.Parent = parentInst end)
+                ctx.stats.attached += 1
+                nodes[count] = inst
+                stack[#stack + 1] = inst
+                if count % 150 == 0 then
+                    if opts.OnProgress then opts.OnProgress(0.15 + 0.55 * math.min(1, count / 1000), "XML: " .. count) end
+                    task.wait()
+                end
+            else
+                table.remove(stack)
+            end
+        end
+        return { inst = nodes }
+    end
+
+    local slFolder    = ReplicatedStorage:FindFirstChild("StudioLiteFolder")
+    local serverFuncs = slFolder and slFolder:FindFirstChild("ServerFunctions")
+    local SL_CACHE    = {}
+
+    local function injectOneSL(scr)
+        local src = SourceBridge.store()[scr] or SourceBridge.read(scr)
+        if type(src) ~= "string" or src == "" then return end
+        local uiText = (#src > 150000) and (string.sub(src, 1, 150000) .. "\n\n... [TERPOTONG]") or src
+        local tb = scr:FindFirstChild("SL_CodeTextBox")
+        if tb then
+            pcall(function() tb.Text = uiText end)
+            if scr.ClassName == "ModuleScript" then
+                local ro = scr:FindFirstChild("SL_1ReadOnly")
+                if ro then pcall(function() ro.ContentText = uiText; ro.Text = uiText end) end
+            end
+            return
+        end
+        if not serverFuncs then return end
+        local assetMap = { Script = "InsertScriptScript", LocalScript = "InsertLocalScriptLocalScript", ModuleScript = "InsertModuleScriptModuleScript" }
+        local assetName = assetMap[scr.ClassName]; if not assetName then return end
+        if not SL_CACHE[assetName] then
+            pcall(function()
+                serverFuncs:InvokeServer("LoadAssetToPlayerGui", assetName)
+                local guiF = LocalPlayer:WaitForChild("PlayerGui"):WaitForChild(assetName, 3)
+                if guiF then
+                    SL_CACHE[assetName] = {}
+                    for _, c in ipairs(guiF:GetChildren()) do SL_CACHE[assetName][#SL_CACHE[assetName] + 1] = c:Clone() end
+                    serverFuncs:InvokeServer("ClearAssetFromPlayerGui", assetName)
+                end
+            end)
+        end
+        if SL_CACHE[assetName] then
+            pcall(function()
+                for _, c in ipairs(SL_CACHE[assetName]) do c:Clone().Parent = scr end
+                local codeBox = scr:FindFirstChild("SL_CodeTextBox")
+                if codeBox then codeBox.Text = uiText end
+            end)
+        end
+    end
+
+    local function buildReport(res)
+        return table.concat({
+            "RBXL IMPORT REPORT",
+            "File: " .. tostring(res.fileName or "?"),
+            "Format: " .. tostring(res.format or "?") .. " (" .. tostring(res.compression or "-") .. ")",
+            "Created: " .. tostring(res.created or 0) .. " | Attached: " .. tostring(res.attached or 0),
+            "Scripts: " .. tostring(res.scripts or 0) .. " | Placeholders: " .. tostring(res.placeholders or 0),
+            "Props OK/Fail: " .. tostring(res.propsSet or 0) .. "/" .. tostring(res.propsFailed or 0),
+        }, "\n")
+    end
+
+    local M = {
+        version = "2.0",
+        EXT = { rbxl = true, rbxlx = true },
+        EXT_ALL = { rbxl = true, rbxlx = true, rbxm = true, rbxmx = true },
+        S = S,
+    }
+
     function M.setEnv(t)
         for k, v in pairs(t or {}) do if type(v) == "function" then S.X[k] = v end end
     end
+
     function M.scanFiles(dirs, maxDepth, extSet)
         maxDepth = maxDepth or 3; local exts = extSet or M.EXT_ALL; local out, seen = {}, {}
         local function visit(dir, depth)
@@ -616,11 +1047,74 @@ local RBXLImporter = (function()
         table.sort(out, function(a, b) return string.lower(a.name) < string.lower(b.name) end)
         return out
     end
+
     function M.readFile(path)
         local rf = S.fn("readfile"); if not rf then return nil, "readfile tidak tersedia" end
         local ok, data = pcall(rf, path)
         return (ok and type(data) == "string") and data or nil, (not ok and tostring(data) or nil)
     end
+
+    function M.analyze(data, opts)
+        opts = opts or {}
+        local head = string.sub(data, 1, 600)
+        if string.sub(head, 1, 8) == "<roblox!" then
+            local fb = buffer.fromstring(data)
+            local bin = S.binOpen(fb, #data)
+            local model = S.binLoad(bin)
+            return { format = "binary", compression = bin.compression, total = model.count, classCount = #model.classList }
+        elseif string.find(head, "<roblox", 1, true) then
+            local _, n = string.gsub(data, "<Item[%s>]", "")
+            return { format = "xml", compression = "XML", total = n, classCount = 0 }
+        end
+        return { err = "Format tidak dikenali" }
+    end
+
+    function M.import(data, opts)
+        opts = opts or {}
+        local t0 = os.clock()
+        local ctx = { stats = { created = 0, attached = 0, placeholders = 0, propsSet = 0, propsFailed = 0, scripts = 0 } }
+        local res = { ok = false, fileName = opts.FileName }
+        local head = string.sub(data, 1, 600)
+        local ok, err = pcall(function()
+            local g
+            if string.sub(head, 1, 8) == "<roblox!" then
+                res.format = "binary"
+                local bin = S.binOpen(buffer.fromstring(data), #data)
+                res.compression = bin.compression
+                g = runBinary(ctx, S.binLoad(bin), opts)
+            elseif string.find(head, "<roblox", 1, true) then
+                res.format = "xml"
+                res.compression = "XML"
+                g = runXml(ctx, data, opts)
+            else
+                error("Format file tidak dikenali", 0)
+            end
+
+            if opts.OnProgress then opts.OnProgress(0.82, "Inject script ke SL...") end
+            local store = SourceBridge.store()
+            local injected = 0
+            for scr in pairs(store) do
+                if typeof(scr) == "Instance" and scr:IsA("LuaSourceContainer") then
+                    pcall(injectOneSL, scr)
+                    injected += 1
+                    if injected % 10 == 0 then task.wait() end
+                end
+            end
+            res.slInjected = injected
+        end)
+        res.ok = ok
+        res.err = (not ok) and tostring(err) or nil
+        res.seconds = os.clock() - t0
+        res.created = ctx.stats.created
+        res.attached = ctx.stats.attached
+        res.placeholders = ctx.stats.placeholders
+        res.propsSet = ctx.stats.propsSet
+        res.propsFailed = ctx.stats.propsFailed
+        res.scripts = ctx.stats.scripts
+        res.report = buildReport(res)
+        return res
+    end
+
     return M
 end)()
 
@@ -629,269 +1123,14 @@ pcall(function()
         listfiles = listfiles, isfolder = isfolder, readfile = readfile, writefile = writefile,
         getcustomasset = getFn("getcustomasset") or getFn("getsynasset"),
         gethiddenproperty = getFn("gethiddenproperty"),
+        sethiddenproperty = getFn("sethiddenproperty"),
     })
 end)
-
--- ════════════════════════════════
---   RBXM SOURCE PARSER
--- ════════════════════════════════
-local function Buffer(str)
-    local S = { Offset = 0, Source = str or "", Length = #(str or "") }
-    function S:read(len, shift)
-        len = len or 1; shift = (shift == nil) and true or shift
-        if len <= 0 then return "" end
-        local d = string.sub(self.Source, self.Offset + 1, self.Offset + len)
-        if shift then self.Offset = math.clamp(self.Offset + len, 0, self.Length) end
-        return d
-    end
-    function S:seek(len) self.Offset = math.clamp(self.Offset + (len or 0), 0, self.Length) end
-    function S:readNumber(fmt, shift)
-        local sz = string.packsize(fmt or "I1"); local c = self:read(sz, shift)
-        return (#c < sz) and 0 or string.unpack(fmt or "I1", c)
-    end
-    return S
-end
-
-local function transformInt(x) return (x % 2 == 0) and (x / 2) or (-(x + 1) / 2) end
-local function rbxF32(x) return string.unpack(">f", string.pack(">I4", bit32.rrotate(x, 1))) end
-local basicTypes = {}
-function basicTypes.String(b) local len = b:readNumber("<I4"); return len <= 0 and "" or b:read(len) end
-function basicTypes.Int32(b) return transformInt(b:readNumber(">I4")) end
-function basicTypes.Int64(b) return transformInt(b:readNumber(">I8")) end
-function basicTypes.Float32(b) return rbxF32(b:readNumber(">I4")) end
-function basicTypes.Float64(b) return b:readNumber("<d") end
-function basicTypes.InterleaveArrayWithSize(b, count, sizeof)
-    if count < 0 then return Buffer("") end
-    local stream = b:read(count * sizeof); local out = table.create(count)
-    for i = 1, count do
-        local chunk = table.create(sizeof)
-        for s = 0, sizeof - 1 do local bp = i + (count * s); chunk[s + 1] = string.sub(stream, bp, bp) end
-        out[i] = table.concat(chunk)
-    end
-    return Buffer(table.concat(out))
-end
-function basicTypes.Int32Array(b, count) if count < 1 then return {} end; local o = table.create(count); local s = basicTypes.InterleaveArrayWithSize(b, count, 4); for i = 1, count do o[i] = basicTypes.Int32(s) end; return o end
-function basicTypes.Int64Array(b, count) if count < 1 then return {} end; local o = table.create(count); local s = basicTypes.InterleaveArrayWithSize(b, count, 8); for i = 1, count do o[i] = basicTypes.Int64(s) end; return o end
-function basicTypes.RbxF32Array(b, count) if count < 1 then return {} end; local o = table.create(count); local s = basicTypes.InterleaveArrayWithSize(b, count, 4); for i = 1, count do o[i] = basicTypes.Float32(s) end; return o end
-function basicTypes.RefArray(b, count) if count < 1 then return {} end; local o = table.create(count); local refs = basicTypes.Int32Array(b, count); local last = 0; for i = 1, count do local r = last + (refs[i] or 0); o[i] = r; last = r end; return o end
-
-local function b64encode(str)
-    local chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"; local out = {}
-    for i = 1, #str, 3 do
-        local b0, b1, b2 = string.byte(str, i, i + 2)
-        local b = bit32.lshift(b0 or 0, 16) + bit32.lshift(b1 or 0, 8) + (b2 or 0)
-        table.insert(out, chars:sub(bit32.extract(b, 18, 6) + 1, bit32.extract(b, 18, 6) + 1))
-        table.insert(out, chars:sub(bit32.extract(b, 12, 6) + 1, bit32.extract(b, 12, 6) + 1))
-        table.insert(out, b1 and chars:sub(bit32.extract(b, 6, 6) + 1, bit32.extract(b, 6, 6) + 1) or "=")
-        table.insert(out, b2 and chars:sub(bit32.band(b, 63) + 1, bit32.band(b, 63) + 1) or "=")
-    end
-    return table.concat(out)
-end
-
-local function zstdDecode(stream, decLen)
-    local ok, res = pcall(function()
-        return buffer.tostring(HttpService:JSONDecode('{"m":null,"t":"buffer","zbase64":"' .. b64encode(stream) .. '"}'))
-    end)
-    if ok and type(res) == "string" and #res > 0 then return res end
-    local ok2, res2 = pcall(function()
-        return buffer.tostring(RBXLImporter.S.zstd(buffer.fromstring(stream), 0, #stream, decLen or (4 * 1024 * 1024)))
-    end)
-    return ok2 and res2 or ""
-end
-
-local function parseRBXMForSources(data)
-    local sources = {}; local rb = Buffer(data)
-    if rb:read(8) ~= "<roblox!" or rb:read(6) ~= string.char(137, 255, 13, 10, 26, 10) then return sources end
-    if rb:read(2) ~= string.char(0, 0) then return sources end
-    rb:readNumber("<i4"); rb:readNumber("<i4")
-    if rb:read(8) ~= string.char(0, 0, 0, 0, 0, 0, 0, 0) then return sources end
-    local classRefs, virtualInstances, chunkInfo = {}, {}, {}; local _EC = "END" .. string.char(0)
-    local valid = { [_EC] = true, INST = true, META = true, PRNT = true, PROP = true, SIGN = true, SSTR = true }
-    for k in pairs(valid) do chunkInfo[k] = {} end
-    local last
-    repeat
-        local hdr = rb:read(4); if not valid[hdr] then return sources end
-        local lz4Hdr = rb:read(16, false)
-        local comp = string.unpack("<I4", string.sub(lz4Hdr, 1, 4))
-        local decomp = string.unpack("<I4", string.sub(lz4Hdr, 5, 8))
-        local zchk = string.sub(lz4Hdr, 13, 16)
-        local payload
-        if comp == 0 then payload = rb:read(decomp + 12)
-        elseif zchk == string.char(40, 181, 47, 253) then rb:seek(12); payload = zstdDecode(rb:read(comp), decomp)
-        else
-            local raw = rb:read(comp + 12)
-            local okL, dec = pcall(function() return buffer.tostring(RBXLImporter.S.lz4(buffer.fromstring(raw), 12, comp, decomp)) end)
-            payload = okL and dec or ""
-        end
-        last = { Header = hdr, Data = Buffer(payload) }
-        table.insert(chunkInfo[hdr], last)
-    until last.Header == _EC
-
-    for _, chunk in ipairs(chunkInfo.INST) do
-        local buf = chunk.Data; local classID = buf:readNumber("<I4"); local className = basicTypes.String(buf)
-        if buf:read(1) == "\1" then return sources end
-        local count = buf:readNumber("<I4"); local refs = basicTypes.RefArray(buf, count)
-        classRefs[classID] = { Name = className, Sizeof = count, Refs = refs }
-        for _, ref in ipairs(refs) do virtualInstances[ref] = { ClassName = className, Ref = ref, Properties = {}, Children = {} } end
-    end
-    for _, chunk in ipairs(chunkInfo.PROP) do
-        local buf = chunk.Data; local classID = buf:readNumber("<I4"); local cr = classRefs[classID]
-        if cr then
-            local refs, sizeof, name = cr.Refs, cr.Sizeof, basicTypes.String(buf)
-            if string.byte(buf:read(1, false) or "\0") == 0x1E then buf:seek(1) end
-            local tb = buf:read(1)
-            if #tb > 0 then
-                local tid = string.byte(tb); local props = {}
-                if tid == 0x01 or tid == 0x1D then for i = 1, sizeof do props[i] = basicTypes.String(buf) end
-                elseif tid == 0x02 then for i = 1, sizeof do props[i] = buf:read(1) ~= string.char(0) end
-                elseif tid == 0x03 then props = basicTypes.Int32Array(buf, sizeof)
-                elseif tid == 0x04 then props = basicTypes.RbxF32Array(buf, sizeof)
-                elseif tid == 0x05 then for i = 1, sizeof do props[i] = basicTypes.Float64(buf) end
-                elseif tid == 0x13 then props = basicTypes.RefArray(buf, sizeof) end
-                if name == "Source" or name == "ContentText" or name == "Name" then
-                    for i, v in ipairs(refs) do if virtualInstances[v] and props[i] ~= nil then virtualInstances[v].Properties[name] = props[i] end end
-                end
-            end
-        end
-    end
-    for _, chunk in ipairs(chunkInfo.PRNT) do
-        local buf = chunk.Data
-        if buf:read(1) == string.char(0) then
-            local count = buf:readNumber("<I4"); local cr = basicTypes.RefArray(buf, count); local pr = basicTypes.RefArray(buf, count)
-            for i = 1, count do local child, parent = virtualInstances[cr[i]], virtualInstances[pr[i]]; if child and parent then table.insert(parent.Children, child) end end
-        end
-    end
-    local hasParent = {}
-    for _, inst in pairs(virtualInstances) do for _, ch in ipairs(inst.Children) do hasParent[ch.Ref] = true end end
-    local function walk(node, path)
-        local src = node.Properties.Source or node.Properties.ContentText
-        if type(src) == "string" and #src > 0 then sources[path] = src end
-        for _, ch in ipairs(node.Children) do walk(ch, path .. "." .. ch.ClassName .. ":" .. (ch.Properties.Name or "unnamed")) end
-    end
-    for _, inst in pairs(virtualInstances) do if not hasParent[inst.Ref] then walk(inst, inst.ClassName .. ":" .. (inst.Properties.Name or "root")) end end
-    return sources
-end
-
--- ════════════════════════════════
---   STUDIO LITE INJECTOR + IMPORT
--- ════════════════════════════════
-local slFolder    = ReplicatedStorage:FindFirstChild("StudioLiteFolder")
-local serverFuncs = slFolder and slFolder:FindFirstChild("ServerFunctions")
-local SL_CACHE    = {}
-
-local function triggerServerLoad(idStr)
-    if not serverFuncs or not idStr or idStr == "" then return end
-    local id = tostring(idStr):match("%d+")
-    if id then pcall(function() serverFuncs:InvokeServer("LoadMeshToRuntimeMeshes", tonumber(id)) end) end
-end
-
-local function injectToStudioLite(scr, sourceMap)
-    if not scr or not scr:IsA("LuaSourceContainer") then return end
-    local realSource = (sourceMap and sourceMap[scr.ClassName .. ":" .. scr.Name]) or SourceBridge.read(scr)
-    realSource = (type(realSource) == "string" and #realSource > 0)
-        and realSource:gsub("%z*$", "")
-        or "-- [IKYY Importer] Source tidak ditemukan."
-    SourceBridge.write(scr, realSource)
-
-    local uiText = (#realSource > 150000)
-        and (string.sub(realSource, 1, 150000) .. "\n\n... [TERPOTONG]")
-        or realSource
-
-    local tb = scr:FindFirstChild("SL_CodeTextBox")
-    if tb then
-        pcall(function() tb.Text = uiText end)
-        if scr.ClassName == "ModuleScript" then
-            local ro = scr:FindFirstChild("SL_1ReadOnly")
-            if ro then pcall(function() ro.ContentText = uiText; ro.Text = uiText end) end
-        end
-        return
-    end
-    if not serverFuncs then return end
-    local map = { Script = "InsertScriptScript", LocalScript = "InsertLocalScriptLocalScript", ModuleScript = "InsertModuleScriptModuleScript" }
-    local assetName = map[scr.ClassName]; if not assetName then return end
-    if not SL_CACHE[assetName] then
-        pcall(function()
-            serverFuncs:InvokeServer("LoadAssetToPlayerGui", assetName)
-            local guiF = LocalPlayer:WaitForChild("PlayerGui"):WaitForChild(assetName, 3)
-            if guiF then
-                SL_CACHE[assetName] = {}
-                for _, c in ipairs(guiF:GetChildren()) do table.insert(SL_CACHE[assetName], c:Clone()) end
-                serverFuncs:InvokeServer("ClearAssetFromPlayerGui", assetName)
-            end
-        end)
-    end
-    if SL_CACHE[assetName] then
-        pcall(function()
-            for _, c in ipairs(SL_CACHE[assetName]) do c:Clone().Parent = scr end
-            local codeBox = scr:FindFirstChild("SL_CodeTextBox")
-            if codeBox then codeBox.Text = uiText end
-            if scr.ClassName == "ModuleScript" then
-                local ro = scr:FindFirstChild("SL_1ReadOnly")
-                if ro then pcall(function() ro.ContentText = uiText; ro.Text = uiText end) end
-            end
-        end)
-    end
-end
-
-local function processAndInjectToSL(root, sourceMap)
-    local scripts, injected = {}, 0
-    if root:IsA("LuaSourceContainer") then table.insert(scripts, root) end
-    for _, d in ipairs(root:GetDescendants()) do
-        if d:IsA("LuaSourceContainer") then table.insert(scripts, d) end
-        pcall(function()
-            if d:IsA("BasePart") then d.Anchored = true end
-            if d:IsA("MeshPart") then triggerServerLoad(d.MeshId); triggerServerLoad(d.TextureID)
-            elseif d:IsA("Decal") or d:IsA("Texture") then triggerServerLoad(d.Texture)
-            elseif d:IsA("SpecialMesh") then triggerServerLoad(d.MeshId); triggerServerLoad(d.TextureId)
-            elseif d:IsA("UnionOperation") or d:IsA("PartOperation") then triggerServerLoad(d.AssetId) end
-        end)
-    end
-    for _, s in ipairs(scripts) do
-        pcall(injectToStudioLite, s, sourceMap)
-        injected += 1
-        task.wait(0.01)
-    end
-    return injected
-end
-
-local function runImportAndInject(fileInfo, onStep)
-    if onStep then onStep(0.25, "Membaca file...") end
-    local data = RBXLImporter.readFile(fileInfo.path)
-    if not data or #data == 0 then return false, "readfile gagal" end
-
-    if onStep then onStep(0.5, "Parse source & bridge...") end
-    local sourceMap = parseRBXMForSources(data)
-
-    local objs
-    if type(getcustomasset) == "function" then
-        local okA, aid = pcall(getcustomasset, fileInfo.path)
-        if okA and aid then
-            local okO, res = pcall(function() return game:GetObjects(aid) end)
-            if okO and type(res) == "table" and #res > 0 then objs = res end
-        end
-    end
-    if not objs then
-        local okO, res = pcall(function() return game:GetObjects("rbxasset://" .. fileInfo.path) end)
-        if okO and type(res) == "table" and #res > 0 then objs = res end
-    end
-    if not objs then return false, "GetObjects gagal" end
-
-    if onStep then onStep(0.8, "Inject ke SL...") end
-    local objCount, scriptCount = 0, 0
-    for _, obj in ipairs(objs) do
-        pcall(function()
-            obj.Parent = obj:IsA("Service") and ReplicatedStorage or workspace
-            scriptCount += processAndInjectToSL(obj, sourceMap)
-            objCount += 1
-        end)
-    end
-    return true, string.format("%d obj • %d SL injected", objCount, scriptCount)
-end
 
 local SCAN_DIRS = { "ZADataStorage/Copy Map", "workspace", "Delta/workspace", "delta/workspace", "Android/Delta/workspace", "/sdcard/Delta/workspace", "." }
 
 -- ════════════════════════════════
---   UI SIMPEL (SCAN | IMPORT)
+--   UI PANEL (SCAN | IMPORT)
 -- ════════════════════════════════
 for _, name in ipairs({ "MA_Importer", "LANGZImporterUI", "VNY_Importer", "IKYY_Importer" }) do
     local old = CoreDest:FindFirstChild(name); if old then old:Destroy() end
@@ -929,7 +1168,7 @@ corner(Panel, 12); stroke(Panel, C.border, 1.5)
 local hdIcon = Instance.new("ImageLabel"); hdIcon.Size = UDim2.new(0, 18, 0, 18); hdIcon.Position = UDim2.new(0, 12, 0, 12)
 hdIcon.BackgroundTransparency = 1; hdIcon.Image = "rbxassetid://6031280882"; hdIcon.ImageColor3 = C.txt0; hdIcon.ZIndex = 18; hdIcon.Parent = Panel
 mkLbl(Panel, "IKYY IMPORTER", UDim2.new(1, -76, 0, 18), UDim2.new(0, 35, 0, 10), C.txt0, 12, Enum.Font.GothamBold)
-mkLbl(Panel, "SCAN -> IMPORT -> SL (" .. VERSION .. ")", UDim2.new(1, -76, 0, 11), UDim2.new(0, 35, 0, 27), C.txt2, 8)
+mkLbl(Panel, "FULL RBXL -> IMPORT -> SL (" .. VERSION .. ")", UDim2.new(1, -76, 0, 11), UDim2.new(0, 35, 0, 27), C.txt2, 8)
 local CloseBtn = mkBtn(Panel, "X", UDim2.new(0, 26, 0, 26), UDim2.new(1, -36, 0, 9), C.bg2, C.txt0, 11); corner(CloseBtn, 6); stroke(CloseBtn, C.border, 1)
 
 local scanBtn = mkBtn(Panel, "SCAN", UDim2.new(0.5, -16, 0, 34), UDim2.new(0, 12, 0, 48), C.btnWhite, C.txt0, 11); corner(scanBtn, 7); stroke(scanBtn, C.border, 1.2)
@@ -1018,14 +1257,34 @@ importBtn.MouseButton1Click:Connect(function()
     importBtn.Text = "..."
     statusLbl.TextColor3 = C.txt0
     task.spawn(function()
-        local ok, msg = runImportAndInject(target, function(p, t) setBar(p, t) end)
-        if ok then
+        setBar(0.1, "Membaca file...")
+        local data, rerr = RBXLImporter.readFile(target.path)
+        if not data or #data == 0 then
+            statusLbl.TextColor3 = C.warn
+            setBar(1, "ERR: " .. tostring(rerr or "readfile gagal"))
+            importBtn.Text = "IMPORT"
+            return
+        end
+        local info = RBXLImporter.analyze(data)
+        if info.err then
+            statusLbl.TextColor3 = C.warn
+            setBar(1, "ERR: " .. tostring(info.err))
+            importBtn.Text = "IMPORT"
+            return
+        end
+        local res = RBXLImporter.import(data, {
+            FileName = target.name,
+            Target = workspace,
+            OnProgress = function(p, t) setBar(p, t) end,
+        })
+        lastReport = res.report or ""
+        if res.ok then
             totalLoaded += 1
             statusLbl.TextColor3 = C.ok
-            setBar(1, "OK: " .. msg)
+            setBar(1, string.format("OK: %d obj • %d scr", res.created or 0, res.scripts or 0))
         else
             statusLbl.TextColor3 = C.warn
-            setBar(1, "ERR: " .. tostring(msg))
+            setBar(1, "ERR: " .. tostring(res.err))
         end
         refreshMeta()
         importBtn.Text = "IMPORT"
@@ -1057,9 +1316,7 @@ Panel.InputEnded:Connect(function(i)
     if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 then drag = false end
 end)
 
--- ════════════════════════════════
---   HOOKS (__namecall + require + GetObjects + LoadAsset)
--- ════════════════════════════════
+-- HOOKS (__namecall + require)
 task.spawn(function()
     if type(hookmetamethod) == "function" and type(getnamecallmethod) == "function" and type(checkcaller) == "function" then
         local oldNamecall
@@ -1073,14 +1330,9 @@ task.spawn(function()
                             return src
                         end
                     end
-                    for obj, src in pairs(_G.MA_IMPORTER_SOURCES) do
-                        if typeof(obj) == "Instance" and (obj.ClassName .. obj.Name) == target and type(src) == "string" and src ~= "" then
-                            return src
-                        end
-                    end
                 elseif self.Name == "SaveScriptSourceServerFunction" then
                     local target, newSource = tostring(args[1] or ""), tostring(args[2] or "")
-                    for obj, _ in pairs(SourceBridge.store()) do
+                    for obj in pairs(SourceBridge.store()) do
                         if typeof(obj) == "Instance" and (obj.ClassName .. obj.Name) == target then
                             SourceBridge.write(obj, newSource); break
                         end
@@ -1106,30 +1358,8 @@ task.spawn(function()
                 return oldRequire(module)
             end)
         end
-
-        local oldGetObjects
-        oldGetObjects = hookfunction(game.GetObjects, function(self, url, ...)
-            local assetId = tostring(url or ""):match("%d+"); if assetId then triggerServerLoad(assetId) end
-            local objects = oldGetObjects(self, url, ...)
-            if type(objects) == "table" then
-                for _, obj in ipairs(objects) do
-                    pcall(function() processAndInjectToSL(obj, {}) end)
-                end
-            end
-            return objects
-        end)
-
-        if InsertService then
-            local oldLoadAsset
-            oldLoadAsset = hookfunction(InsertService.LoadAsset, function(self, assetId, ...)
-                triggerServerLoad(tostring(assetId or ""))
-                local obj = oldLoadAsset(self, assetId, ...)
-                if obj then pcall(function() processAndInjectToSL(obj, {}) end) end
-                return obj
-            end)
-        end
     end
 end)
 
 togglePanel(false)
-print("[IKYY Studio] Complete Bridge Importer " .. VERSION .. " loaded!")
+print("[IKYY Studio] Full RBXL Importer " .. VERSION .. " loaded!")
