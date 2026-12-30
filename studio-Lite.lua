@@ -21,7 +21,7 @@ end
 
 local CoreDest = (pcall(function() return CoreGui.Name end) and CoreGui)
     or LocalPlayer:WaitForChild("PlayerGui")
-local VERSION = "v1.1-STAGE-PARTS"
+local VERSION = "v1.2-PART-LIST"
 
 local C = {
     bg0        = Color3.fromRGB(255, 255, 255),
@@ -44,6 +44,14 @@ local C = {
 
 local IKYYStage = {}
 IKYYStage.FolderName = "IKYY_StageBuild"
+
+local PART_LIST = {
+    { key = "Blok",      label = "Blok",       meta = "PartType.Block" },
+    { key = "Ball",      label = "Ball",       meta = "PartType.Ball" },
+    { key = "Silinder",  label = "Silinder",   meta = "PartType.Cylinder" },
+    { key = "Baji",      label = "Baji",       meta = "WedgePart" },
+    { key = "BajiSudut", label = "Baji Sudut", meta = "CornerWedgePart" },
+}
 
 local PART_PRESETS = {
     Blok = {
@@ -439,7 +447,7 @@ local function shimmerBtn(btn)
     return gradient
 end
 
-local function lbl(parent, txt, sz, pos, col, fs, font, xalign)
+local function lbl(parent, txt, sz, pos, col, fs, font, xalign, zidx)
     local l = Instance.new("TextLabel")
     l.Size = sz
     l.Position = pos
@@ -450,12 +458,12 @@ local function lbl(parent, txt, sz, pos, col, fs, font, xalign)
     l.Font = font or Enum.Font.Gotham
     l.TextXAlignment = xalign or Enum.TextXAlignment.Left
     l.TextTruncate = Enum.TextTruncate.AtEnd
-    l.ZIndex = 18
+    l.ZIndex = zidx or 18
     l.Parent = parent
     return l
 end
 
-local function mkBtn(parent, txt, sz, pos, bg, tc, fs)
+local function mkBtn(parent, txt, sz, pos, bg, tc, fs, zidx)
     local b = Instance.new("TextButton")
     b.Size = sz
     b.Position = pos
@@ -466,7 +474,7 @@ local function mkBtn(parent, txt, sz, pos, bg, tc, fs)
     b.TextSize = fs or 10
     b.Font = Enum.Font.GothamBold
     b.AutoButtonColor = false
-    b.ZIndex = 18
+    b.ZIndex = zidx or 18
     b.Parent = parent
     return b
 end
@@ -497,8 +505,8 @@ corner(ActiveDot, 10)
 
 local Panel = Instance.new("Frame")
 Panel.Name = "MainPanel"
-Panel.Size = UDim2.new(0, 356, 0, 388)
-Panel.Position = UDim2.new(0.5, -178, 0.5, -194)
+Panel.Size = UDim2.new(0, 356, 0, 376)
+Panel.Position = UDim2.new(0.5, -178, 0.5, -188)
 Panel.BackgroundColor3 = C.bg0
 Panel.BorderSizePixel = 0
 Panel.Visible = false
@@ -517,17 +525,119 @@ mainCard.ZIndex = 16
 mainCard.Parent = Panel
 corner(mainCard, 12)
 
-lbl(mainCard, "IKYY STAGE BUILDER", UDim2.new(1, -52, 0, 18), UDim2.new(0, 12, 0, 10), C.txt0, 12, "GothamBold", "Left")
-lbl(mainCard, "STAGE + SISIPKAN PART (" .. VERSION .. ")", UDim2.new(1, -52, 0, 11), UDim2.new(0, 12, 0, 27), C.txt2, 8, "Gotham", "Left")
+lbl(mainCard, "IKYY PART CREATOR", UDim2.new(1, -52, 0, 18), UDim2.new(0, 12, 0, 10), C.txt0, 12, "GothamBold", "Left")
+lbl(mainCard, "INSERT PART LIST + STAGE (" .. VERSION .. ")", UDim2.new(1, -52, 0, 11), UDim2.new(0, 12, 0, 27), C.txt2, 8, "Gotham", "Left")
 
 local CloseBtn = mkBtn(Panel, "X", UDim2.new(0, 26, 0, 26), UDim2.new(1, -36, 0, 9), C.bg2, C.txt0, 11)
 corner(CloseBtn, 6)
 stroke(CloseBtn, C.border, 1)
 addHover(CloseBtn, C.bg2, C.bg4)
 
+-- Card 1: Pilih Jenis Part (Dropdown List) & Insert
+local partCard = Instance.new("Frame")
+partCard.Size = UDim2.new(1, -24, 0, 118)
+partCard.Position = UDim2.new(0, 12, 0, 46)
+partCard.BackgroundColor3 = C.bg2
+partCard.BorderSizePixel = 0
+partCard.ClipsDescendants = false
+partCard.ZIndex = 20
+partCard.Parent = mainCard
+corner(partCard, 7)
+stroke(partCard, C.border, 1.2)
+
+lbl(partCard, "JENIS PART (LIST)", UDim2.new(0, 140, 0, 14), UDim2.new(0, 8, 0, 6), C.txt1, 8.5, "GothamBold", "Left", 21)
+
+local useCharFront = true
+local spawnModeBtn = mkBtn(partCard, "SPAWN: DEPAN", UDim2.new(0, 104, 0, 18), UDim2.new(1, -112, 0, 5), Color3.fromRGB(225, 245, 235), C.ok, 7.5, 21)
+corner(spawnModeBtn, 5)
+stroke(spawnModeBtn, C.border, 1)
+
+spawnModeBtn.MouseButton1Click:Connect(function()
+    useCharFront = not useCharFront
+    spawnModeBtn.Text = useCharFront and "SPAWN: DEPAN" or "SPAWN: ORIGIN"
+    spawnModeBtn.BackgroundColor3 = useCharFront and Color3.fromRGB(225, 245, 235) or C.bg3
+    spawnModeBtn.TextColor3 = useCharFront and C.ok or C.txt2
+end)
+
+local selectedPart = PART_LIST[1]
+local dropdownBtn = mkBtn(partCard, selectedPart.label .. "  v", UDim2.new(1, -96, 0, 30), UDim2.new(0, 8, 0, 28), C.bg0, C.txt0, 9.5, 22)
+corner(dropdownBtn, 6)
+stroke(dropdownBtn, C.border, 1)
+addHover(dropdownBtn, C.bg0, C.bg4)
+
+local qtyFrame = Instance.new("Frame")
+qtyFrame.Size = UDim2.new(0, 74, 0, 30)
+qtyFrame.Position = UDim2.new(1, -82, 0, 28)
+qtyFrame.BackgroundColor3 = C.bg0
+qtyFrame.BorderSizePixel = 0
+qtyFrame.ZIndex = 21
+qtyFrame.Parent = partCard
+corner(qtyFrame, 6)
+stroke(qtyFrame, C.border, 1)
+
+lbl(qtyFrame, "QTY", UDim2.new(0, 28, 1, 0), UDim2.new(0, 4, 0, 0), C.txt3, 7.5, "GothamBold", "Left", 22)
+
+local qtyInput = Instance.new("TextBox")
+qtyInput.Size = UDim2.new(1, -34, 1, 0)
+qtyInput.Position = UDim2.new(0, 30, 0, 0)
+qtyInput.BackgroundTransparency = 1
+qtyInput.Text = "1"
+qtyInput.PlaceholderText = "1"
+qtyInput.TextColor3 = C.txt0
+qtyInput.Font = Enum.Font.GothamBold
+qtyInput.TextSize = 9.5
+qtyInput.ClearTextOnFocus = false
+qtyInput.ZIndex = 22
+qtyInput.Parent = qtyFrame
+
+local insertPartBtn = mkBtn(partCard, "INSERT PART", UDim2.new(1, -16, 0, 38), UDim2.new(0, 8, 0, 68), C.btnWhite, C.txt0, 10.5, 21)
+corner(insertPartBtn, 7)
+stroke(insertPartBtn, C.border, 1.2)
+shimmerBtn(insertPartBtn)
+addHover(insertPartBtn, C.btnWhite, C.btnWhiteH)
+
+-- Dropdown Menu Overlay
+local dropdownMenu = Instance.new("Frame")
+dropdownMenu.Size = UDim2.new(1, -96, 0, #PART_LIST * 30 + 6)
+dropdownMenu.Position = UDim2.new(0, 8, 0, 60)
+dropdownMenu.BackgroundColor3 = C.bg0
+dropdownMenu.BorderSizePixel = 0
+dropdownMenu.Visible = false
+dropdownMenu.ZIndex = 40
+dropdownMenu.Parent = partCard
+corner(dropdownMenu, 7)
+stroke(dropdownMenu, C.borderHi, 1.4)
+
+local ddLayout = Instance.new("UIListLayout")
+ddLayout.Padding = UDim.new(0, 2)
+ddLayout.Parent = dropdownMenu
+
+local ddPad = Instance.new("UIPadding")
+ddPad.PaddingTop = UDim.new(0, 3)
+ddPad.PaddingBottom = UDim.new(0, 3)
+ddPad.PaddingLeft = UDim.new(0, 3)
+ddPad.PaddingRight = UDim.new(0, 3)
+ddPad.Parent = dropdownMenu
+
+for _, item in ipairs(PART_LIST) do
+    local optBtn = mkBtn(dropdownMenu, item.label .. "  (" .. item.meta .. ")", UDim2.new(1, 0, 0, 28), UDim2.new(0, 0, 0, 0), C.bg2, C.txt0, 8.5, 41)
+    corner(optBtn, 5)
+    addHover(optBtn, C.bg2, C.bg4)
+    optBtn.MouseButton1Click:Connect(function()
+        selectedPart = item
+        dropdownBtn.Text = item.label .. "  v"
+        dropdownMenu.Visible = false
+    end)
+end
+
+dropdownBtn.MouseButton1Click:Connect(function()
+    dropdownMenu.Visible = not dropdownMenu.Visible
+end)
+
+-- Card 2: Origin Position (X, Y, Z)
 local originCard = Instance.new("Frame")
 originCard.Size = UDim2.new(1, -24, 0, 72)
-originCard.Position = UDim2.new(0, 12, 0, 46)
+originCard.Position = UDim2.new(0, 12, 0, 172)
 originCard.BackgroundColor3 = C.bg2
 originCard.BorderSizePixel = 0
 originCard.ZIndex = 17
@@ -569,92 +679,9 @@ local xInput = mkAxisBox("X", 0, 8)
 local yInput = mkAxisBox("Y", 0, 114)
 local zInput = mkAxisBox("Z", 0, 220)
 
--- Sisipkan Part Card (Blok, Ball, Silinder, Baji, Baji Sudut)
-local partCard = Instance.new("Frame")
-partCard.Size = UDim2.new(1, -24, 0, 124)
-partCard.Position = UDim2.new(0, 12, 0, 124)
-partCard.BackgroundColor3 = C.bg2
-partCard.BorderSizePixel = 0
-partCard.ZIndex = 17
-partCard.Parent = mainCard
-corner(partCard, 7)
-stroke(partCard, C.border, 1.2)
-
-lbl(partCard, "SISIPKAN PART", UDim2.new(0, 120, 0, 14), UDim2.new(0, 8, 0, 6), C.txt1, 8.5, "GothamBold", "Left")
-
-local useCharFront = true
-local spawnModeBtn = mkBtn(partCard, "SPAWN: DEPAN", UDim2.new(0, 96, 0, 18), UDim2.new(1, -104, 0, 5), Color3.fromRGB(225, 245, 235), C.ok, 7.5)
-corner(spawnModeBtn, 5)
-stroke(spawnModeBtn, C.border, 1)
-
-spawnModeBtn.MouseButton1Click:Connect(function()
-    useCharFront = not useCharFront
-    spawnModeBtn.Text = useCharFront and "SPAWN: DEPAN" or "SPAWN: ORIGIN"
-    spawnModeBtn.BackgroundColor3 = useCharFront and Color3.fromRGB(225, 245, 235) or C.bg3
-    spawnModeBtn.TextColor3 = useCharFront and C.ok or C.txt2
-end)
-
-local qtyFrame = Instance.new("Frame")
-qtyFrame.Size = UDim2.new(0, 54, 0, 22)
-qtyFrame.Position = UDim2.new(1, -62, 0, 28)
-qtyFrame.BackgroundColor3 = C.bg0
-qtyFrame.BorderSizePixel = 0
-qtyFrame.ZIndex = 18
-qtyFrame.Parent = partCard
-corner(qtyFrame, 5)
-stroke(qtyFrame, C.border, 1)
-
-local qtyInput = Instance.new("TextBox")
-qtyInput.Size = UDim2.new(1, -8, 1, 0)
-qtyInput.Position = UDim2.new(0, 4, 0, 0)
-qtyInput.BackgroundTransparency = 1
-qtyInput.Text = "1"
-qtyInput.PlaceholderText = "1"
-qtyInput.TextColor3 = C.txt0
-qtyInput.Font = Enum.Font.GothamBold
-qtyInput.TextSize = 9
-qtyInput.ClearTextOnFocus = false
-qtyInput.ZIndex = 19
-qtyInput.Parent = qtyFrame
-
-lbl(partCard, "QTY", UDim2.new(0, 32, 0, 22), UDim2.new(1, -96, 0, 28), C.txt2, 8, "GothamBold", "Right")
-
-local partKinds = {
-    { key = "Blok",      label = "Blok" },
-    { key = "Ball",      label = "Ball" },
-    { key = "Silinder",  label = "Silinder" },
-    { key = "Baji",      label = "Baji" },
-    { key = "BajiSudut", label = "Baji Sudut" },
-}
-
-for idx, item in ipairs(partKinds) do
-    local col = (idx - 1) % 3
-    local row = math.floor((idx - 1) / 3)
-    local w = (row == 0) and 76 or 116
-    local xPos = (row == 0) and (8 + col * 82) or (8 + col * 122)
-    local yPos = 28 + row * 34
-
-    local btn = mkBtn(partCard, item.label, UDim2.new(0, w, 0, 28), UDim2.new(0, xPos, 0, yPos), C.bg0, C.txt0, 8.5)
-    if row == 0 then
-        btn.Size = UDim2.new(0, 74, 0, 28)
-        btn.Position = UDim2.new(0, 8 + col * 79, 0, yPos)
-    end
-    corner(btn, 6)
-    stroke(btn, C.border, 1)
-    addHover(btn, C.bg0, C.bg4)
-
-    btn.MouseButton1Click:Connect(function()
-        local ox = tonumber(xInput.Text) or 0
-        local oy = tonumber(yInput.Text) or 0
-        local oz = tonumber(zInput.Text) or 0
-        local created = IKYYStage.insertBasicPart(item.key, { ox, oy, oz }, useCharFront, qtyInput.Text)
-        statusLbl.Text = string.format("INSERT %s: %d part(s)", item.label, #created)
-        statusLbl.TextColor3 = C.ok
-    end)
-end
-
+-- Utilitas Stage & Export
 local clearOld = true
-local clearToggleBtn = mkBtn(mainCard, "CLEAR OLD: ON", UDim2.new(1, -24, 0, 26), UDim2.new(0, 12, 0, 254), Color3.fromRGB(225, 245, 235), C.ok, 8.5)
+local clearToggleBtn = mkBtn(mainCard, "CLEAR OLD: ON", UDim2.new(0.5, -15, 0, 28), UDim2.new(0, 12, 0, 252), Color3.fromRGB(225, 245, 235), C.ok, 8.5)
 corner(clearToggleBtn, 7)
 stroke(clearToggleBtn, C.border, 1)
 
@@ -665,25 +692,24 @@ clearToggleBtn.MouseButton1Click:Connect(function()
     clearToggleBtn.TextColor3 = clearOld and C.ok or C.txt2
 end)
 
-local buildBtn = mkBtn(mainCard, "BUILD STAGE", UDim2.new(1, -24, 0, 32), UDim2.new(0, 12, 0, 286), C.btnWhite, C.txt0, 10)
+local buildBtn = mkBtn(mainCard, "BUILD STAGE", UDim2.new(0.5, -15, 0, 28), UDim2.new(0.5, 3, 0, 252), C.bg2, C.txt0, 8.5)
 corner(buildBtn, 7)
-stroke(buildBtn, C.border, 1.2)
-shimmerBtn(buildBtn)
-addHover(buildBtn, C.btnWhite, C.btnWhiteH)
+stroke(buildBtn, C.border, 1)
+addHover(buildBtn, C.bg2, C.bg4)
 
-local resetBtn = mkBtn(mainCard, "RESET STAGE", UDim2.new(0.5, -15, 0, 28), UDim2.new(0, 12, 0, 324), C.bg3, C.txt0, 8.5)
+local resetBtn = mkBtn(mainCard, "RESET STAGE", UDim2.new(0.5, -15, 0, 28), UDim2.new(0, 12, 0, 286), C.bg3, C.txt0, 8.5)
 corner(resetBtn, 7)
 stroke(resetBtn, C.border, 1)
 addHover(resetBtn, C.bg3, C.bg4)
 
-local exportBtn = mkBtn(mainCard, "EXPORT JSON", UDim2.new(0.5, -15, 0, 28), UDim2.new(0.5, 3, 0, 324), C.bg2, C.txt0, 8.5)
+local exportBtn = mkBtn(mainCard, "EXPORT JSON", UDim2.new(0.5, -15, 0, 28), UDim2.new(0.5, 3, 0, 286), C.bg2, C.txt0, 8.5)
 corner(exportBtn, 7)
 stroke(exportBtn, C.border, 1)
 addHover(exportBtn, C.bg2, C.bg4)
 
 local statusCard = Instance.new("Frame")
-statusCard.Size = UDim2.new(1, -24, 0, 26)
-statusCard.Position = UDim2.new(0, 12, 0, 356)
+statusCard.Size = UDim2.new(1, -24, 0, 32)
+statusCard.Position = UDim2.new(0, 12, 0, 326)
 statusCard.BackgroundColor3 = C.bg2
 statusCard.BorderSizePixel = 0
 statusCard.ZIndex = 17
@@ -691,9 +717,20 @@ statusCard.Parent = mainCard
 corner(statusCard, 7)
 stroke(statusCard, C.border, 1.2)
 
-statusLbl = lbl(statusCard, "READY — Folder: " .. IKYYStage.FolderName, UDim2.new(1, -14, 1, 0), UDim2.new(0, 7, 0, 0), C.txt0, 8.5, "GothamBold", "Left")
+local statusLbl = lbl(statusCard, "READY — Pilih part lalu klik INSERT PART", UDim2.new(1, -14, 1, 0), UDim2.new(0, 7, 0, 0), C.txt0, 8.5, "GothamBold", "Left")
+
+insertPartBtn.MouseButton1Click:Connect(function()
+    dropdownMenu.Visible = false
+    local ox = tonumber(xInput.Text) or 0
+    local oy = tonumber(yInput.Text) or 0
+    local oz = tonumber(zInput.Text) or 0
+    local created = IKYYStage.insertBasicPart(selectedPart.key, { ox, oy, oz }, useCharFront, qtyInput.Text)
+    statusLbl.Text = string.format("INSERT %s: %d part(s)", selectedPart.label, #created)
+    statusLbl.TextColor3 = C.ok
+end)
 
 buildBtn.MouseButton1Click:Connect(function()
+    dropdownMenu.Visible = false
     local ox = tonumber(xInput.Text) or 0
     local oy = tonumber(yInput.Text) or 0
     local oz = tonumber(zInput.Text) or 0
@@ -703,18 +740,20 @@ buildBtn.MouseButton1Click:Connect(function()
 end)
 
 resetBtn.MouseButton1Click:Connect(function()
+    dropdownMenu.Visible = false
     local removed = IKYYStage.clearStage()
     statusLbl.Text = removed and "STAGE CLEARED" or "TIDAK ADA STAGE UNTUK DIHAPUS"
     statusLbl.TextColor3 = removed and C.ok or C.warn
 end)
 
 exportBtn.MouseButton1Click:Connect(function()
+    dropdownMenu.Visible = false
     local encoded, count = IKYYStage.exportSnapshot("ikyy_stage_snapshot.json")
     if encoded then
         statusLbl.Text = string.format("EXPORTED: %d part(s) -> JSON", count)
         statusLbl.TextColor3 = C.ok
     else
-        statusLbl.Text = "EXPORT GAGAL: Build stage dulu"
+        statusLbl.Text = "EXPORT GAGAL: Belum ada part di folder"
         statusLbl.TextColor3 = C.warn
     end
 end)
@@ -725,6 +764,9 @@ local function togglePanel(f)
         panelOpen = f
     else
         panelOpen = not panelOpen
+    end
+    if not panelOpen then
+        dropdownMenu.Visible = false
     end
     Panel.Visible = panelOpen
     ActiveDot.BackgroundColor3 = panelOpen and C.ok or C.txt3
@@ -756,4 +798,4 @@ Panel.InputEnded:Connect(function(i)
 end)
 
 togglePanel(false)
-print("[IKYY Studio] Stage & Part Builder GUI " .. VERSION .. " loaded!")
+print("[IKYY Studio] Part Creator GUI " .. VERSION .. " loaded!")
