@@ -46,12 +46,12 @@ end
 
 local CoreDest = (pcall(function() return CoreGui.Name end) and CoreGui)
     or LocalPlayer:WaitForChild("PlayerGui")
-local VERSION = "v20.3-RBXL"
+local VERSION = "v20.4-RBXL"
 
 _G.MA_IMPORTER_SOURCES = _G.MA_IMPORTER_SOURCES or {}
 
 -- ════════════════════════════════
---   SOURCE SANITIZER (HTML / DECOMPILE)
+--   SOURCE SANITIZER & REWRITER
 -- ════════════════════════════════
 local HTML_ENTITIES = {
     ["&lt;"] = "<",
@@ -95,7 +95,36 @@ local function sanitizeSource(src)
     return src
 end
 
+local function rewriteSource(src, inst, mode)
+    local cleaned = sanitizeSource(src)
+    if type(cleaned) ~= "string" then
+        return cleaned
+    end
+    if mode == "runtime" then
+        return cleaned
+    end
+
+    local name = (typeof(inst) == "Instance") and inst.Name or "Unknown"
+    local cls  = (typeof(inst) == "Instance") and inst.ClassName or "Script"
+
+    if cleaned == "" then
+        return string.format("-- [IKYY Rewrite] %s (%s) kosong\n", cls, name)
+    end
+
+    if not cleaned:find("^%-%-%s*%[IKYY Rewrite%]") then
+        cleaned = string.format("-- [IKYY Rewrite] %s: %s\n%s", cls, name, cleaned)
+    end
+
+    local maxLen = 150000
+    if #cleaned > maxLen then
+        cleaned = string.sub(cleaned, 1, maxLen)
+            .. "\n\n-- [IKYY Rewrite] Terpotong karena melebihi batas UI."
+    end
+    return cleaned
+end
+
 ENV.IKYY_SanitizeSource = sanitizeSource
+ENV.IKYY_RewriteSource  = rewriteSource
 
 -- ════════════════════════════════
 --   PALETTE (White & Soft Gray — IKYY Style)
@@ -1725,7 +1754,7 @@ local RBXLImporter = (function()
         end
 
         local function writeSource(ctx, inst, src)
-            src = sanitizeSource(src)
+            src = rewriteSource(src, inst, "runtime")
             S.store()[inst] = src
             _G.MA_IMPORTER_SOURCES[inst] = src
             ctx.stats.srcBytes = (ctx.stats.srcBytes or 0) + #src
@@ -1883,7 +1912,7 @@ local RBXLImporter = (function()
     end
 
     do
-        local HOOK_VERSION = "9.8"
+        local HOOK_VERSION = "9.9"
 
         function S.fn(name)
             local f = S.X[name]
@@ -1940,11 +1969,13 @@ local RBXLImporter = (function()
             if n == 0 then return end
             local reg, env = S.store(), ctx.sl
             for i = 1, n do
-                local scr = q[i]; local text = sanitizeSource(reg[scr])
-                if scr and text and env then
-                    reg[scr] = text
-                    _G.MA_IMPORTER_SOURCES[scr] = text
-                    local r = injectOne(scr, text)
+                local scr = q[i]
+                local runtimeSrc = rewriteSource(reg[scr], scr, "runtime")
+                local uiText = rewriteSource(runtimeSrc, scr, "ui")
+                if scr and runtimeSrc and env then
+                    reg[scr] = runtimeSrc
+                    _G.MA_IMPORTER_SOURCES[scr] = runtimeSrc
+                    local r = injectOne(scr, uiText)
                     if r == "ok" then ctx.stats.slInjected = (ctx.stats.slInjected or 0) + 1
                     elseif r == "plain" then ctx.stats.slPlain = (ctx.stats.slPlain or 0) + 1 end
                 end
@@ -1989,7 +2020,7 @@ local RBXLImporter = (function()
             local reg = S.store()
             local obj = ownerOf(reg, caller) or candidates(reg, target)[1]
             if not obj then return false end
-            local cleaned = sanitizeSource(newSource)
+            local cleaned = rewriteSource(newSource, obj, "runtime")
             reg[obj] = cleaned
             _G.MA_IMPORTER_SOURCES[obj] = cleaned
             return true
@@ -2037,7 +2068,7 @@ local RBXLImporter = (function()
                             else S.saveSource(tostring(args[1]), tostring(args[2]), caller) end
                         end
                     end
-                    return old(self, ...)
+                    if type(old) == "function" then return old(self, ...) end
                 end
                 local wrapped = handler
                 if newcc then local okw, w = pcall(newcc, handler); if okw and w then wrapped = w end end
@@ -2055,7 +2086,7 @@ local RBXLImporter = (function()
                             local okM, handled, result = pcall(S.requireModule, module)
                             if okM and handled then return result end
                         end
-                        return oldRequire(module, ...)
+                        if type(oldRequire) == "function" then return oldRequire(module, ...) end
                     end)
                 end)
             end
@@ -2440,7 +2471,7 @@ local RBXLImporter = (function()
     end
 
     local M = {
-        version = "1.2-ui-rbxl",
+        version = "1.3-ui-rbxl",
         EXT = {rbxl = true, rbxlx = true},
     }
     function M.import(data, opts) return S.runImport(data, opts) end
@@ -2533,7 +2564,7 @@ local function injectStudioLiteUI(scr, sourceMap)
     end
 
     if type(realSource) == "string" and #realSource > 0 then
-        realSource = sanitizeSource(realSource)
+        realSource = rewriteSource(realSource, scr, "runtime")
     else
         realSource = "-- [IKYY Importer] Source tidak ditemukan."
     end
@@ -2541,12 +2572,7 @@ local function injectStudioLiteUI(scr, sourceMap)
     _G.MA_IMPORTER_SOURCES[scr] = realSource
     pcall(function() RBXLImporter.store()[scr] = realSource end)
 
-    local UI_TEXT = realSource
-    if #UI_TEXT > 150000 then
-        UI_TEXT = "-- [IKYY Importer] Source terlalu panjang.\n\n"
-            .. string.sub(UI_TEXT, 1, 150000)
-            .. "\n\n... [TERPOTONG]"
-    end
+    local UI_TEXT = rewriteSource(realSource, scr, "ui")
 
     local existingTB = scr:FindFirstChild("SL_CodeTextBox")
     if existingTB then
@@ -3016,6 +3042,7 @@ scanBtn.MouseButton1Click:Connect(function()
     allFiles = RBXLImporter.scanFiles({
         "ZADataStorage/Copy Map",
         "Delta/Workspace",
+        "Executor/Workspace",
         "workspace",
     }, 2, RBXLImporter.EXT)
     selectedFile = allFiles[1]
@@ -3065,7 +3092,7 @@ Panel.InputChanged:Connect(function(i)
 end)
 
 Panel.InputEnded:Connect(function(i)
-    if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType.MouseButton1 then
+    if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 then
         drag = false
     end
 end)
@@ -3103,17 +3130,20 @@ task.spawn(function()
                     end
                 elseif self.Name == "SaveScriptSourceServerFunction" then
                     local target = tostring(args[1] or "")
-                    local newSource = sanitizeSource(tostring(args[2] or ""))
+                    local rawNew = tostring(args[2] or "")
                     for obj, _ in pairs(_G.MA_IMPORTER_SOURCES) do
                         if typeof(obj) == "Instance" and (obj.ClassName .. obj.Name) == target then
-                            _G.MA_IMPORTER_SOURCES[obj] = newSource
-                            pcall(function() RBXLImporter.store()[obj] = newSource end)
+                            local rewritten = rewriteSource(rawNew, obj, "runtime")
+                            _G.MA_IMPORTER_SOURCES[obj] = rewritten
+                            pcall(function() RBXLImporter.store()[obj] = rewritten end)
                             break
                         end
                     end
                 end
             end
-            return oldNamecall(self, ...)
+            if type(oldNamecall) == "function" then
+                return oldNamecall(self, ...)
+            end
         end)
     end
 
@@ -3123,7 +3153,7 @@ task.spawn(function()
         local targetRequire = (type(getrenv) == "function" and getrenv().require) or require
         if targetRequire then
             local oldRequire
-            oldRequire = hookfn(targetRequire, function(module)
+            oldRequire = hookfn(targetRequire, function(module, ...)
                 if typeof(module) == "Instance" and module:IsA("ModuleScript") then
                     local src = _G.MA_IMPORTER_SOURCES[module]
                     if type(src) == "string" and src ~= "" then
@@ -3141,7 +3171,9 @@ task.spawn(function()
                         end
                     end
                 end
-                return oldRequire(module)
+                if type(oldRequire) == "function" then
+                    return oldRequire(module, ...)
+                end
             end)
         end
 
