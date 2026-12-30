@@ -21,7 +21,7 @@ end
 
 local CoreDest = (pcall(function() return CoreGui.Name end) and CoreGui)
     or LocalPlayer:WaitForChild("PlayerGui")
-local VERSION = "v1.7-STUDIO-RAY-FLOOR"
+local VERSION = "v1.8-STUDIO-UNANCHORED-DEFAULT"
 
 local C = {
     bg0        = Color3.fromRGB(255, 255, 255),
@@ -60,7 +60,7 @@ local PART_PRESETS = {
         Size = Vector3.new(4, 1, 2),
         Color = Color3.fromRGB(163, 162, 165),
         Material = Enum.Material.Plastic,
-        Anchored = true,
+        Anchored = false,
     },
     Ball = {
         ClassName = "Part",
@@ -68,7 +68,7 @@ local PART_PRESETS = {
         Size = Vector3.new(4, 4, 4),
         Color = Color3.fromRGB(163, 162, 165),
         Material = Enum.Material.Plastic,
-        Anchored = true,
+        Anchored = false,
     },
     Silinder = {
         ClassName = "Part",
@@ -76,7 +76,7 @@ local PART_PRESETS = {
         Size = Vector3.new(4, 3, 3),
         Color = Color3.fromRGB(163, 162, 165),
         Material = Enum.Material.Plastic,
-        Anchored = true,
+        Anchored = false,
         Rot = Vector3.new(0, 0, 90),
     },
     Baji = {
@@ -84,14 +84,14 @@ local PART_PRESETS = {
         Size = Vector3.new(4, 2, 4),
         Color = Color3.fromRGB(163, 162, 165),
         Material = Enum.Material.Plastic,
-        Anchored = true,
+        Anchored = false,
     },
     BajiSudut = {
         ClassName = "CornerWedgePart",
         Size = Vector3.new(4, 2, 4),
         Color = Color3.fromRGB(163, 162, 165),
         Material = Enum.Material.Plastic,
-        Anchored = true,
+        Anchored = false,
     },
 }
 
@@ -137,7 +137,7 @@ end
 
 local function applyDefaultPartProps(part, spec)
     part.Name = spec.Name or "Part"
-    local anchored = (spec.Anchored ~= nil) and spec.Anchored or true
+    local anchored = (spec.Anchored ~= nil) and spec.Anchored or false
 
     trySet(part, "Anchored", anchored)
     trySet(part, "Archivable", true)
@@ -315,7 +315,7 @@ function IKYYStage.insertBasicPart(kind, originPos, useCharFront, count, anchore
             Size = preset.Size,
             Color = preset.Color,
             Material = preset.Material,
-            Anchored = (anchored ~= nil) and anchored or true,
+            Anchored = (anchored ~= nil) and anchored or false,
             CFrame = finalCF,
             Attributes = { Role = "InsertPart", Kind = kind },
         }, root)
@@ -327,15 +327,14 @@ function IKYYStage.insertBasicPart(kind, originPos, useCharFront, count, anchore
     return created
 end
 
-function IKYYStage.buildPreset(originPos, clearExisting, anchored)
+function IKYYStage.buildPreset(originPos, clearExisting)
     local o = originPos or { 0, 0, 0 }
     local root = IKYYStage.getRoot(clearExisting == true)
-    local isAnchored = (anchored ~= nil) and anchored or true
 
     local specs = {
         {
             Name = "MainDeck",
-            Anchored = isAnchored,
+            Anchored = true,
             Size = { 36, 1.5, 24 },
             Pos = { o[1], o[2] + 0.75, o[3] },
             Color = { 18, 20, 26 },
@@ -344,7 +343,7 @@ function IKYYStage.buildPreset(originPos, clearExisting, anchored)
         },
         {
             Name = "FrontTrim_Cyan",
-            Anchored = isAnchored,
+            Anchored = true,
             Size = { 36, 0.35, 0.6 },
             Pos = { o[1], o[2] + 1.45, o[3] + 11.75 },
             Color = { 0, 229, 255 },
@@ -353,7 +352,7 @@ function IKYYStage.buildPreset(originPos, clearExisting, anchored)
         },
         {
             Name = "Ramp_Left",
-            Anchored = isAnchored,
+            Anchored = true,
             ClassName = "WedgePart",
             Size = { 8, 1.5, 8 },
             Pos = { o[1] - 22, o[2] + 0.75, o[3] },
@@ -364,7 +363,7 @@ function IKYYStage.buildPreset(originPos, clearExisting, anchored)
         },
         {
             Name = "Ramp_Right",
-            Anchored = isAnchored,
+            Anchored = true,
             ClassName = "WedgePart",
             Size = { 8, 1.5, 8 },
             Pos = { o[1] + 22, o[2] + 0.75, o[3] },
@@ -375,7 +374,7 @@ function IKYYStage.buildPreset(originPos, clearExisting, anchored)
         },
         {
             Name = "Rig_Left",
-            Anchored = isAnchored,
+            Anchored = true,
             ClassName = "TrussPart",
             Size = { 2, 14, 2 },
             Pos = { o[1] - 15, o[2] + 8.5, o[3] - 9 },
@@ -384,7 +383,7 @@ function IKYYStage.buildPreset(originPos, clearExisting, anchored)
         },
         {
             Name = "Rig_Right",
-            Anchored = isAnchored,
+            Anchored = true,
             ClassName = "TrussPart",
             Size = { 2, 14, 2 },
             Pos = { o[1] + 15, o[2] + 8.5, o[3] - 9 },
@@ -393,7 +392,7 @@ function IKYYStage.buildPreset(originPos, clearExisting, anchored)
         },
         {
             Name = "TopHeader",
-            Anchored = isAnchored,
+            Anchored = true,
             Size = { 34, 1.2, 2.2 },
             Pos = { o[1], o[2] + 15.8, o[3] - 9 },
             Color = { 14, 16, 22 },
@@ -785,8 +784,8 @@ local xInput = mkAxisBox("X", 0, 8)
 local yInput = mkAxisBox("Y", 0, 114)
 local zInput = mkAxisBox("Z", 0, 220)
 
-local anchorState = true
-local anchorToggleBtn = mkBtn(mainCard, "ANCHOR: ON", UDim2.new(0.5, -15, 0, 28), UDim2.new(0, 12, 0, 252), Color3.fromRGB(225, 245, 235), C.ok, 8.5)
+local anchorState = false
+local anchorToggleBtn = mkBtn(mainCard, "ANCHOR: OFF", UDim2.new(0.5, -15, 0, 28), UDim2.new(0, 12, 0, 252), C.bg3, C.txt2, 8.5)
 corner(anchorToggleBtn, 7)
 stroke(anchorToggleBtn, C.border, 1)
 
@@ -820,7 +819,7 @@ statusCard.Parent = mainCard
 corner(statusCard, 7)
 stroke(statusCard, C.border, 1.2)
 
-local statusLbl = lbl(statusCard, "READY — ANCHOR: ON (aman di runtime)", UDim2.new(1, -14, 1, 0), UDim2.new(0, 7, 0, 0), C.txt0, 8.5, "GothamBold", "Left")
+local statusLbl = lbl(statusCard, "READY — ANCHOR: OFF (default Studio)", UDim2.new(1, -14, 1, 0), UDim2.new(0, 7, 0, 0), C.txt0, 8.5, "GothamBold", "Left")
 
 anchorToggleBtn.MouseButton1Click:Connect(function()
     anchorState = not anchorState
@@ -860,7 +859,7 @@ buildBtn.MouseButton1Click:Connect(function()
     local ox = tonumber(xInput.Text) or 0
     local oy = tonumber(yInput.Text) or 0
     local oz = tonumber(zInput.Text) or 0
-    local _, created = IKYYStage.buildPreset({ ox, oy, oz }, clearOld, anchorState)
+    local _, created = IKYYStage.buildPreset({ ox, oy, oz }, clearOld)
     statusLbl.Text = string.format("BUILT: %d part(s) @ (%.0f, %.0f, %.0f)", #created, ox, oy, oz)
     statusLbl.TextColor3 = C.ok
 end)
