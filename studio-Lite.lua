@@ -1,4 +1,4 @@
--- ==== SCRIPT IMPOORT by ikyy PAKE INI (Client Workspace Clone-to-File + Cross-Game File List, Import & Delete)
+-- ==== SCRIPT IMPOORT by ikyy PAKE INI (Minimal: COPY, IMPORT, CLONE WS & List File + Hapus)
 
 if not game:IsLoaded() then
     game.Loaded:Wait()
@@ -28,13 +28,11 @@ local function getFn(name)
 end
 
 local readfile     = getFn("readfile")
-local isfile       = getFn("isfile")
 local isfolder     = getFn("isfolder")
 local makefolder   = getFn("makefolder")
 local listfiles    = getFn("listfiles")
 local writefile    = getFn("writefile")
 local delfile      = getFn("delfile")
-local getclipboard = getFn("getclipboard")
 local setclipboard = getFn("setclipboard") or getFn("toclipboard")
 
 local Players            = game:GetService("Players")
@@ -57,74 +55,7 @@ local CoreDest = (pcall(function() return CoreGui.Name end) and CoreGui)
     or LocalPlayer:WaitForChild("PlayerGui")
 
 local COPY_DIR = "IKYY_Copies"
-local VERSION  = "v21.2-CLONE-FILE-DEL"
-
-_G.MA_IMPORTER_SOURCES = _G.MA_IMPORTER_SOURCES or {}
-
--- ════════════════════════════════
---   SOURCE SANITIZER & REWRITER
--- ════════════════════════════════
-local HTML_ENTITIES = {
-    ["&lt;"] = "<", ["&gt;"] = ">", ["&quot;"] = '"', ["&apos;"] = "'", ["&amp;"] = "&",
-}
-
-local function sanitizeSource(src)
-    if type(src) ~= "string" or src == "" then return src end
-    if src:find("<", 1, true) or src:find("&", 1, true) or src:find("&#", 1, true) then
-        src = src:gsub("<br%s*/?>", "\n")
-        src = src:gsub("<[^>]+>", "")
-        src = src:gsub("&#[xX](%x+);", function(h)
-            local n = tonumber(h, 16)
-            return n and string.char(n) or ""
-        end)
-        src = src:gsub("&#(%d+);", function(d)
-            local n = tonumber(d)
-            return n and string.char(n) or ""
-        end)
-        src = src:gsub("&(%a+);", function(name)
-            return HTML_ENTITIES["&" .. name .. ";"] or ("&" .. name .. ";")
-        end)
-    end
-    src = src:gsub("\r\n", "\n"):gsub(string.char(0) .. "*$", "")
-    return src
-end
-
-local function rewriteSource(src, inst, mode)
-    local cleaned = sanitizeSource(src)
-    if type(cleaned) ~= "string" or mode == "runtime" then return cleaned end
-    local name = (typeof(inst) == "Instance") and inst.Name or "Unknown"
-    local cls  = (typeof(inst) == "Instance") and inst.ClassName or "Script"
-    if cleaned == "" then return string.format("-- [IKYY Rewrite] %s (%s) kosong\n", cls, name) end
-    if not cleaned:find("^%-%-%s*%[IKYY Rewrite%]") then
-        cleaned = string.format("-- [IKYY Rewrite] %s: %s\n%s", cls, name, cleaned)
-    end
-    if #cleaned > 150000 then
-        cleaned = string.sub(cleaned, 1, 150000) .. "\n\n-- [IKYY Rewrite] Terpotong."
-    end
-    return cleaned
-end
-
--- ════════════════════════════════
---   PALETTE (White & Soft Gray — IKYY Style)
--- ════════════════════════════════
-local C = {
-    bg0        = Color3.fromRGB(255, 255, 255),
-    bg1        = Color3.fromRGB(250, 250, 252),
-    bg2        = Color3.fromRGB(244, 244, 247),
-    bg3        = Color3.fromRGB(238, 238, 242),
-    bg4        = Color3.fromRGB(230, 230, 236),
-    border     = Color3.fromRGB(215, 215, 222),
-    borderGlow = Color3.fromRGB(220, 220, 228),
-    btnWhite   = Color3.fromRGB(242, 242, 246),
-    btnWhiteH  = Color3.fromRGB(228, 228, 235),
-    txt0       = Color3.fromRGB(15,  15,  15),
-    txt1       = Color3.fromRGB(25,  25,  25),
-    txt2       = Color3.fromRGB(55,  55,  55),
-    txt3       = Color3.fromRGB(90,  90,  90),
-    ok         = Color3.fromRGB(20,  120, 70),
-    warn       = Color3.fromRGB(165, 90,  10),
-    danger     = Color3.fromRGB(175, 45,  45),
-}
+local VERSION  = "v21.3-MINIMAL-LIST"
 
 local totalLoaded = 0
 
@@ -518,9 +449,7 @@ function MapJsonEngine.DeleteCopyEntry(entry)
         return false, "Executor tidak mendukung delfile."
     end
     local ok, err = pcall(delfile, entry.path)
-    if not ok then
-        return false, tostring(err)
-    end
+    if not ok then return false, tostring(err) end
     return true, "Terhapus: " .. entry.fileName
 end
 
@@ -540,18 +469,17 @@ function MapJsonEngine.CloneWorkspaceToFileAsync(sourceRoot, opts)
         end
     end
 
-    local cancelled, done = false, false
-    local stats = { clonedCount = 0, skippedCount = 0, chunkCount = 0, cancelled = false, savedPath = nil, entry = nil, error = nil }
+    local done = false
+    local stats = { clonedCount = 0, skippedCount = 0, chunkCount = 0, savedPath = nil, entry = nil, error = nil }
     local doneEvent = Instance.new("BindableEvent")
 
     task.spawn(function()
         local i = 1
-        while i <= #candidates and not cancelled do
+        while i <= #candidates do
             stats.chunkCount += 1
             local last = math.min(i + chunkSize - 1, #candidates)
 
             for k = i, last do
-                if cancelled then break end
                 local src = candidates[k]
                 local ok, clone = pcall(function() return src:Clone() end)
                 if ok and clone then
@@ -570,20 +498,8 @@ function MapJsonEngine.CloneWorkspaceToFileAsync(sourceRoot, opts)
                 end
             end
 
-            if opts.onProgress then
-                pcall(opts.onProgress, stats.clonedCount, stats.skippedCount, #candidates, stats.chunkCount)
-            end
-
             i = last + 1
-            if i <= #candidates and not cancelled then task.wait(yieldDelay) end
-        end
-
-        if cancelled then
-            pcall(function() staging:Destroy() end)
-            stats.cancelled = true
-            done = true
-            doneEvent:Fire(stats)
-            return
+            if i <= #candidates then task.wait(yieldDelay) end
         end
 
         local okExp, jsonStr, payload = MapJsonEngine.Export(staging, {
@@ -604,15 +520,12 @@ function MapJsonEngine.CloneWorkspaceToFileAsync(sourceRoot, opts)
         local _, savedPath, entry = MapJsonEngine.SaveAutoCopy(jsonStr, payload, "CLONE")
         stats.savedPath = savedPath
         stats.entry = entry
-        stats.payload = payload
         stats.jsonStr = jsonStr
         done = true
         doneEvent:Fire(stats)
     end)
 
     return {
-        Cancel = function() cancelled = true end,
-        IsDone = function() return done end,
         Wait = function() if not done then doneEvent.Event:Wait() end; return stats end,
     }
 end
@@ -632,15 +545,11 @@ function MapJsonEngine.BuildChunkedAsync(jsonString, opts)
     local yieldDelay = math.max(0, opts.yieldDelay or 0.02)
     local yieldMode = opts.yieldMode or "task.wait"
     local anchorAll = (opts.anchorAllParts ~= false)
-    local cleanupOnCancel = (opts.cleanupOnCancel == true)
 
-    local metaCount = (type(payload.meta) == "table" and type(payload.meta.nodeCount) == "number") and payload.meta.nodeCount or maxNodes
-    local totalEst = math.min(maxNodes, metaCount > 0 and metaCount or maxNodes)
-
-    local cancelled, done = false, false
     local builtCount, skippedCount, chunkCount = 0, 0, 0
     local createdRoots = {}
-    local stats = { roots = createdRoots, builtCount = 0, skippedCount = 0, totalEstimated = totalEst, chunkCount = 0, cancelled = false }
+    local stats = { roots = createdRoots, builtCount = 0, skippedCount = 0, chunkCount = 0 }
+    local done = false
     local doneEvent = Instance.new("BindableEvent")
 
     local function yieldStep()
@@ -723,13 +632,13 @@ function MapJsonEngine.BuildChunkedAsync(jsonString, opts)
         local queue = { { node = payload.tree, parent = parent, depth = 0, isRoot = true } }
         local head = 1
 
-        while head <= #queue and not cancelled do
+        while head <= #queue do
             if builtCount >= maxNodes then skippedCount += (#queue - head + 1); break end
             chunkCount += 1
             local inChunk = 0
             local pendingParents = {}
 
-            while head <= #queue and inChunk < chunkSize and not cancelled do
+            while head <= #queue and inChunk < chunkSize do
                 if builtCount >= maxNodes then skippedCount += 1; head += 1; continue end
                 local item = queue[head]; head += 1; inChunk += 1
                 local node = item.node
@@ -767,26 +676,17 @@ function MapJsonEngine.BuildChunkedAsync(jsonString, opts)
             end
 
             for _, entry in ipairs(pendingParents) do entry.inst.Parent = entry.parent end
-            if opts.onProgress then pcall(opts.onProgress, builtCount, skippedCount, totalEst, chunkCount) end
-            if head <= #queue and not cancelled and builtCount < maxNodes then yieldStep() end
-        end
-
-        if cancelled and cleanupOnCancel then
-            for _, r in ipairs(createdRoots) do pcall(function() r:Destroy() end) end
-            table.clear(createdRoots)
+            if head <= #queue and builtCount < maxNodes then yieldStep() end
         end
 
         stats.builtCount = builtCount
         stats.skippedCount = skippedCount
         stats.chunkCount = chunkCount
-        stats.cancelled = cancelled
         done = true
         doneEvent:Fire(stats)
     end)
 
     return {
-        Cancel = function() cancelled = true end,
-        IsDone = function() return done end,
         Wait = function() if not done then doneEvent.Event:Wait() end; return stats end,
     }
 end
@@ -837,13 +737,33 @@ local function LoadAssetsToSLServer(obj)
     scan(obj)
 end
 
+local function finalizeFolder(folder)
+    pcall(function() ApplyStudioLiteProperties(folder) end)
+    pcall(function() LoadAssetsToSLServer(folder) end)
+end
+
 -- ════════════════════════════════
---   DESTROY OLD GUI & BUILD GUI
+--   DESTROY OLD GUI & BUILD MINIMAL GUI
 -- ════════════════════════════════
 for _, name in ipairs({ "MA_Importer", "LANGZImporterUI", "VNY_Importer", "IKYY_Importer", "IKYY_Importer_Panel", "IKYY_CrossGame_GUI" }) do
     local old = CoreDest:FindFirstChild(name)
     if old then old:Destroy() end
 end
+
+local C = {
+    bg0       = Color3.fromRGB(255, 255, 255),
+    bg1       = Color3.fromRGB(250, 250, 252),
+    bg2       = Color3.fromRGB(244, 244, 247),
+    bg3       = Color3.fromRGB(238, 238, 242),
+    btnWhite  = Color3.fromRGB(242, 242, 246),
+    btnWhiteH = Color3.fromRGB(228, 228, 235),
+    border    = Color3.fromRGB(215, 215, 222),
+    txt0      = Color3.fromRGB(15,  15,  15),
+    txt2      = Color3.fromRGB(55,  55,  55),
+    txt3      = Color3.fromRGB(90,  90,  90),
+    ok        = Color3.fromRGB(20,  120, 70),
+    danger    = Color3.fromRGB(175, 45,  45),
+}
 
 local ScreenGui = Instance.new("ScreenGui")
 ScreenGui.Name = "IKYY_Importer"
@@ -858,17 +778,6 @@ local function corner(p, r)
 end
 local function stroke(p, col, th)
     local s = Instance.new("UIStroke"); s.Color = col or C.border; s.Thickness = th or 1.2; s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border; s.Parent = p
-    local grad = Instance.new("UIGradient")
-    grad.Color = ColorSequence.new({
-        ColorSequenceKeypoint.new(0,   Color3.fromRGB(225, 225, 232)),
-        ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 255, 255)),
-        ColorSequenceKeypoint.new(1,   Color3.fromRGB(225, 225, 232)),
-    })
-    grad.Rotation = 120; grad.Parent = s
-    task.spawn(function()
-        grad.Offset = Vector2.new(-1, 0)
-        TweenService:Create(grad, TweenInfo.new(2.5, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1), { Offset = Vector2.new(1, 0) }):Play()
-    end)
     return s
 end
 local function mkBtn(parent, txt, sz, pos, bg, tc, fs)
@@ -889,46 +798,33 @@ ActiveDot.BackgroundColor3 = C.txt3; ActiveDot.BorderSizePixel = 0; ActiveDot.ZI
 corner(ActiveDot, 10)
 
 local Panel = Instance.new("Frame")
-Panel.Name = "MainPanel"; Panel.Size = UDim2.new(0, 444, 0, 424)
-Panel.Position = UDim2.new(0.5, -222, 0.5, -212)
+Panel.Name = "MainPanel"; Panel.Size = UDim2.new(0, 360, 0, 260)
+Panel.Position = UDim2.new(0.5, -180, 0.5, -130)
 Panel.BackgroundColor3 = C.bg1; Panel.BorderSizePixel = 0; Panel.Visible = false; Panel.ZIndex = 15; Panel.Parent = ScreenGui
 corner(Panel, 12); stroke(Panel, C.border, 1.5)
 
 local titleLbl = Instance.new("TextLabel")
-titleLbl.Size = UDim2.new(1, -80, 0, 20); titleLbl.Position = UDim2.new(0, 12, 0, 8)
-titleLbl.BackgroundTransparency = 1; titleLbl.Text = "IKYY CROSS-GAME COPY & IMPORT (" .. VERSION .. ")"
+titleLbl.Size = UDim2.new(1, -54, 0, 20); titleLbl.Position = UDim2.new(0, 12, 0, 8)
+titleLbl.BackgroundTransparency = 1; titleLbl.Text = "IKYY (" .. VERSION .. ")"
 titleLbl.TextColor3 = C.txt0; titleLbl.Font = Enum.Font.GothamBold; titleLbl.TextSize = 11
 titleLbl.TextXAlignment = Enum.TextXAlignment.Left; titleLbl.ZIndex = 18; titleLbl.Parent = Panel
 
 local closeBtn = mkBtn(Panel, "X", UDim2.new(0, 26, 0, 24), UDim2.new(1, -36, 0, 8), C.bg2, C.txt0, 11)
 
--- Baris 1: SEARCH (kiri) | COPY (tengah) | IMPORT (kanan)
-local searchBox = Instance.new("TextBox")
-searchBox.Size = UDim2.new(0, 212, 0, 28); searchBox.Position = UDim2.new(0, 12, 0, 36)
-searchBox.BackgroundColor3 = C.bg2; searchBox.PlaceholderText = "Search nama place / file..."
-searchBox.PlaceholderColor3 = C.txt3; searchBox.Text = ""; searchBox.TextColor3 = C.txt0
-searchBox.Font = Enum.Font.Gotham; searchBox.TextSize = 9; searchBox.ClearTextOnFocus = false
-searchBox.ZIndex = 18; searchBox.Parent = Panel; corner(searchBox, 6); stroke(searchBox, C.border, 1)
-
-local copyBtn   = mkBtn(Panel, "COPY",   UDim2.new(0, 98, 0, 28), UDim2.new(0, 232, 0, 36), C.btnWhite, C.txt0, 9)
-local importBtn = mkBtn(Panel, "IMPORT", UDim2.new(0, 98, 0, 28), UDim2.new(1, -110, 0, 36), C.btnWhite, C.txt0, 9)
-
--- Baris 2: Extra util (CLONE WS -> FILE | EXPORT | LOAD FILE | PASTE | CLEAR)
-local cloneBtn    = mkBtn(Panel, "CLONE WS",  UDim2.new(0, 78, 0, 24), UDim2.new(0, 12,  0, 69), C.btnWhite, C.txt0, 8)
-local exportBtn   = mkBtn(Panel, "EXPORT",    UDim2.new(0, 74, 0, 24), UDim2.new(0, 95,  0, 69), C.btnWhite, C.txt0, 8)
-local loadFileBtn = mkBtn(Panel, "LOAD FILE", UDim2.new(0, 80, 0, 24), UDim2.new(0, 174, 0, 69), C.btnWhite, C.txt0, 8)
-local pasteBtn    = mkBtn(Panel, "PASTE",     UDim2.new(0, 66, 0, 24), UDim2.new(0, 259, 0, 69), C.btnWhite, C.txt0, 8)
-local clearBtn    = mkBtn(Panel, "CLEAR",     UDim2.new(0, 97, 0, 24), UDim2.new(1, -109, 0, 69), C.bg3,      C.txt0, 8)
+-- Tombol inti: COPY | IMPORT | CLONE WS
+local copyBtn   = mkBtn(Panel, "COPY",     UDim2.new(0, 106, 0, 28), UDim2.new(0, 12,  0, 38), C.btnWhite, C.txt0, 9)
+local importBtn = mkBtn(Panel, "IMPORT",   UDim2.new(0, 106, 0, 28), UDim2.new(0, 127, 0, 38), C.btnWhite, C.txt0, 9)
+local cloneBtn  = mkBtn(Panel, "CLONE WS", UDim2.new(0, 106, 0, 28), UDim2.new(1, -118, 0, 38), C.btnWhite, C.txt0, 9)
 
 -- Console List File
 local listHeader = Instance.new("TextLabel")
-listHeader.Size = UDim2.new(1, -24, 0, 18); listHeader.Position = UDim2.new(0, 12, 0, 98)
-listHeader.BackgroundTransparency = 1; listHeader.Text = "CONSOLE LIST FILE (Auto-save: " .. COPY_DIR .. ")"
+listHeader.Size = UDim2.new(1, -24, 0, 18); listHeader.Position = UDim2.new(0, 12, 0, 74)
+listHeader.BackgroundTransparency = 1; listHeader.Text = "CONSOLE LIST FILE (" .. COPY_DIR .. ")"
 listHeader.TextColor3 = C.txt2; listHeader.Font = Enum.Font.GothamBold; listHeader.TextSize = 9
 listHeader.TextXAlignment = Enum.TextXAlignment.Left; listHeader.ZIndex = 18; listHeader.Parent = Panel
 
 local listScroll = Instance.new("ScrollingFrame")
-listScroll.Size = UDim2.new(1, -24, 0, 126); listScroll.Position = UDim2.new(0, 12, 0, 116)
+listScroll.Size = UDim2.new(1, -24, 1, -106); listScroll.Position = UDim2.new(0, 12, 0, 94)
 listScroll.BackgroundColor3 = C.bg2; listScroll.BorderSizePixel = 0; listScroll.ScrollBarThickness = 4
 listScroll.CanvasSize = UDim2.new(0, 0, 0, 0); listScroll.ZIndex = 17; listScroll.Parent = Panel
 corner(listScroll, 6); stroke(listScroll, C.border, 1)
@@ -936,56 +832,15 @@ corner(listScroll, 6); stroke(listScroll, C.border, 1)
 local listLayout = Instance.new("UIListLayout")
 listLayout.Padding = UDim.new(0, 4); listLayout.Parent = listScroll
 
--- Loop Loading Proses
-local barBg = Instance.new("Frame")
-barBg.Size = UDim2.new(1, -24, 0, 11); barBg.Position = UDim2.new(0, 12, 0, 249)
-barBg.BackgroundColor3 = C.bg3; barBg.BorderSizePixel = 0; barBg.ZIndex = 17; barBg.Parent = Panel; corner(barBg, 5)
-
-local barFill = Instance.new("Frame")
-barFill.Size = UDim2.new(0, 0, 1, 0); barFill.BackgroundColor3 = C.ok; barFill.BorderSizePixel = 0; barFill.ZIndex = 18; barFill.Parent = barBg; corner(barFill, 5)
-
-local loopLbl = Instance.new("TextLabel")
-loopLbl.Size = UDim2.new(1, -104, 0, 20); loopLbl.Position = UDim2.new(0, 12, 0, 264)
-loopLbl.BackgroundTransparency = 1; loopLbl.Text = "Loop: Idle"
-loopLbl.TextColor3 = C.txt1; loopLbl.Font = Enum.Font.Gotham; loopLbl.TextSize = 9
-loopLbl.TextXAlignment = Enum.TextXAlignment.Left; loopLbl.ZIndex = 18; loopLbl.Parent = Panel
-
-local cancelBtn = mkBtn(Panel, "BATAL", UDim2.new(0, 84, 0, 22), UDim2.new(1, -96, 0, 263), C.bg3, C.warn, 9)
-
--- Console Log
-local consoleBox = Instance.new("TextBox")
-consoleBox.Size = UDim2.new(1, -24, 0, 114); consoleBox.Position = UDim2.new(0, 12, 0, 292)
-consoleBox.BackgroundColor3 = C.bg0; consoleBox.TextColor3 = C.txt1; consoleBox.Font = Enum.Font.Code
-consoleBox.TextSize = 9; consoleBox.MultiLine = true; consoleBox.TextEditable = false
-consoleBox.ClearTextOnFocus = false; consoleBox.TextXAlignment = Enum.TextXAlignment.Left
-consoleBox.TextYAlignment = Enum.TextYAlignment.Top; consoleBox.Text = "[console siap]\n"
-consoleBox.ZIndex = 18; consoleBox.Parent = Panel; corner(consoleBox, 6); stroke(consoleBox, C.border, 1)
-
-local logLines = { "[console siap]" }
-local function pushLog(msg)
-    table.insert(logLines, tostring(msg))
-    if #logLines > 30 then table.remove(logLines, 1) end
-    consoleBox.Text = table.concat(logLines, "\n")
-end
-
 local busy = false
-local activeJob = nil
-local rawJsonBuffer = nil
 local filesCache = {}
 local selectedEntry = nil
 local refreshList
-
-local function finalizeFolder(folder)
-    pcall(function() ApplyStudioLiteProperties(folder) end)
-    pcall(function() LoadAssetsToSLServer(folder) end)
-end
 
 local function importEntry(entry)
     if busy or not entry then return end
     selectedEntry = entry
     busy = true
-    barFill.Size = UDim2.new(0, 0, 1, 0)
-    loopLbl.Text = "Loop: baca " .. entry.fileName
 
     task.spawn(function()
         local rawJson
@@ -994,12 +849,12 @@ local function importEntry(entry)
         elseif type(readfile) == "function" then
             local okR, data = pcall(readfile, entry.path)
             if not okR or type(data) ~= "string" then
-                pushLog("ERR baca: " .. tostring(data))
+                warn("[IKYY] ERR baca: " .. tostring(data))
                 busy = false; return
             end
             rawJson = data
         else
-            pushLog("ERR: readfile tidak tersedia.")
+            warn("[IKYY] readfile tidak tersedia.")
             busy = false; return
         end
 
@@ -1013,31 +868,17 @@ local function importEntry(entry)
             yieldDelay = 0.02,
             yieldMode = "task.wait",
             anchorAllParts = true,
-            cleanupOnCancel = true,
-            onProgress = function(built, skipped, totalEst, chunkIdx)
-                barFill.Size = UDim2.new(math.clamp(built / math.max(1, totalEst), 0, 1), 0, 1, 0)
-                loopLbl.Text = string.format("Loop #%d: %d/%d (skip %d)", chunkIdx, built, totalEst, skipped)
-            end,
         })
         if not job then
             outFolder:Destroy()
-            pushLog("ERR import: " .. tostring(err))
+            warn("[IKYY] ERR import: " .. tostring(err))
             busy = false; return
         end
-        activeJob = job
+
         local stats = job.Wait()
-        activeJob = nil
-        if stats.cancelled then
-            pcall(function() outFolder:Destroy() end)
-            barFill.Size = UDim2.new(0, 0, 1, 0)
-            loopLbl.Text = "Loop: dibatalkan"
-        else
-            finalizeFolder(outFolder)
-            totalLoaded += stats.builtCount
-            barFill.Size = UDim2.new(1, 0, 1, 0)
-            loopLbl.Text = string.format("Loop: selesai (%d built)", stats.builtCount)
-            pushLog("Import OK: " .. entry.placeName .. " (" .. stats.builtCount .. " node)")
-        end
+        finalizeFolder(outFolder)
+        totalLoaded += stats.builtCount
+        print("[IKYY] Import OK: " .. entry.placeName .. " (" .. stats.builtCount .. " node)")
         busy = false
     end)
 end
@@ -1047,45 +888,40 @@ refreshList = function()
         if ch:IsA("Frame") then ch:Destroy() end
     end
     filesCache = MapJsonEngine.ListCopyFiles()
-    local q = string.lower(searchBox.Text or "")
     local shown = 0
 
     for _, entry in ipairs(filesCache) do
-        local hay = string.lower(entry.placeName .. " " .. entry.fileName)
-        if q == "" or hay:find(q, 1, true) then
-            shown += 1
-            local row = Instance.new("Frame")
-            row.Size = UDim2.new(1, -8, 0, 28)
-            row.BackgroundColor3 = (selectedEntry == entry) and C.btnWhiteH or C.bg3
-            row.ZIndex = 18; row.Parent = listScroll; corner(row, 5)
+        shown += 1
+        local row = Instance.new("Frame")
+        row.Size = UDim2.new(1, -8, 0, 28)
+        row.BackgroundColor3 = (selectedEntry == entry) and C.btnWhiteH or C.bg3
+        row.ZIndex = 18; row.Parent = listScroll; corner(row, 5)
 
-            local selectBtn = Instance.new("TextButton")
-            selectBtn.Size = UDim2.new(1, -134, 1, 0); selectBtn.Position = UDim2.new(0, 6, 0, 0)
-            selectBtn.BackgroundTransparency = 1; selectBtn.AutoButtonColor = false
-            selectBtn.Text = string.format("%s  (%s node)", entry.placeName, tostring(entry.nodeCount))
-            selectBtn.TextColor3 = C.txt0; selectBtn.Font = Enum.Font.Gotham; selectBtn.TextSize = 9
-            selectBtn.TextXAlignment = Enum.TextXAlignment.Left; selectBtn.TextTruncate = Enum.TextTruncate.AtEnd
-            selectBtn.ZIndex = 19; selectBtn.Parent = row
-            selectBtn.MouseButton1Click:Connect(function()
-                selectedEntry = entry
-                refreshList()
-                pushLog("Dipilih: " .. entry.fileName)
-            end)
+        local selectBtn = Instance.new("TextButton")
+        selectBtn.Size = UDim2.new(1, -130, 1, 0); selectBtn.Position = UDim2.new(0, 6, 0, 0)
+        selectBtn.BackgroundTransparency = 1; selectBtn.AutoButtonColor = false
+        selectBtn.Text = string.format("%s (%s)", entry.placeName, tostring(entry.nodeCount))
+        selectBtn.TextColor3 = C.txt0; selectBtn.Font = Enum.Font.Gotham; selectBtn.TextSize = 9
+        selectBtn.TextXAlignment = Enum.TextXAlignment.Left; selectBtn.TextTruncate = Enum.TextTruncate.AtEnd
+        selectBtn.ZIndex = 19; selectBtn.Parent = row
+        selectBtn.MouseButton1Click:Connect(function()
+            selectedEntry = entry
+            refreshList()
+        end)
 
-            local rowImp = mkBtn(row, "IMPORT", UDim2.new(0, 66, 0, 20), UDim2.new(1, -128, 0.5, -10), C.btnWhite, C.txt0, 8)
-            rowImp.MouseButton1Click:Connect(function()
-                importEntry(entry)
-            end)
+        local rowImp = mkBtn(row, "IMPORT", UDim2.new(0, 64, 0, 20), UDim2.new(1, -124, 0.5, -10), C.btnWhite, C.txt0, 8)
+        rowImp.MouseButton1Click:Connect(function()
+            importEntry(entry)
+        end)
 
-            local rowDel = mkBtn(row, "HAPUS", UDim2.new(0, 54, 0, 20), UDim2.new(1, -58, 0.5, -10), C.bg2, C.danger, 8)
-            rowDel.MouseButton1Click:Connect(function()
-                if busy then return end
-                local okDel, msg = MapJsonEngine.DeleteCopyEntry(entry)
-                if selectedEntry == entry then selectedEntry = nil end
-                refreshList()
-                pushLog(okDel and ("OK " .. msg) or ("ERR hapus: " .. msg))
-            end)
-        end
+        local rowDel = mkBtn(row, "HAPUS", UDim2.new(0, 54, 0, 20), UDim2.new(1, -58, 0.5, -10), C.bg2, C.danger, 8)
+        rowDel.MouseButton1Click:Connect(function()
+            if busy then return end
+            local okDel, msg = MapJsonEngine.DeleteCopyEntry(entry)
+            if selectedEntry == entry then selectedEntry = nil end
+            refreshList()
+            print("[IKYY] " .. (okDel and msg or ("ERR hapus: " .. msg)))
+        end)
     end
     listScroll.CanvasSize = UDim2.new(0, 0, 0, shown * 32 + 6)
 end
@@ -1093,21 +929,16 @@ end
 copyBtn.MouseButton1Click:Connect(function()
     if busy then return end
     busy = true
-    barFill.Size = UDim2.new(0.4, 0, 1, 0)
-    loopLbl.Text = "Loop: copy Workspace..."
     task.spawn(function()
         local ok, jsonStr, payload = MapJsonEngine.Export(workspace, { maxDepth = 50, maxNodes = 25000 })
         if not ok then
-            pushLog("ERR copy: " .. tostring(jsonStr))
-            barFill.Size = UDim2.new(0, 0, 1, 0); loopLbl.Text = "Loop: gagal"; busy = false; return
+            warn("[IKYY] ERR copy: " .. tostring(jsonStr))
+            busy = false; return
         end
-        rawJsonBuffer = jsonStr
         local _, savedPath, entry = MapJsonEngine.SaveAutoCopy(jsonStr, payload)
         selectedEntry = entry
         refreshList()
-        barFill.Size = UDim2.new(1, 0, 1, 0)
-        loopLbl.Text = "Loop: auto-save OK"
-        pushLog("Auto-save: " .. savedPath .. " (" .. tostring(payload.meta.nodeCount) .. " node)")
+        print("[IKYY] Auto-save: " .. savedPath)
         busy = false
     end)
 end)
@@ -1118,124 +949,30 @@ importBtn.MouseButton1Click:Connect(function()
     local target = selectedEntry or filesCache[1]
     if target then
         importEntry(target)
-        return
+    else
+        warn("[IKYY] Belum ada file copy.")
     end
-    if rawJsonBuffer then
-        local outFolder = Instance.new("Folder")
-        outFolder.Name = "IKYY_RebuiltJSON"
-        outFolder.Parent = workspace
-        busy = true
-        local job, err = MapJsonEngine.BuildChunkedAsync(rawJsonBuffer, {
-            parent = outFolder, chunkSize = 200, yieldDelay = 0.02, anchorAllParts = true, cleanupOnCancel = true,
-            onProgress = function(built, skipped, totalEst, chunkIdx)
-                barFill.Size = UDim2.new(math.clamp(built / math.max(1, totalEst), 0, 1), 0, 1, 0)
-                loopLbl.Text = string.format("Loop #%d: %d/%d", chunkIdx, built, totalEst)
-            end,
-        })
-        if not job then outFolder:Destroy(); pushLog("ERR: " .. tostring(err)); busy = false; return end
-        activeJob = job
-        task.spawn(function()
-            local stats = job.Wait(); activeJob = nil
-            if not stats.cancelled then finalizeFolder(outFolder); totalLoaded += stats.builtCount end
-            loopLbl.Text = stats.cancelled and "Loop: dibatalkan" or ("Loop: selesai (" .. stats.builtCount .. ")")
-            busy = false
-        end)
-        return
-    end
-    pushLog("Belum ada file copy. Klik CLONE WS atau COPY dulu.")
 end)
 
 cloneBtn.MouseButton1Click:Connect(function()
     if busy then return end
-    busy = true; barFill.Size = UDim2.new(0, 0, 1, 0); loopLbl.Text = "Loop: clone WS -> file..."
+    busy = true
     local job = MapJsonEngine.CloneWorkspaceToFileAsync(workspace, {
         chunkSize = 120, yieldDelay = 0.02, maxNodes = 25000,
-        onProgress = function(cloned, skipped, total, chunkIdx)
-            barFill.Size = UDim2.new(math.clamp(cloned / math.max(1, total), 0, 1), 0, 1, 0)
-            loopLbl.Text = string.format("Clone #%d: %d/%d", chunkIdx, cloned, total)
-        end,
     })
-    activeJob = job
     task.spawn(function()
-        local stats = job.Wait(); activeJob = nil
-        if stats.cancelled then
-            barFill.Size = UDim2.new(0, 0, 1, 0); loopLbl.Text = "Clone dibatalkan"; pushLog("Clone dibatalkan.")
-        elseif stats.error then
-            barFill.Size = UDim2.new(0, 0, 1, 0); loopLbl.Text = "Clone gagal"; pushLog("ERR clone: " .. stats.error)
+        local stats = job.Wait()
+        if stats.error then
+            warn("[IKYY] ERR clone: " .. stats.error)
         else
-            rawJsonBuffer = stats.jsonStr
             selectedEntry = stats.entry
             totalLoaded += stats.clonedCount
             refreshList()
-            barFill.Size = UDim2.new(1, 0, 1, 0)
-            loopLbl.Text = string.format("Clone->File OK (%d objek)", stats.clonedCount)
-            pushLog("Clone saved: " .. tostring(stats.savedPath))
+            print("[IKYY] Clone saved: " .. tostring(stats.savedPath))
         end
         busy = false
     end)
 end)
-
-exportBtn.MouseButton1Click:Connect(function()
-    if busy then return end
-    busy = true; loopLbl.Text = "Loop: export JSON..."
-    task.spawn(function()
-        local ok, jsonStr, payload = MapJsonEngine.Export(workspace, { maxDepth = 50, maxNodes = 25000 })
-        if ok then
-            rawJsonBuffer = jsonStr
-            local _, savedPath, entry = MapJsonEngine.SaveAutoCopy(jsonStr, payload, "EXP")
-            selectedEntry = entry
-            refreshList()
-            if setclipboard then pcall(setclipboard, jsonStr) end
-            pushLog("Export saved: " .. savedPath .. " (" .. #jsonStr .. " chars)")
-            loopLbl.Text = "Loop: export selesai"
-        else
-            pushLog("ERR export: " .. tostring(jsonStr))
-        end
-        busy = false
-    end)
-end)
-
-loadFileBtn.MouseButton1Click:Connect(function()
-    if busy then return end
-    if type(readfile) ~= "function" then pushLog("ERR: readfile tidak tersedia."); return end
-    refreshList()
-    local target = selectedEntry or filesCache[1]
-    if not target then pushLog("Tidak ada file di " .. COPY_DIR); return end
-    local ok, data = pcall(readfile, target.path)
-    if ok and type(data) == "string" then
-        rawJsonBuffer = data; selectedEntry = target; refreshList()
-        pushLog("Load file OK: " .. target.fileName .. " (" .. #data .. " chars)")
-        loopLbl.Text = "Buffer siap: " .. target.placeName
-    else
-        pushLog("ERR load file: " .. tostring(data))
-    end
-end)
-
-pasteBtn.MouseButton1Click:Connect(function()
-    if busy then return end
-    if type(getclipboard) ~= "function" then pushLog("ERR: getclipboard tidak tersedia."); return end
-    local ok, clip = pcall(getclipboard)
-    if ok and type(clip) == "string" and not clip:match("^%s*$") then
-        rawJsonBuffer = clip; selectedEntry = nil; refreshList()
-        pushLog("Paste clipboard OK (" .. #clip .. " chars)")
-        loopLbl.Text = "Buffer siap dari clipboard"
-    else
-        pushLog("Clipboard kosong/gagal dibaca.")
-    end
-end)
-
-clearBtn.MouseButton1Click:Connect(function()
-    if busy then return end
-    rawJsonBuffer = nil; selectedEntry = nil; barFill.Size = UDim2.new(0, 0, 1, 0)
-    refreshList()
-    loopLbl.Text = "Loop: Idle"; pushLog("Buffer & pilihan di-clear.")
-end)
-
-cancelBtn.MouseButton1Click:Connect(function()
-    if activeJob then activeJob.Cancel(); loopLbl.Text = "Loop: membatalkan..." end
-end)
-
-searchBox:GetPropertyChangedSignal("Text"):Connect(refreshList)
 
 local panelOpen = false
 local function togglePanel(f)
@@ -1250,7 +987,7 @@ closeBtn.MouseButton1Click:Connect(function() togglePanel(false) end)
 
 local drag, dragStart, startPos
 Panel.InputBegan:Connect(function(i)
-    if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 then
+    if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType.MouseButton1 then
         drag, dragStart, startPos = true, i.Position, Panel.Position
     end
 end)
@@ -1292,7 +1029,6 @@ task.spawn(function()
 end)
 
 togglePanel(false)
-pushLog("Loaded " .. VERSION)
-print("[IKYY Studio] Cross-Game Clone-to-File + JSON Panel " .. VERSION .. " loaded!")
+print("[IKYY Studio] Minimal Cross-Game Panel " .. VERSION .. " loaded!")
 return MapJsonEngine
 -- ====by ikyy
