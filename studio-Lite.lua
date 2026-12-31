@@ -1,4 +1,4 @@
--- ==== SCRIPT IMPOORT by ikyy v3.4 (CLONE WS + List File IMPORT/HAPUS + Clean Parity Build)
+-- ==== SCRIPT IMPOORT by ikyy v3.5 (FULL WORKSPACE CLIENT CLONE + Lossless Props + IMPORT/HAPUS)
 
 if not game:IsLoaded() then
     game.Loaded:Wait()
@@ -55,12 +55,12 @@ local CoreDest = (pcall(function() return CoreGui.Name end) and CoreGui)
     or LocalPlayer:WaitForChild("PlayerGui")
 
 local COPY_DIR = "IKYY_Copies"
-local VERSION  = "v3.4-CLEAN-PARITY"
+local VERSION  = "v3.5-FULL-WS-PARITY"
 
 local totalLoaded = 0
 
 -- ════════════════════════════════
---   CLIENT COPY, JSON SAVE-TO-FILE & CLEAN PARITY BUILD ENGINE (v3.4)
+--   FULL WORKSPACE CLIENT COPY, LOSSLESS PROPS & BUILD ENGINE (v3.5)
 -- ════════════════════════════════
 local MapJsonEngine = {}
 
@@ -75,30 +75,33 @@ local SKIP_CLIENT_CLASSES = {
 local function vec3ToTable(v) return { x = v.X, y = v.Y, z = v.Z } end
 local function vec2ToTable(v) return { x = v.X, y = v.Y } end
 
+local function color3ToRGB(c)
+    return {
+        r = math.clamp(math.round(c.R * 255), 0, 255),
+        g = math.clamp(math.round(c.G * 255), 0, 255),
+        b = math.clamp(math.round(c.B * 255), 0, 255),
+    }
+end
+
 local function color3ToHex(c)
-    return string.format(
-        "#%02X%02X%02X",
-        math.clamp(math.round(c.R * 255), 0, 255),
-        math.clamp(math.round(c.G * 255), 0, 255),
-        math.clamp(math.round(c.B * 255), 0, 255)
-    )
+    local rgb = color3ToRGB(c)
+    return string.format("#%02X%02X%02X", rgb.r, rgb.g, rgb.b)
 end
 
 local function cframeToTable(cf)
     local pos = cf.Position
     local rx, ry, rz = cf:ToEulerAnglesXYZ()
+    local comp = { cf:GetComponents() }
     return {
         pos = vec3ToTable(pos),
         rotDeg = { x = math.deg(rx), y = math.deg(ry), z = math.deg(rz) },
+        components = comp,
     }
 end
 
 local function udimToTable(u) return { scale = u.Scale, offset = u.Offset } end
 local function udim2ToTable(u)
-    return {
-        x = udimToTable(u.X),
-        y = udimToTable(u.Y),
-    }
+    return { x = udimToTable(u.X), y = udimToTable(u.Y) }
 end
 
 local function numberRangeToTable(nr) return { min = nr.Min, max = nr.Max } end
@@ -106,7 +109,7 @@ local function numberRangeToTable(nr) return { min = nr.Min, max = nr.Max } end
 local function colorSequenceToTable(cs)
     local kp = {}
     for _, k in ipairs(cs.Keypoints) do
-        table.insert(kp, { time = k.Time, color = color3ToHex(k.Value) })
+        table.insert(kp, { time = k.Time, color = color3ToHex(k.Value), rgb = color3ToRGB(k.Value) })
     end
     return kp
 end
@@ -141,7 +144,15 @@ end
 
 local function parseColor3(value)
     if typeof(value) == "Color3" then return value end
-    if type(value) == "string" then
+    if type(value) == "table" then
+        if value.r ~= nil and value.g ~= nil and value.b ~= nil then
+            local r, g, b = tonumber(value.r) or 0, tonumber(value.g) or 0, tonumber(value.b) or 0
+            if r > 1 or g > 1 or b > 1 then
+                return Color3.fromRGB(math.clamp(r, 0, 255), math.clamp(g, 0, 255), math.clamp(b, 0, 255))
+            end
+            return Color3.new(math.clamp(r, 0, 1), math.clamp(g, 0, 1), math.clamp(b, 0, 1))
+        end
+    elseif type(value) == "string" then
         local hex = value:gsub("^#", "")
         if #hex == 6 then
             local r = tonumber(hex:sub(1, 2), 16)
@@ -195,7 +206,7 @@ local function parseColorSequence(value)
     if type(value) == "table" and #value > 0 then
         local kps = {}
         for _, k in ipairs(value) do
-            local col = parseColor3(k.color) or Color3.new(1, 1, 1)
+            local col = parseColor3(k.rgb or k.color) or Color3.new(1, 1, 1)
             table.insert(kps, ColorSequenceKeypoint.new(tonumber(k.time) or 0, col))
         end
         return ColorSequence.new(kps)
@@ -222,16 +233,25 @@ end
 local function parseCFrame(value, origin)
     if typeof(value) == "CFrame" then return origin * value end
     if type(value) ~= "table" then return nil end
-    local pos = parseVector3(value.pos)
-    if not pos then return nil end
-    local cf = CFrame.new(pos)
-    local rot = value.rotDeg
-    if type(rot) == "table" then
-        cf = cf * CFrame.Angles(
-            math.rad(tonumber(rot.x) or 0),
-            math.rad(tonumber(rot.y) or 0),
-            math.rad(tonumber(rot.z) or 0)
-        )
+    local cf
+    if type(value.components) == "table" and #value.components == 12 then
+        local ok, res = pcall(function()
+            return CFrame.new(unpack(value.components))
+        end)
+        if ok and typeof(res) == "CFrame" then cf = res end
+    end
+    if not cf then
+        local pos = parseVector3(value.pos)
+        if not pos then return nil end
+        cf = CFrame.new(pos)
+        local rot = value.rotDeg
+        if type(rot) == "table" then
+            cf = cf * CFrame.Angles(
+                math.rad(tonumber(rot.x) or 0),
+                math.rad(tonumber(rot.y) or 0),
+                math.rad(tonumber(rot.z) or 0)
+            )
+        end
     end
     return origin * cf
 end
@@ -298,6 +318,7 @@ local function extractProps(inst, exportRoot)
         props.cframe = cframeToTable(inst.CFrame)
         props.size = vec3ToTable(inst.Size)
         props.color = color3ToHex(inst.Color)
+        props.colorRGB = color3ToRGB(inst.Color)
         props.material = inst.Material.Name
         local mv = safeGet(inst, "MaterialVariant")
         if type(mv) == "string" and mv ~= "" then props.materialVariant = mv end
@@ -310,6 +331,8 @@ local function extractProps(inst, exportRoot)
         props.castShadow = inst.CastShadow
         props.massless = safeGet(inst, "Massless")
         props.collisionGroup = safeGet(inst, "CollisionGroup")
+        local ltm = safeGet(inst, "LocalTransparencyModifier")
+        if type(ltm) == "number" then props.localTransparencyModifier = ltm end
         if inst:IsA("MeshPart") then
             props.meshId = inst.MeshId
             props.textureId = inst.TextureID
@@ -318,8 +341,12 @@ local function extractProps(inst, exportRoot)
             if cfid then props.collisionFidelity = cfid.Name end
             local rfid = safeGet(inst, "RenderFidelity")
             if rfid then props.renderFidelity = rfid.Name end
-        elseif inst:IsA("Part") then
-            props.shape = inst.Shape.Name
+        elseif inst:IsA("Part") or inst:IsA("SpawnLocation") then
+            if inst:IsA("Part") then props.shape = inst.Shape.Name end
+            local ts = safeGet(inst, "TopSurface")
+            local bs = safeGet(inst, "BottomSurface")
+            if ts then props.topSurface = ts.Name end
+            if bs then props.bottomSurface = bs.Name end
         elseif inst:IsA("UnionOperation") or inst:IsA("PartOperation") then
             props.assetId = safeGet(inst, "AssetId")
             props.usePartColor = safeGet(inst, "UsePartColor")
@@ -338,6 +365,7 @@ local function extractProps(inst, exportRoot)
     elseif inst:IsA("Light") then
         props.enabled = inst.Enabled
         props.color = color3ToHex(inst.Color)
+        props.colorRGB = color3ToRGB(inst.Color)
         props.brightness = inst.Brightness
         props.shadows = safeGet(inst, "Shadows")
         if inst:IsA("PointLight") or inst:IsA("SpotLight") then props.range = inst.Range end
@@ -352,6 +380,7 @@ local function extractProps(inst, exportRoot)
     elseif inst:IsA("Decal") or inst:IsA("Texture") then
         props.texture = inst.Texture
         props.color3 = color3ToHex(inst.Color3)
+        props.colorRGB = color3ToRGB(inst.Color3)
         props.transparency = inst.Transparency
         props.face = inst.Face.Name
         props.zIndex = safeGet(inst, "ZIndex")
@@ -361,6 +390,18 @@ local function extractProps(inst, exportRoot)
             props.offsetStudsU = safeGet(inst, "OffsetStudsU")
             props.offsetStudsV = safeGet(inst, "OffsetStudsV")
         end
+    elseif inst:IsA("SurfaceAppearance") then
+        props.colorMap = safeGet(inst, "ColorMap")
+        props.normalMap = safeGet(inst, "NormalMap")
+        props.roughnessMap = safeGet(inst, "RoughnessMap")
+        props.metalnessMap = safeGet(inst, "MetalnessMap")
+        local c = safeGet(inst, "Color")
+        if typeof(c) == "Color3" then
+            props.color = color3ToHex(c)
+            props.colorRGB = color3ToRGB(c)
+        end
+        local am = safeGet(inst, "AlphaMode")
+        if am then props.alphaMode = am.Name end
     elseif inst:IsA("SpecialMesh") then
         props.meshType = inst.MeshType.Name
         props.meshId = inst.MeshId
@@ -595,7 +636,7 @@ function MapJsonEngine.Export(root, opts)
     local placeName = getPlaceTitle()
     local payload = {
         meta = {
-            version = "v3.4",
+            version = "v3.5",
             mode = modeTag,
             exportedAtUtc = os.date("!%Y-%m-%dT%H:%M:%SZ"),
             placeId = game.PlaceId,
@@ -734,7 +775,7 @@ function MapJsonEngine.CloneWorkspaceToFileAsync(sourceRoot, opts)
     local chunkSize = math.max(1, opts.chunkSize or 120)
     local yieldDelay = math.max(0, opts.yieldDelay or 0.02)
     local includeCharacters = opts.includeCharacters == true
-    local skipDefaultBase = (opts.skipDefaultBase ~= false)
+    local includeDefaultBase = (opts.includeDefaultBase ~= false)
 
     local staging = Instance.new("Folder")
     staging.Name = "IKYY_CloneStaging"
@@ -742,10 +783,10 @@ function MapJsonEngine.CloneWorkspaceToFileAsync(sourceRoot, opts)
     local candidates = {}
     for _, ch in ipairs(sourceRoot:GetChildren()) do
         local isImportedFolder = ch.Name:match("^IKYY_Imported_") ~= nil
-        local isDefaultBase = skipDefaultBase and (ch.Name == "Baseplate" or ch.Name == "Pelat dasar")
+        local isDefaultBase = (ch.Name == "Baseplate" or ch.Name == "Pelat dasar")
         if not SKIP_CLIENT_CLASSES[ch.ClassName]
             and not isImportedFolder
-            and not isDefaultBase
+            and (includeDefaultBase or not isDefaultBase)
             and (includeCharacters or not isPlayerCharacter(ch)) then
             table.insert(candidates, ch)
         end
@@ -788,7 +829,7 @@ function MapJsonEngine.CloneWorkspaceToFileAsync(sourceRoot, opts)
             maxDepth = 50,
             maxNodes = opts.maxNodes or 25000,
             includeCharacters = includeCharacters,
-            mode = "client_clone_snapshot_v3_4",
+            mode = "full_workspace_client_v3_5",
         })
         pcall(function() staging:Destroy() end)
 
@@ -807,7 +848,7 @@ function MapJsonEngine.CloneWorkspaceToFileAsync(sourceRoot, opts)
             if okRe and type(reJson) == "string" then jsonStr = reJson end
         end
 
-        local _, savedPath, entry = MapJsonEngine.SaveAutoCopy(jsonStr, payload, "CLONE_V3_4")
+        local _, savedPath, entry = MapJsonEngine.SaveAutoCopy(jsonStr, payload, "WS_V3_5")
         stats.savedPath = savedPath
         stats.entry = entry
         stats.jsonStr = jsonStr
@@ -842,6 +883,7 @@ function MapJsonEngine.BuildChunkedAsync(jsonString, opts)
     local pathToInst = {}
     local deferredLinks = {}
     local deferredPivots = {}
+    local allPostSync = {}
     local stats = {
         roots = createdRoots,
         builtCount = 0,
@@ -905,36 +947,63 @@ function MapJsonEngine.BuildChunkedAsync(jsonString, opts)
         return nil
     end
 
+    local function syncBasePartProps(inst, props, cf, sz)
+        if sz then pcall(function() inst.Size = sz end) end
+        local col = parseColor3(props.colorRGB or props.color)
+        if col then pcall(function() inst.Color = col end) end
+        if type(props.material) == "string" then
+            pcall(function() inst.Material = Enum.Material[props.material] end)
+        end
+        if type(props.materialVariant) == "string" and props.materialVariant ~= "" then
+            pcall(function() inst.MaterialVariant = props.materialVariant end)
+        end
+        if type(props.transparency) == "number" then
+            inst.Transparency = math.clamp(props.transparency, 0, 1)
+        end
+        if type(props.reflectance) == "number" then
+            inst.Reflectance = props.reflectance
+        end
+        if type(props.castShadow) == "boolean" then
+            inst.CastShadow = props.castShadow
+        end
+        if type(props.localTransparencyModifier) == "number" then
+            pcall(function() inst.LocalTransparencyModifier = props.localTransparencyModifier end)
+        end
+        if inst:IsA("Part") or inst:IsA("SpawnLocation") then
+            if type(props.topSurface) == "string" then
+                pcall(function() inst.TopSurface = Enum.SurfaceType[props.topSurface] end)
+            end
+            if type(props.bottomSurface) == "string" then
+                pcall(function() inst.BottomSurface = Enum.SurfaceType[props.bottomSurface] end)
+            end
+        end
+        if inst:IsA("MeshPart") then
+            if type(props.doubleSided) == "boolean" then pcall(function() inst.DoubleSided = props.doubleSided end) end
+            if type(props.textureId) == "string" and props.textureId ~= "" then pcall(function() inst.TextureID = props.textureId end) end
+        end
+        if cf then inst.CFrame = cf end
+    end
+
     local function applyProps(inst, props, postSyncList)
         if type(props) ~= "table" then return end
         if inst:IsA("BasePart") then
-            local sz = parseVector3(props.size); if sz then inst.Size = sz end
-            local col = parseColor3(props.color); if col then inst.Color = col end
-            if type(props.material) == "string" then pcall(function() inst.Material = Enum.Material[props.material] end) end
-            if type(props.materialVariant) == "string" and props.materialVariant ~= "" then pcall(function() inst.MaterialVariant = props.materialVariant end) end
-            if type(props.transparency) == "number" then inst.Transparency = math.clamp(props.transparency, 0, 1) end
-            if type(props.reflectance) == "number" then inst.Reflectance = props.reflectance end
+            local sz = parseVector3(props.size)
             if type(props.canCollide) == "boolean" then inst.CanCollide = props.canCollide end
             if type(props.canTouch) == "boolean" then pcall(function() inst.CanTouch = props.canTouch end) end
             if type(props.canQuery) == "boolean" then pcall(function() inst.CanQuery = props.canQuery end) end
-            if type(props.castShadow) == "boolean" then inst.CastShadow = props.castShadow end
             if type(props.massless) == "boolean" then pcall(function() inst.Massless = props.massless end) end
             if type(props.collisionGroup) == "string" and props.collisionGroup ~= "" then pcall(function() inst.CollisionGroup = props.collisionGroup end) end
-            if inst:IsA("MeshPart") then
-                if type(props.doubleSided) == "boolean" then pcall(function() inst.DoubleSided = props.doubleSided end) end
-                if type(props.textureId) == "string" and props.textureId ~= "" then pcall(function() inst.TextureID = props.textureId end) end
-            end
             if (inst:IsA("UnionOperation") or inst:IsA("PartOperation")) and type(props.usePartColor) == "boolean" then
                 pcall(function() inst.UsePartColor = props.usePartColor end)
             end
             inst.Anchored = anchorAll and true or (props.anchored == true)
             if inst:IsA("Part") and type(props.shape) == "string" then pcall(function() inst.Shape = Enum.PartType[props.shape] end) end
             local cf = parseCFrame(props.cframe, origin)
-            if cf then
-                inst.CFrame = cf
-                if postSyncList then
-                    table.insert(postSyncList, { inst = inst, cframe = cf, size = sz, props = props })
-                end
+            syncBasePartProps(inst, props, cf, sz)
+            if postSyncList then
+                local rec = { inst = inst, cframe = cf, size = sz, props = props }
+                table.insert(postSyncList, rec)
+                table.insert(allPostSync, rec)
             end
         elseif inst:IsA("Model") then
             if type(props.pivot) == "table" then
@@ -946,7 +1015,7 @@ function MapJsonEngine.BuildChunkedAsync(jsonString, opts)
             end
         elseif inst:IsA("Light") then
             if type(props.enabled) == "boolean" then inst.Enabled = props.enabled end
-            local col = parseColor3(props.color); if col then inst.Color = col end
+            local col = parseColor3(props.colorRGB or props.color); if col then inst.Color = col end
             if type(props.brightness) == "number" then inst.Brightness = props.brightness end
             if type(props.shadows) == "boolean" then pcall(function() inst.Shadows = props.shadows end) end
             if (inst:IsA("PointLight") or inst:IsA("SpotLight") or inst:IsA("SurfaceLight")) and type(props.range) == "number" then inst.Range = props.range end
@@ -954,7 +1023,7 @@ function MapJsonEngine.BuildChunkedAsync(jsonString, opts)
             if (inst:IsA("SpotLight") or inst:IsA("SurfaceLight")) and type(props.face) == "string" then pcall(function() inst.Face = Enum.NormalId[props.face] end) end
         elseif inst:IsA("Decal") or inst:IsA("Texture") then
             if type(props.texture) == "string" then inst.Texture = props.texture end
-            local col = parseColor3(props.color3); if col then inst.Color3 = col end
+            local col = parseColor3(props.colorRGB or props.color3); if col then inst.Color3 = col end
             if type(props.transparency) == "number" then inst.Transparency = props.transparency end
             if type(props.face) == "string" then pcall(function() inst.Face = Enum.NormalId[props.face] end) end
             if type(props.zIndex) == "number" then pcall(function() inst.ZIndex = props.zIndex end) end
@@ -964,6 +1033,14 @@ function MapJsonEngine.BuildChunkedAsync(jsonString, opts)
                 if type(props.offsetStudsU) == "number" then pcall(function() inst.OffsetStudsU = props.offsetStudsU end) end
                 if type(props.offsetStudsV) == "number" then pcall(function() inst.OffsetStudsV = props.offsetStudsV end) end
             end
+        elseif inst:IsA("SurfaceAppearance") then
+            if type(props.colorMap) == "string" then pcall(function() inst.ColorMap = props.colorMap end) end
+            if type(props.normalMap) == "string" then pcall(function() inst.NormalMap = props.normalMap end) end
+            if type(props.roughnessMap) == "string" then pcall(function() inst.RoughnessMap = props.roughnessMap end) end
+            if type(props.metalnessMap) == "string" then pcall(function() inst.MetalnessMap = props.metalnessMap end) end
+            local col = parseColor3(props.colorRGB or props.color)
+            if col then pcall(function() inst.Color = col end) end
+            if type(props.alphaMode) == "string" then pcall(function() inst.AlphaMode = Enum.AlphaMode[props.alphaMode] end) end
         elseif inst:IsA("SpecialMesh") then
             if type(props.meshType) == "string" then pcall(function() inst.MeshType = Enum.MeshType[props.meshType] end) end
             if type(props.meshId) == "string" then inst.MeshId = props.meshId end
@@ -1144,6 +1221,12 @@ function MapJsonEngine.BuildChunkedAsync(jsonString, opts)
             end
         end
 
+        for _, sync in ipairs(allPostSync) do
+            if sync.inst and sync.inst:IsA("BasePart") then
+                syncBasePartProps(sync.inst, sync.props, sync.cframe, sync.size)
+            end
+        end
+
         for _, entry in ipairs(deferredPivots) do
             local pv = parseCFrame(entry.props.pivot, origin)
             if pv and not entry.inst.PrimaryPart then
@@ -1215,18 +1298,8 @@ function MapJsonEngine.BuildChunkedAsync(jsonString, opts)
 
             for _, entry in ipairs(pendingParents) do entry.inst.Parent = entry.parent end
             for _, sync in ipairs(postSyncList) do
-                local inst = sync.inst
-                local p = sync.props
-                if inst:IsA("BasePart") then
-                    if sync.size then pcall(function() inst.Size = sync.size end) end
-                    if type(p.material) == "string" then pcall(function() inst.Material = Enum.Material[p.material] end) end
-                    if type(p.materialVariant) == "string" and p.materialVariant ~= "" then pcall(function() inst.MaterialVariant = p.materialVariant end) end
-                    if type(p.reflectance) == "number" then pcall(function() inst.Reflectance = p.reflectance end) end
-                    if type(p.castShadow) == "boolean" then pcall(function() inst.CastShadow = p.castShadow end) end
-                    if sync.cframe then inst.CFrame = sync.cframe end
-                    if inst:IsA("MeshPart") and type(p.textureId) == "string" and p.textureId ~= "" then
-                        pcall(function() inst.TextureID = p.textureId end)
-                    end
+                if sync.inst and sync.inst:IsA("BasePart") then
+                    syncBasePartProps(sync.inst, sync.props, sync.cframe, sync.size)
                 end
             end
             if head <= #queue and builtCount < maxNodes then yieldStep() end
@@ -1414,7 +1487,7 @@ local function importEntry(entry)
         end
 
         local outFolder = Instance.new("Folder")
-        outFolder.Name = "IKYY_Imported_v3_4_" .. tostring(game.PlaceId)
+        outFolder.Name = "IKYY_Imported_v3_5_" .. tostring(game.PlaceId)
         outFolder.Parent = workspace
 
         local job, err = MapJsonEngine.BuildChunkedAsync(rawJson, {
@@ -1436,7 +1509,7 @@ local function importEntry(entry)
         finalizeFolder(outFolder)
         totalLoaded += stats.builtCount
         print(string.format(
-            "[IKYY] Import v3.4 OK: %s (built=%d, skip=%d, fallback=%d, missingLink=%d)",
+            "[IKYY] Import v3.5 OK: %s (built=%d, skip=%d, fallback=%d, missingLink=%d)",
             entry.placeName,
             stats.builtCount,
             stats.skippedCount,
@@ -1498,7 +1571,7 @@ cloneBtn.MouseButton1Click:Connect(function()
         yieldDelay = 0.02,
         maxNodes = 25000,
         includeCharacters = false,
-        skipDefaultBase = true,
+        includeDefaultBase = true,
     })
     task.spawn(function()
         local stats = job.Wait()
@@ -1508,7 +1581,7 @@ cloneBtn.MouseButton1Click:Connect(function()
             selectedEntry = stats.entry
             totalLoaded += stats.clonedCount
             refreshList()
-            print(string.format("[IKYY] Clone v3.4 saved: %s (cloned=%d, skip=%d)", tostring(stats.savedPath), stats.clonedCount, stats.skippedCount))
+            print(string.format("[IKYY] Clone v3.5 saved: %s (cloned=%d, skip=%d)", tostring(stats.savedPath), stats.clonedCount, stats.skippedCount))
         end
         busy = false
     end)
