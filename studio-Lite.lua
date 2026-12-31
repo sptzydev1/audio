@@ -1,4 +1,4 @@
--- ==== SCRIPT IMPOORT by ikyy PAKE INI (CLONE WS + List File IMPORT/HAPUS + Full Props)
+-- ==== SCRIPT IMPOORT by ikyy PAKE INI (CLONE WS + List File IMPORT/HAPUS + Full Export & Full Build)
 
 if not game:IsLoaded() then
     game.Loaded:Wait()
@@ -55,12 +55,12 @@ local CoreDest = (pcall(function() return CoreGui.Name end) and CoreGui)
     or LocalPlayer:WaitForChild("PlayerGui")
 
 local COPY_DIR = "IKYY_Copies"
-local VERSION  = "v21.5-FULL-PROPS-CLONE"
+local VERSION  = "v21.6-FULL-BUILD-ALLPROPS"
 
 local totalLoaded = 0
 
 -- ════════════════════════════════
---   CLIENT COPY, JSON EXPORT & CHUNKED REBUILD ENGINE
+--   CLIENT COPY, JSON EXPORT & FULL CHUNKED REBUILD ENGINE
 -- ════════════════════════════════
 local MapJsonEngine = {}
 
@@ -117,6 +117,26 @@ local function numberSequenceToTable(ns)
         table.insert(kp, { time = k.Time, value = k.Value, envelope = k.Envelope })
     end
     return kp
+end
+
+local function getRelativePath(inst, root)
+    if not inst or not root then return nil end
+    if inst == root then return "" end
+    local parts = {}
+    local cur = inst
+    while cur and cur ~= root do
+        local parent = cur.Parent
+        if not parent then return nil end
+        local idx = 1
+        for _, ch in ipairs(parent:GetChildren()) do
+            if ch == cur then break end
+            if ch.Name == cur.Name then idx += 1 end
+        end
+        table.insert(parts, 1, cur.Name .. "#" .. tostring(idx))
+        cur = parent
+    end
+    if cur ~= root then return nil end
+    return table.concat(parts, "/")
 end
 
 local function parseColor3(value)
@@ -272,7 +292,7 @@ local function collectAssets(inst, assetSet)
     scan(inst)
 end
 
-local function extractProps(inst)
+local function extractProps(inst, exportRoot)
     local props = {}
     if inst:IsA("BasePart") then
         props.cframe = cframeToTable(inst.CFrame)
@@ -294,6 +314,10 @@ local function extractProps(inst)
             props.meshId = inst.MeshId
             props.textureId = inst.TextureID
             props.doubleSided = safeGet(inst, "DoubleSided")
+            local cfid = safeGet(inst, "CollisionFidelity")
+            if cfid then props.collisionFidelity = cfid.Name end
+            local rfid = safeGet(inst, "RenderFidelity")
+            if rfid then props.renderFidelity = rfid.Name end
         elseif inst:IsA("Part") then
             props.shape = inst.Shape.Name
         elseif inst:IsA("UnionOperation") or inst:IsA("PartOperation") then
@@ -305,8 +329,12 @@ local function extractProps(inst)
         if okP then props.pivot = cframeToTable(pivot) end
         local scale = safeGet(inst, "Scale")
         if type(scale) == "number" then props.scale = scale end
-        if inst.PrimaryPart then props.primaryPartName = inst.PrimaryPart.Name end
-        props.levelOfDetail = safeGet(inst, "LevelOfDetail") and inst.LevelOfDetail.Name or nil
+        if inst.PrimaryPart then
+            props.primaryPartName = inst.PrimaryPart.Name
+            props.primaryPartPath = getRelativePath(inst.PrimaryPart, exportRoot)
+        end
+        local lod = safeGet(inst, "LevelOfDetail")
+        if lod then props.levelOfDetail = lod.Name end
     elseif inst:IsA("Light") then
         props.enabled = inst.Enabled
         props.color = color3ToHex(inst.Color)
@@ -343,6 +371,21 @@ local function extractProps(inst)
     elseif inst:IsA("Attachment") then
         props.cframe = cframeToTable(inst.CFrame)
         props.visible = safeGet(inst, "Visible")
+    elseif inst:IsA("WeldConstraint") then
+        props.enabled = inst.Enabled
+        props.part0Path = getRelativePath(inst.Part0, exportRoot)
+        props.part1Path = getRelativePath(inst.Part1, exportRoot)
+    elseif inst:IsA("JointInstance") then
+        props.enabled = inst.Enabled
+        props.c0 = cframeToTable(inst.C0)
+        props.c1 = cframeToTable(inst.C1)
+        props.part0Path = getRelativePath(inst.Part0, exportRoot)
+        props.part1Path = getRelativePath(inst.Part1, exportRoot)
+    elseif inst:IsA("Constraint") then
+        props.enabled = inst.Enabled
+        props.visible = safeGet(inst, "Visible")
+        props.attachment0Path = getRelativePath(inst.Attachment0, exportRoot)
+        props.attachment1Path = getRelativePath(inst.Attachment1, exportRoot)
     elseif inst:IsA("Sound") then
         props.soundId = inst.SoundId
         props.volume = inst.Volume
@@ -350,7 +393,8 @@ local function extractProps(inst)
         props.looped = inst.Looped
         props.rollOffMaxDistance = inst.RollOffMaxDistance
         props.rollOffMinDistance = safeGet(inst, "RollOffMinDistance")
-        props.rollOffMode = safeGet(inst, "RollOffMode") and inst.RollOffMode.Name or nil
+        local rmode = safeGet(inst, "RollOffMode")
+        if rmode then props.rollOffMode = rmode.Name end
     elseif inst:IsA("ParticleEmitter") then
         props.enabled = inst.Enabled
         props.texture = inst.Texture
@@ -383,6 +427,8 @@ local function extractProps(inst)
         props.lightInfluence = inst.LightInfluence
         props.textureMode = inst.TextureMode.Name
         props.textureSpeed = inst.TextureSpeed
+        props.attachment0Path = getRelativePath(inst.Attachment0, exportRoot)
+        props.attachment1Path = getRelativePath(inst.Attachment1, exportRoot)
     elseif inst:IsA("Trail") then
         props.enabled = inst.Enabled
         props.texture = inst.Texture
@@ -395,6 +441,8 @@ local function extractProps(inst)
         props.faceCamera = inst.FaceCamera
         props.lightEmission = inst.LightEmission
         props.lightInfluence = inst.LightInfluence
+        props.attachment0Path = getRelativePath(inst.Attachment0, exportRoot)
+        props.attachment1Path = getRelativePath(inst.Attachment1, exportRoot)
     elseif inst:IsA("Highlight") then
         props.enabled = inst.Enabled
         props.fillColor = color3ToHex(inst.FillColor)
@@ -485,7 +533,7 @@ function MapJsonEngine.Export(root, opts)
     local counter = { count = 0, skipped = 0, truncated = false }
     local assetSet = {}
 
-    local function serializeNode(inst, depth)
+    local function serializeNode(inst, depth, relPath)
         if SKIP_CLIENT_CLASSES[inst.ClassName] then
             counter.skipped += 1
             return nil
@@ -504,7 +552,8 @@ function MapJsonEngine.Export(root, opts)
         local node = {
             name = inst.Name,
             className = inst.ClassName,
-            props = extractProps(inst),
+            path = relPath,
+            props = extractProps(inst, root),
         }
 
         local okTags, tags = pcall(function() return inst:GetTags() end)
@@ -525,8 +574,12 @@ function MapJsonEngine.Export(root, opts)
 
         if depth < maxDepth then
             local children = {}
+            local nameCounts = {}
             for _, child in ipairs(inst:GetChildren()) do
-                local ser = serializeNode(child, depth + 1)
+                nameCounts[child.Name] = (nameCounts[child.Name] or 0) + 1
+                local seg = child.Name .. "#" .. tostring(nameCounts[child.Name])
+                local childPath = (relPath == "") and seg or (relPath .. "/" .. seg)
+                local ser = serializeNode(child, depth + 1, childPath)
                 if ser then table.insert(children, ser) end
                 if counter.truncated then break end
             end
@@ -553,7 +606,7 @@ function MapJsonEngine.Export(root, opts)
             truncated = false,
             assets = assets,
         },
-        tree = serializeNode(root, 0),
+        tree = serializeNode(root, 0, ""),
     }
     payload.meta.nodeCount = counter.count
     payload.meta.skippedCount = counter.skipped
@@ -778,6 +831,8 @@ function MapJsonEngine.BuildChunkedAsync(jsonString, opts)
 
     local builtCount, skippedCount, chunkCount = 0, 0, 0
     local createdRoots = {}
+    local pathToInst = {}
+    local deferredLinks = {}
     local stats = { roots = createdRoots, builtCount = 0, skippedCount = 0, chunkCount = 0 }
     local done = false
     local doneEvent = Instance.new("BindableEvent")
@@ -791,12 +846,43 @@ function MapJsonEngine.BuildChunkedAsync(jsonString, opts)
         end
     end
 
-    local function createFallback(className)
+    local function createInstanceForNode(node)
+        local className = (type(node.className) == "string") and node.className or "Folder"
+        local props = type(node.props) == "table" and node.props or {}
+
+        if className == "MeshPart" and type(props.meshId) == "string" and props.meshId ~= "" then
+            local cfid = Enum.CollisionFidelity.Default
+            local rfid = Enum.RenderFidelity.Automatic
+            if type(props.collisionFidelity) == "string" then
+                pcall(function() cfid = Enum.CollisionFidelity[props.collisionFidelity] end)
+            end
+            if type(props.renderFidelity) == "string" then
+                pcall(function() rfid = Enum.RenderFidelity[props.renderFidelity] end)
+            end
+            local okMesh, meshInst = pcall(function()
+                return InsertService:CreateMeshPartAsync(props.meshId, cfid, rfid)
+            end)
+            if okMesh and meshInst then
+                if type(props.textureId) == "string" and props.textureId ~= "" then
+                    pcall(function() meshInst.TextureID = props.textureId end)
+                end
+                return meshInst
+            end
+        end
+
         local ok, inst = pcall(Instance.new, className)
         if ok and inst then return inst end
-        if className == "MeshPart" or className == "UnionOperation" or className == "WedgePart" or className == "CornerWedgePart" then
+
+        if className == "MeshPart" or className == "UnionOperation" or className == "PartOperation" or className == "WedgePart" or className == "CornerWedgePart" then
             local part = Instance.new("Part")
             part:SetAttribute("OriginalClassName", className)
+            if className == "MeshPart" and type(props.meshId) == "string" and props.meshId ~= "" then
+                local sm = Instance.new("SpecialMesh")
+                sm.MeshType = Enum.MeshType.FileMesh
+                sm.MeshId = props.meshId
+                if type(props.textureId) == "string" then sm.TextureId = props.textureId end
+                sm.Parent = part
+            end
             return part
         end
         return nil
@@ -817,8 +903,13 @@ function MapJsonEngine.BuildChunkedAsync(jsonString, opts)
             if type(props.castShadow) == "boolean" then inst.CastShadow = props.castShadow end
             if type(props.massless) == "boolean" then pcall(function() inst.Massless = props.massless end) end
             if type(props.collisionGroup) == "string" and props.collisionGroup ~= "" then pcall(function() inst.CollisionGroup = props.collisionGroup end) end
-            if inst:IsA("MeshPart") and type(props.doubleSided) == "boolean" then pcall(function() inst.DoubleSided = props.doubleSided end) end
-            if (inst:IsA("UnionOperation") or inst:IsA("PartOperation")) and type(props.usePartColor) == "boolean" then pcall(function() inst.UsePartColor = props.usePartColor end) end
+            if inst:IsA("MeshPart") then
+                if type(props.doubleSided) == "boolean" then pcall(function() inst.DoubleSided = props.doubleSided end) end
+                if type(props.textureId) == "string" and props.textureId ~= "" then pcall(function() inst.TextureID = props.textureId end) end
+            end
+            if (inst:IsA("UnionOperation") or inst:IsA("PartOperation")) and type(props.usePartColor) == "boolean" then
+                pcall(function() inst.UsePartColor = props.usePartColor end)
+            end
             inst.Anchored = anchorAll and true or (props.anchored == true)
             if inst:IsA("Part") and type(props.shape) == "string" then pcall(function() inst.Shape = Enum.PartType[props.shape] end) end
             local cf = parseCFrame(props.cframe, origin); if cf then inst.CFrame = cf end
@@ -827,6 +918,9 @@ function MapJsonEngine.BuildChunkedAsync(jsonString, opts)
             if pv then pcall(function() inst:PivotTo(pv) end) end
             if type(props.scale) == "number" then pcall(function() inst:ScaleTo(props.scale) end) end
             if type(props.levelOfDetail) == "string" then pcall(function() inst.LevelOfDetail = Enum.ModelLevelOfDetail[props.levelOfDetail] end) end
+            if type(props.primaryPartPath) == "string" or type(props.primaryPartName) == "string" then
+                table.insert(deferredLinks, { inst = inst, kind = "Model", props = props })
+            end
         elseif inst:IsA("Light") then
             if type(props.enabled) == "boolean" then inst.Enabled = props.enabled end
             local col = parseColor3(props.color); if col then inst.Color = col end
@@ -857,6 +951,18 @@ function MapJsonEngine.BuildChunkedAsync(jsonString, opts)
         elseif inst:IsA("Attachment") then
             local cf = parseCFrame(props.cframe, origin); if cf then inst.CFrame = cf end
             if type(props.visible) == "boolean" then pcall(function() inst.Visible = props.visible end) end
+        elseif inst:IsA("WeldConstraint") then
+            if type(props.enabled) == "boolean" then inst.Enabled = props.enabled end
+            table.insert(deferredLinks, { inst = inst, kind = "WeldConstraint", props = props })
+        elseif inst:IsA("JointInstance") then
+            if type(props.enabled) == "boolean" then inst.Enabled = props.enabled end
+            local c0 = parseCFrame(props.c0, CFrame.identity); if c0 then inst.C0 = c0 end
+            local c1 = parseCFrame(props.c1, CFrame.identity); if c1 then inst.C1 = c1 end
+            table.insert(deferredLinks, { inst = inst, kind = "JointInstance", props = props })
+        elseif inst:IsA("Constraint") then
+            if type(props.enabled) == "boolean" then inst.Enabled = props.enabled end
+            if type(props.visible) == "boolean" then pcall(function() inst.Visible = props.visible end) end
+            table.insert(deferredLinks, { inst = inst, kind = "AttachmentPair", props = props })
         elseif inst:IsA("Sound") then
             if type(props.soundId) == "string" then inst.SoundId = props.soundId end
             if type(props.volume) == "number" then inst.Volume = props.volume end
@@ -897,6 +1003,7 @@ function MapJsonEngine.BuildChunkedAsync(jsonString, opts)
             if type(props.lightInfluence) == "number" then inst.LightInfluence = props.lightInfluence end
             if type(props.textureMode) == "string" then pcall(function() inst.TextureMode = Enum.TextureMode[props.textureMode] end) end
             if type(props.textureSpeed) == "number" then inst.TextureSpeed = props.textureSpeed end
+            table.insert(deferredLinks, { inst = inst, kind = "AttachmentPair", props = props })
         elseif inst:IsA("Trail") then
             if type(props.enabled) == "boolean" then inst.Enabled = props.enabled end
             if type(props.texture) == "string" then inst.Texture = props.texture end
@@ -909,6 +1016,7 @@ function MapJsonEngine.BuildChunkedAsync(jsonString, opts)
             if type(props.faceCamera) == "boolean" then inst.FaceCamera = props.faceCamera end
             if type(props.lightEmission) == "number" then inst.LightEmission = props.lightEmission end
             if type(props.lightInfluence) == "number" then inst.LightInfluence = props.lightInfluence end
+            table.insert(deferredLinks, { inst = inst, kind = "AttachmentPair", props = props })
         elseif inst:IsA("Highlight") then
             if type(props.enabled) == "boolean" then inst.Enabled = props.enabled end
             local fc = parseColor3(props.fillColor); if fc then inst.FillColor = fc end
@@ -986,6 +1094,32 @@ function MapJsonEngine.BuildChunkedAsync(jsonString, opts)
         end
     end
 
+    local function resolveDeferredLinks()
+        for _, entry in ipairs(deferredLinks) do
+            local inst = entry.inst
+            local props = entry.props
+            if entry.kind == "Model" then
+                local target = (type(props.primaryPartPath) == "string") and pathToInst[props.primaryPartPath] or nil
+                if not target and type(props.primaryPartName) == "string" then
+                    target = inst:FindFirstChild(props.primaryPartName, true)
+                end
+                if target and target:IsA("BasePart") then
+                    pcall(function() inst.PrimaryPart = target end)
+                end
+            elseif entry.kind == "WeldConstraint" or entry.kind == "JointInstance" then
+                local p0 = (type(props.part0Path) == "string") and pathToInst[props.part0Path] or nil
+                local p1 = (type(props.part1Path) == "string") and pathToInst[props.part1Path] or nil
+                if p0 and p0:IsA("BasePart") then pcall(function() inst.Part0 = p0 end) end
+                if p1 and p1:IsA("BasePart") then pcall(function() inst.Part1 = p1 end) end
+            elseif entry.kind == "AttachmentPair" then
+                local a0 = (type(props.attachment0Path) == "string") and pathToInst[props.attachment0Path] or nil
+                local a1 = (type(props.attachment1Path) == "string") and pathToInst[props.attachment1Path] or nil
+                if a0 and a0:IsA("Attachment") then pcall(function() inst.Attachment0 = a0 end) end
+                if a1 and a1:IsA("Attachment") then pcall(function() inst.Attachment1 = a1 end) end
+            end
+        end
+    end
+
     task.spawn(function()
         local queue = { { node = payload.tree, parent = parent, depth = 0, isRoot = true } }
         local head = 1
@@ -1000,11 +1134,15 @@ function MapJsonEngine.BuildChunkedAsync(jsonString, opts)
                 if builtCount >= maxNodes then skippedCount += 1; head += 1; continue end
                 local item = queue[head]; head += 1; inChunk += 1
                 local node = item.node
-                local clsName = (type(node.className) == "string") and node.className or "Folder"
-                local inst = createFallback(clsName)
+                local inst = createInstanceForNode(node)
                 if not inst then skippedCount += 1; continue end
 
+                local clsName = (type(node.className) == "string") and node.className or "Folder"
                 inst.Name = (type(node.name) == "string" and #node.name > 0) and node.name or clsName
+                if type(node.path) == "string" then
+                    pathToInst[node.path] = inst
+                end
+
                 applyProps(inst, node.props)
 
                 if type(node.attributes) == "table" then
@@ -1036,6 +1174,8 @@ function MapJsonEngine.BuildChunkedAsync(jsonString, opts)
             for _, entry in ipairs(pendingParents) do entry.inst.Parent = entry.parent end
             if head <= #queue and builtCount < maxNodes then yieldStep() end
         end
+
+        resolveDeferredLinks()
 
         stats.builtCount = builtCount
         stats.skippedCount = skippedCount
@@ -1360,6 +1500,6 @@ task.spawn(function()
 end)
 
 togglePanel(false)
-print("[IKYY Studio] Full Props Clone Panel " .. VERSION .. " loaded!")
+print("[IKYY Studio] Full Build & All-Props Panel " .. VERSION .. " loaded!")
 return MapJsonEngine
 -- ====by ikyy
