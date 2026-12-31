@@ -1,4 +1,4 @@
--- ==== SCRIPT IMPOORT by ikyy v3.1 (CLONE WS + List File IMPORT/HAPUS + Save-to-File & Full Build Props)
+-- ==== SCRIPT IMPOORT by ikyy v3.2 (CLONE WS + List File IMPORT/HAPUS + Exact Parity Build)
 
 if not game:IsLoaded() then
     game.Loaded:Wait()
@@ -55,12 +55,12 @@ local CoreDest = (pcall(function() return CoreGui.Name end) and CoreGui)
     or LocalPlayer:WaitForChild("PlayerGui")
 
 local COPY_DIR = "IKYY_Copies"
-local VERSION  = "v3.1-FULL-SAVE-IMPORT-PROPS"
+local VERSION  = "v3.2-EXACT-PARITY"
 
 local totalLoaded = 0
 
 -- ════════════════════════════════
---   CLIENT COPY, JSON SAVE-TO-FILE & FULL CHUNKED BUILD ENGINE (v3.1)
+--   CLIENT COPY, JSON SAVE-TO-FILE & EXACT PARITY BUILD ENGINE (v3.2)
 -- ════════════════════════════════
 local MapJsonEngine = {}
 
@@ -595,7 +595,7 @@ function MapJsonEngine.Export(root, opts)
     local placeName = getPlaceTitle()
     local payload = {
         meta = {
-            version = "v3.1",
+            version = "v3.2",
             mode = modeTag,
             exportedAtUtc = os.date("!%Y-%m-%dT%H:%M:%SZ"),
             placeId = game.PlaceId,
@@ -782,7 +782,7 @@ function MapJsonEngine.CloneWorkspaceToFileAsync(sourceRoot, opts)
             maxDepth = 50,
             maxNodes = opts.maxNodes or 25000,
             includeCharacters = includeCharacters,
-            mode = "client_clone_snapshot_v3_1",
+            mode = "client_clone_snapshot_v3_2",
         })
         pcall(function() staging:Destroy() end)
 
@@ -801,7 +801,7 @@ function MapJsonEngine.CloneWorkspaceToFileAsync(sourceRoot, opts)
             if okRe and type(reJson) == "string" then jsonStr = reJson end
         end
 
-        local _, savedPath, entry = MapJsonEngine.SaveAutoCopy(jsonStr, payload, "CLONE_V3_1")
+        local _, savedPath, entry = MapJsonEngine.SaveAutoCopy(jsonStr, payload, "CLONE_V3_2")
         stats.savedPath = savedPath
         stats.entry = entry
         stats.jsonStr = jsonStr
@@ -830,11 +830,19 @@ function MapJsonEngine.BuildChunkedAsync(jsonString, opts)
     local yieldMode = opts.yieldMode or "task.wait"
     local anchorAll = (opts.anchorAllParts ~= false)
 
-    local builtCount, skippedCount, chunkCount = 0, 0, 0
+    local builtCount, skippedCount, chunkCount, fallbackCount, missingLinkCount = 0, 0, 0, 0, 0
     local createdRoots = {}
     local pathToInst = {}
     local deferredLinks = {}
-    local stats = { roots = createdRoots, builtCount = 0, skippedCount = 0, chunkCount = 0 }
+    local deferredPivots = {}
+    local stats = {
+        roots = createdRoots,
+        builtCount = 0,
+        skippedCount = 0,
+        chunkCount = 0,
+        fallbackCount = 0,
+        missingLinkCount = 0,
+    }
     local done = false
     local doneEvent = Instance.new("BindableEvent")
 
@@ -877,6 +885,7 @@ function MapJsonEngine.BuildChunkedAsync(jsonString, opts)
         if className == "MeshPart" or className == "UnionOperation" or className == "PartOperation" or className == "WedgePart" or className == "CornerWedgePart" then
             local part = Instance.new("Part")
             part:SetAttribute("OriginalClassName", className)
+            fallbackCount += 1
             if className == "MeshPart" and type(props.meshId) == "string" and props.meshId ~= "" then
                 local sm = Instance.new("SpecialMesh")
                 sm.MeshType = Enum.MeshType.FileMesh
@@ -889,7 +898,7 @@ function MapJsonEngine.BuildChunkedAsync(jsonString, opts)
         return nil
     end
 
-    local function applyProps(inst, props)
+    local function applyProps(inst, props, postSyncList)
         if type(props) ~= "table" then return end
         if inst:IsA("BasePart") then
             local sz = parseVector3(props.size); if sz then inst.Size = sz end
@@ -913,11 +922,17 @@ function MapJsonEngine.BuildChunkedAsync(jsonString, opts)
             end
             inst.Anchored = anchorAll and true or (props.anchored == true)
             if inst:IsA("Part") and type(props.shape) == "string" then pcall(function() inst.Shape = Enum.PartType[props.shape] end) end
-            local cf = parseCFrame(props.cframe, origin); if cf then inst.CFrame = cf end
+            local cf = parseCFrame(props.cframe, origin)
+            if cf then
+                inst.CFrame = cf
+                if postSyncList then
+                    table.insert(postSyncList, { inst = inst, cframe = cf, size = sz, props = props })
+                end
+            end
         elseif inst:IsA("Model") then
-            local pv = parseCFrame(props.pivot, origin)
-            if pv then pcall(function() inst:PivotTo(pv) end) end
-            if type(props.scale) == "number" then pcall(function() inst:ScaleTo(props.scale) end) end
+            if type(props.pivot) == "table" then
+                table.insert(deferredPivots, { inst = inst, props = props })
+            end
             if type(props.levelOfDetail) == "string" then pcall(function() inst.LevelOfDetail = Enum.ModelLevelOfDetail[props.levelOfDetail] end) end
             if type(props.primaryPartPath) == "string" or type(props.primaryPartName) == "string" then
                 table.insert(deferredLinks, { inst = inst, kind = "Model", props = props })
@@ -950,7 +965,7 @@ function MapJsonEngine.BuildChunkedAsync(jsonString, opts)
             local off = parseVector3(props.offset); if off then inst.Offset = off end
             local vc = parseVector3(props.vertexColor); if vc then inst.VertexColor = vc end
         elseif inst:IsA("Attachment") then
-            local cf = parseCFrame(props.cframe, origin); if cf then inst.CFrame = cf end
+            local cf = parseCFrame(props.cframe, CFrame.identity); if cf then inst.CFrame = cf end
             if type(props.visible) == "boolean" then pcall(function() inst.Visible = props.visible end) end
         elseif inst:IsA("WeldConstraint") then
             if type(props.enabled) == "boolean" then inst.Enabled = props.enabled end
@@ -1106,17 +1121,26 @@ function MapJsonEngine.BuildChunkedAsync(jsonString, opts)
                 end
                 if target and target:IsA("BasePart") then
                     pcall(function() inst.PrimaryPart = target end)
+                else
+                    missingLinkCount += 1
                 end
             elseif entry.kind == "WeldConstraint" or entry.kind == "JointInstance" then
                 local p0 = (type(props.part0Path) == "string") and pathToInst[props.part0Path] or nil
                 local p1 = (type(props.part1Path) == "string") and pathToInst[props.part1Path] or nil
-                if p0 and p0:IsA("BasePart") then pcall(function() inst.Part0 = p0 end) end
-                if p1 and p1:IsA("BasePart") then pcall(function() inst.Part1 = p1 end) end
+                if p0 and p0:IsA("BasePart") then pcall(function() inst.Part0 = p0 end) else missingLinkCount += 1 end
+                if p1 and p1:IsA("BasePart") then pcall(function() inst.Part1 = p1 end) else missingLinkCount += 1 end
             elseif entry.kind == "AttachmentPair" then
                 local a0 = (type(props.attachment0Path) == "string") and pathToInst[props.attachment0Path] or nil
                 local a1 = (type(props.attachment1Path) == "string") and pathToInst[props.attachment1Path] or nil
-                if a0 and a0:IsA("Attachment") then pcall(function() inst.Attachment0 = a0 end) end
-                if a1 and a1:IsA("Attachment") then pcall(function() inst.Attachment1 = a1 end) end
+                if a0 and a0:IsA("Attachment") then pcall(function() inst.Attachment0 = a0 end) else missingLinkCount += 1 end
+                if a1 and a1:IsA("Attachment") then pcall(function() inst.Attachment1 = a1 end) else missingLinkCount += 1 end
+            end
+        end
+
+        for _, entry in ipairs(deferredPivots) do
+            local pv = parseCFrame(entry.props.pivot, origin)
+            if pv and not entry.inst.PrimaryPart then
+                pcall(function() entry.inst:PivotTo(pv) end)
             end
         end
     end
@@ -1130,6 +1154,7 @@ function MapJsonEngine.BuildChunkedAsync(jsonString, opts)
             chunkCount += 1
             local inChunk = 0
             local pendingParents = {}
+            local postSyncList = {}
 
             while head <= #queue and inChunk < chunkSize do
                 if builtCount >= maxNodes then skippedCount += 1; head += 1; continue end
@@ -1144,7 +1169,7 @@ function MapJsonEngine.BuildChunkedAsync(jsonString, opts)
                     pathToInst[node.path] = inst
                 end
 
-                applyProps(inst, node.props)
+                applyProps(inst, node.props, postSyncList)
 
                 if type(node.attributes) == "table" then
                     for k, v in pairs(node.attributes) do
@@ -1173,6 +1198,18 @@ function MapJsonEngine.BuildChunkedAsync(jsonString, opts)
             end
 
             for _, entry in ipairs(pendingParents) do entry.inst.Parent = entry.parent end
+            for _, sync in ipairs(postSyncList) do
+                local inst = sync.inst
+                if sync.size and inst:IsA("BasePart") then
+                    pcall(function() inst.Size = sync.size end)
+                end
+                if sync.cframe and inst:IsA("BasePart") then
+                    inst.CFrame = sync.cframe
+                end
+                if inst:IsA("MeshPart") and type(sync.props.textureId) == "string" and sync.props.textureId ~= "" then
+                    pcall(function() inst.TextureID = sync.props.textureId end)
+                end
+            end
             if head <= #queue and builtCount < maxNodes then yieldStep() end
         end
 
@@ -1181,6 +1218,8 @@ function MapJsonEngine.BuildChunkedAsync(jsonString, opts)
         stats.builtCount = builtCount
         stats.skippedCount = skippedCount
         stats.chunkCount = chunkCount
+        stats.fallbackCount = fallbackCount
+        stats.missingLinkCount = missingLinkCount
         done = true
         doneEvent:Fire(stats)
     end)
@@ -1356,11 +1395,12 @@ local function importEntry(entry)
         end
 
         local outFolder = Instance.new("Folder")
-        outFolder.Name = "IKYY_Imported_v3_1_" .. tostring(game.PlaceId)
+        outFolder.Name = "IKYY_Imported_v3_2_" .. tostring(game.PlaceId)
         outFolder.Parent = workspace
 
         local job, err = MapJsonEngine.BuildChunkedAsync(rawJson, {
             parent = outFolder,
+            originCFrame = CFrame.identity,
             chunkSize = 200,
             yieldDelay = 0.02,
             yieldMode = "task.wait",
@@ -1375,7 +1415,14 @@ local function importEntry(entry)
         local stats = job.Wait()
         finalizeFolder(outFolder)
         totalLoaded += stats.builtCount
-        print("[IKYY] Import v3.1 OK: " .. entry.placeName .. " (" .. stats.builtCount .. " node)")
+        print(string.format(
+            "[IKYY] Import v3.2 OK: %s (built=%d, skip=%d, fallback=%d, missingLink=%d)",
+            entry.placeName,
+            stats.builtCount,
+            stats.skippedCount,
+            stats.fallbackCount,
+            stats.missingLinkCount
+        ))
         busy = false
     end)
 end
@@ -1440,7 +1487,7 @@ cloneBtn.MouseButton1Click:Connect(function()
             selectedEntry = stats.entry
             totalLoaded += stats.clonedCount
             refreshList()
-            print(string.format("[IKYY] Clone v3.1 saved: %s (cloned=%d, skip=%d)", tostring(stats.savedPath), stats.clonedCount, stats.skippedCount))
+            print(string.format("[IKYY] Clone v3.2 saved: %s (cloned=%d, skip=%d)", tostring(stats.savedPath), stats.clonedCount, stats.skippedCount))
         end
         busy = false
     end)
