@@ -56,7 +56,7 @@ local CoreDest = (pcall(function() return CoreGui.Name end) and CoreGui)
     or LocalPlayer:WaitForChild("PlayerGui")
 
 local COPY_DIR = "IKYY_Copies"
-local VERSION  = "v21.1-CROSSGAME-FULL"
+local VERSION  = "v21.2-PROPS-FULL"
 
 _G.MA_IMPORTER_SOURCES = _G.MA_IMPORTER_SOURCES or {}
 
@@ -594,6 +594,7 @@ function MapJsonEngine.BuildChunkedAsync(jsonString, opts)
     local cancelled, done = false, false
     local builtCount, skippedCount, chunkCount = 0, 0, 0
     local createdRoots = {}
+    local pendingPrimaryParts = {}
     local stats = { roots = createdRoots, builtCount = 0, skippedCount = 0, totalEstimated = totalEst, chunkCount = 0, cancelled = false }
     local doneEvent = Instance.new("BindableEvent")
 
@@ -637,6 +638,9 @@ function MapJsonEngine.BuildChunkedAsync(jsonString, opts)
             local pv = parseCFrame(props.pivot, origin)
             if pv then pcall(function() inst:PivotTo(pv) end) end
             if type(props.scale) == "number" then pcall(function() inst:ScaleTo(props.scale) end) end
+            if type(props.primaryPartName) == "string" and props.primaryPartName ~= "" then
+                table.insert(pendingPrimaryParts, { model = inst, partName = props.primaryPartName })
+            end
         elseif inst:IsA("Light") then
             if type(props.enabled) == "boolean" then inst.Enabled = props.enabled end
             local col = parseColor3(props.color); if col then inst.Color = col end
@@ -665,6 +669,7 @@ function MapJsonEngine.BuildChunkedAsync(jsonString, opts)
             if type(props.volume) == "number" then inst.Volume = props.volume end
             if type(props.playbackSpeed) == "number" then inst.PlaybackSpeed = props.playbackSpeed end
             if type(props.looped) == "boolean" then inst.Looped = props.looped end
+            if type(props.rollOffMaxDistance) == "number" then pcall(function() inst.RollOffMaxDistance = props.rollOffMaxDistance end) end
         elseif inst:IsA("ValueBase") and props.value ~= nil then
             local v = props.value
             if type(v) == "table" and v.x then v = parseVector3(v) or v
@@ -723,6 +728,13 @@ function MapJsonEngine.BuildChunkedAsync(jsonString, opts)
             for _, entry in ipairs(pendingParents) do entry.inst.Parent = entry.parent end
             if opts.onProgress then pcall(opts.onProgress, builtCount, skippedCount, totalEst, chunkCount) end
             if head <= #queue and not cancelled and builtCount < maxNodes then yieldStep() end
+        end
+
+        for _, entry in ipairs(pendingPrimaryParts) do
+            local pp = entry.model:FindFirstChild(entry.partName, true)
+            if pp and pp:IsA("BasePart") then
+                pcall(function() entry.model.PrimaryPart = pp end)
+            end
         end
 
         if cancelled and cleanupOnCancel then
@@ -867,14 +879,14 @@ searchBox.ZIndex = 18; searchBox.Parent = Panel; corner(searchBox, 6); stroke(se
 local copyBtn   = mkBtn(Panel, "COPY",   UDim2.new(0, 98, 0, 28), UDim2.new(0, 232, 0, 36), C.btnWhite, C.txt0, 9)
 local importBtn = mkBtn(Panel, "IMPORT", UDim2.new(0, 98, 0, 28), UDim2.new(1, -110, 0, 36), C.btnWhite, C.txt0, 9)
 
--- Baris 2: Extra util (CLONE WS | EXPORT JSON | LOAD FILE | PASTE | CLEAR)
+-- Baris 2: Extra util
 local cloneBtn    = mkBtn(Panel, "CLONE WS",  UDim2.new(0, 78, 0, 24), UDim2.new(0, 12,  0, 69), C.btnWhite, C.txt0, 8)
 local exportBtn   = mkBtn(Panel, "EXPORT",    UDim2.new(0, 74, 0, 24), UDim2.new(0, 95,  0, 69), C.btnWhite, C.txt0, 8)
 local loadFileBtn = mkBtn(Panel, "LOAD FILE", UDim2.new(0, 80, 0, 24), UDim2.new(0, 174, 0, 69), C.btnWhite, C.txt0, 8)
 local pasteBtn    = mkBtn(Panel, "PASTE",     UDim2.new(0, 66, 0, 24), UDim2.new(0, 259, 0, 69), C.btnWhite, C.txt0, 8)
 local clearBtn    = mkBtn(Panel, "CLEAR",     UDim2.new(0, 97, 0, 24), UDim2.new(1, -109, 0, 69), C.bg3,      C.txt0, 8)
 
--- Console List File (contoh list: namaplace    import)
+-- Console List File
 local listHeader = Instance.new("TextLabel")
 listHeader.Size = UDim2.new(1, -24, 0, 18); listHeader.Position = UDim2.new(0, 12, 0, 98)
 listHeader.BackgroundTransparency = 1; listHeader.Text = "CONSOLE LIST FILE (Auto-save: " .. COPY_DIR .. ")"
@@ -987,12 +999,8 @@ local function refreshList()
                     outFolder.Parent = workspace
 
                     local job, err = MapJsonEngine.BuildChunkedAsync(rawJson, {
-                        parent = outFolder,
-                        chunkSize = 200,
-                        yieldDelay = 0.02,
-                        yieldMode = "task.wait",
-                        anchorAllParts = true,
-                        cleanupOnCancel = true,
+                        parent = outFolder, chunkSize = 200, yieldDelay = 0.02, yieldMode = "task.wait",
+                        anchorAllParts = true, cleanupOnCancel = true,
                         onProgress = function(built, skipped, totalEst, chunkIdx)
                             barFill.Size = UDim2.new(math.clamp(built / math.max(1, totalEst), 0, 1), 0, 1, 0)
                             loopLbl.Text = string.format("Loop #%d: %d/%d (skip %d)", chunkIdx, built, totalEst, skipped)
@@ -1104,7 +1112,7 @@ exportBtn.MouseButton1Click:Connect(function()
     if busy then return end
     busy = true; loopLbl.Text = "Loop: export JSON..."
     task.spawn(function()
-        local ok, jsonStr, payload = MapJsonEngine.Export(workspace, { maxDepth = 50, maxNodes = 25000 })
+        local ok, jsonStr = MapJsonEngine.Export(workspace, { maxDepth = 50, maxNodes = 25000 })
         if ok then
             rawJsonBuffer = jsonStr
             if setclipboard then pcall(setclipboard, jsonStr) end
@@ -1182,7 +1190,7 @@ Panel.InputChanged:Connect(function(i)
     end
 end)
 Panel.InputEnded:Connect(function(i)
-    if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 then drag = false end
+    if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType.MouseButton1 then drag = false end
 end)
 
 -- Studio Lite Hooks
