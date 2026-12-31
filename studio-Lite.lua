@@ -1,4 +1,4 @@
--- ==== SCRIPT IMPOORT by ikyy v3 (CLONE WS + List File IMPORT/HAPUS + Full Export & Build)
+-- ==== SCRIPT IMPOORT by ikyy v3.1 (CLONE WS + List File IMPORT/HAPUS + Save-to-File & Full Build Props)
 
 if not game:IsLoaded() then
     game.Loaded:Wait()
@@ -55,12 +55,12 @@ local CoreDest = (pcall(function() return CoreGui.Name end) and CoreGui)
     or LocalPlayer:WaitForChild("PlayerGui")
 
 local COPY_DIR = "IKYY_Copies"
-local VERSION  = "v3.0-FULL-CLONE-BUILD"
+local VERSION  = "v3.1-FULL-SAVE-IMPORT-PROPS"
 
 local totalLoaded = 0
 
 -- ════════════════════════════════
---   CLIENT COPY, JSON EXPORT & FULL CHUNKED REBUILD ENGINE (v3)
+--   CLIENT COPY, JSON SAVE-TO-FILE & FULL CHUNKED BUILD ENGINE (v3.1)
 -- ════════════════════════════════
 local MapJsonEngine = {}
 
@@ -595,7 +595,7 @@ function MapJsonEngine.Export(root, opts)
     local placeName = getPlaceTitle()
     local payload = {
         meta = {
-            version = "v3",
+            version = "v3.1",
             mode = modeTag,
             exportedAtUtc = os.date("!%Y-%m-%dT%H:%M:%SZ"),
             placeId = game.PlaceId,
@@ -782,7 +782,7 @@ function MapJsonEngine.CloneWorkspaceToFileAsync(sourceRoot, opts)
             maxDepth = 50,
             maxNodes = opts.maxNodes or 25000,
             includeCharacters = includeCharacters,
-            mode = "client_clone_snapshot_v3",
+            mode = "client_clone_snapshot_v3_1",
         })
         pcall(function() staging:Destroy() end)
 
@@ -801,7 +801,7 @@ function MapJsonEngine.CloneWorkspaceToFileAsync(sourceRoot, opts)
             if okRe and type(reJson) == "string" then jsonStr = reJson end
         end
 
-        local _, savedPath, entry = MapJsonEngine.SaveAutoCopy(jsonStr, payload, "CLONE_V3")
+        local _, savedPath, entry = MapJsonEngine.SaveAutoCopy(jsonStr, payload, "CLONE_V3_1")
         stats.savedPath = savedPath
         stats.entry = entry
         stats.jsonStr = jsonStr
@@ -1356,7 +1356,7 @@ local function importEntry(entry)
         end
 
         local outFolder = Instance.new("Folder")
-        outFolder.Name = "IKYY_Imported_v3_" .. tostring(game.PlaceId)
+        outFolder.Name = "IKYY_Imported_v3_1_" .. tostring(game.PlaceId)
         outFolder.Parent = workspace
 
         local job, err = MapJsonEngine.BuildChunkedAsync(rawJson, {
@@ -1375,7 +1375,7 @@ local function importEntry(entry)
         local stats = job.Wait()
         finalizeFolder(outFolder)
         totalLoaded += stats.builtCount
-        print("[IKYY] Import v3 OK: " .. entry.placeName .. " (" .. stats.builtCount .. " node)")
+        print("[IKYY] Import v3.1 OK: " .. entry.placeName .. " (" .. stats.builtCount .. " node)")
         busy = false
     end)
 end
@@ -1440,7 +1440,7 @@ cloneBtn.MouseButton1Click:Connect(function()
             selectedEntry = stats.entry
             totalLoaded += stats.clonedCount
             refreshList()
-            print(string.format("[IKYY] Clone v3 saved: %s (cloned=%d, skip=%d)", tostring(stats.savedPath), stats.clonedCount, stats.skippedCount))
+            print(string.format("[IKYY] Clone v3.1 saved: %s (cloned=%d, skip=%d)", tostring(stats.savedPath), stats.clonedCount, stats.skippedCount))
         end
         busy = false
     end)
