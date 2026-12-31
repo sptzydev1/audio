@@ -1,4 +1,4 @@
--- ==== SCRIPT IMPOORT by ikyy v3.3 (CLONE WS + List File IMPORT/HAPUS + Exact Parity Build)
+-- ==== SCRIPT IMPOORT by ikyy v3.4 (CLONE WS + List File IMPORT/HAPUS + Clean Parity Build)
 
 if not game:IsLoaded() then
     game.Loaded:Wait()
@@ -55,12 +55,12 @@ local CoreDest = (pcall(function() return CoreGui.Name end) and CoreGui)
     or LocalPlayer:WaitForChild("PlayerGui")
 
 local COPY_DIR = "IKYY_Copies"
-local VERSION  = "v3.3-EXACT-PARITY"
+local VERSION  = "v3.4-CLEAN-PARITY"
 
 local totalLoaded = 0
 
 -- ════════════════════════════════
---   CLIENT COPY, JSON SAVE-TO-FILE & EXACT PARITY BUILD ENGINE (v3.3)
+--   CLIENT COPY, JSON SAVE-TO-FILE & CLEAN PARITY BUILD ENGINE (v3.4)
 -- ════════════════════════════════
 local MapJsonEngine = {}
 
@@ -595,7 +595,7 @@ function MapJsonEngine.Export(root, opts)
     local placeName = getPlaceTitle()
     local payload = {
         meta = {
-            version = "v3.3",
+            version = "v3.4",
             mode = modeTag,
             exportedAtUtc = os.date("!%Y-%m-%dT%H:%M:%SZ"),
             placeId = game.PlaceId,
@@ -734,14 +734,18 @@ function MapJsonEngine.CloneWorkspaceToFileAsync(sourceRoot, opts)
     local chunkSize = math.max(1, opts.chunkSize or 120)
     local yieldDelay = math.max(0, opts.yieldDelay or 0.02)
     local includeCharacters = opts.includeCharacters == true
+    local skipDefaultBase = (opts.skipDefaultBase ~= false)
 
     local staging = Instance.new("Folder")
     staging.Name = "IKYY_CloneStaging"
 
     local candidates = {}
     for _, ch in ipairs(sourceRoot:GetChildren()) do
+        local isImportedFolder = ch.Name:match("^IKYY_Imported_") ~= nil
+        local isDefaultBase = skipDefaultBase and (ch.Name == "Baseplate" or ch.Name == "Pelat dasar")
         if not SKIP_CLIENT_CLASSES[ch.ClassName]
-            and ch.Name ~= "IKYY_Imported_v3_3_" .. tostring(game.PlaceId)
+            and not isImportedFolder
+            and not isDefaultBase
             and (includeCharacters or not isPlayerCharacter(ch)) then
             table.insert(candidates, ch)
         end
@@ -784,7 +788,7 @@ function MapJsonEngine.CloneWorkspaceToFileAsync(sourceRoot, opts)
             maxDepth = 50,
             maxNodes = opts.maxNodes or 25000,
             includeCharacters = includeCharacters,
-            mode = "client_clone_snapshot_v3_3",
+            mode = "client_clone_snapshot_v3_4",
         })
         pcall(function() staging:Destroy() end)
 
@@ -803,7 +807,7 @@ function MapJsonEngine.CloneWorkspaceToFileAsync(sourceRoot, opts)
             if okRe and type(reJson) == "string" then jsonStr = reJson end
         end
 
-        local _, savedPath, entry = MapJsonEngine.SaveAutoCopy(jsonStr, payload, "CLONE_V3_3")
+        local _, savedPath, entry = MapJsonEngine.SaveAutoCopy(jsonStr, payload, "CLONE_V3_4")
         stats.savedPath = savedPath
         stats.entry = entry
         stats.jsonStr = jsonStr
@@ -1212,14 +1216,17 @@ function MapJsonEngine.BuildChunkedAsync(jsonString, opts)
             for _, entry in ipairs(pendingParents) do entry.inst.Parent = entry.parent end
             for _, sync in ipairs(postSyncList) do
                 local inst = sync.inst
-                if sync.size and inst:IsA("BasePart") then
-                    pcall(function() inst.Size = sync.size end)
-                end
-                if sync.cframe and inst:IsA("BasePart") then
-                    inst.CFrame = sync.cframe
-                end
-                if inst:IsA("MeshPart") and type(sync.props.textureId) == "string" and sync.props.textureId ~= "" then
-                    pcall(function() inst.TextureID = sync.props.textureId end)
+                local p = sync.props
+                if inst:IsA("BasePart") then
+                    if sync.size then pcall(function() inst.Size = sync.size end) end
+                    if type(p.material) == "string" then pcall(function() inst.Material = Enum.Material[p.material] end) end
+                    if type(p.materialVariant) == "string" and p.materialVariant ~= "" then pcall(function() inst.MaterialVariant = p.materialVariant end) end
+                    if type(p.reflectance) == "number" then pcall(function() inst.Reflectance = p.reflectance end) end
+                    if type(p.castShadow) == "boolean" then pcall(function() inst.CastShadow = p.castShadow end) end
+                    if sync.cframe then inst.CFrame = sync.cframe end
+                    if inst:IsA("MeshPart") and type(p.textureId) == "string" and p.textureId ~= "" then
+                        pcall(function() inst.TextureID = p.textureId end)
+                    end
                 end
             end
             if head <= #queue and builtCount < maxNodes then yieldStep() end
@@ -1407,7 +1414,7 @@ local function importEntry(entry)
         end
 
         local outFolder = Instance.new("Folder")
-        outFolder.Name = "IKYY_Imported_v3_3_" .. tostring(game.PlaceId)
+        outFolder.Name = "IKYY_Imported_v3_4_" .. tostring(game.PlaceId)
         outFolder.Parent = workspace
 
         local job, err = MapJsonEngine.BuildChunkedAsync(rawJson, {
@@ -1429,7 +1436,7 @@ local function importEntry(entry)
         finalizeFolder(outFolder)
         totalLoaded += stats.builtCount
         print(string.format(
-            "[IKYY] Import v3.3 OK: %s (built=%d, skip=%d, fallback=%d, missingLink=%d)",
+            "[IKYY] Import v3.4 OK: %s (built=%d, skip=%d, fallback=%d, missingLink=%d)",
             entry.placeName,
             stats.builtCount,
             stats.skippedCount,
@@ -1491,6 +1498,7 @@ cloneBtn.MouseButton1Click:Connect(function()
         yieldDelay = 0.02,
         maxNodes = 25000,
         includeCharacters = false,
+        skipDefaultBase = true,
     })
     task.spawn(function()
         local stats = job.Wait()
@@ -1500,7 +1508,7 @@ cloneBtn.MouseButton1Click:Connect(function()
             selectedEntry = stats.entry
             totalLoaded += stats.clonedCount
             refreshList()
-            print(string.format("[IKYY] Clone v3.3 saved: %s (cloned=%d, skip=%d)", tostring(stats.savedPath), stats.clonedCount, stats.skippedCount))
+            print(string.format("[IKYY] Clone v3.4 saved: %s (cloned=%d, skip=%d)", tostring(stats.savedPath), stats.clonedCount, stats.skippedCount))
         end
         busy = false
     end)
