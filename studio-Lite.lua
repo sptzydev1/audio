@@ -1,4 +1,4 @@
--- ==== SCRIPT IMPOORT by ikyy PAKE INI (JSON Export & Chunked Rebuild Panel)
+-- ==== SCRIPT IMPOORT by ikyy PAKE INI (Client Workspace Copy + JSON Export/Load/Paste & Chunked Rebuild)
 
 if not game:IsLoaded() then
     game.Loaded:Wait()
@@ -27,10 +27,10 @@ local function getFn(name)
     return nil
 end
 
-local listfiles = getFn("listfiles")
-local isfolder  = getFn("isfolder")
-local readfile  = getFn("readfile")
-local writefile = getFn("writefile")
+local readfile     = getFn("readfile")
+local isfile       = getFn("isfile")
+local writefile    = getFn("writefile")
+local getclipboard = getFn("getclipboard")
 
 local Players           = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -49,7 +49,7 @@ end
 
 local CoreDest = (pcall(function() return CoreGui.Name end) and CoreGui)
     or LocalPlayer:WaitForChild("PlayerGui")
-local VERSION = "v20.4-JSON-PANEL"
+local VERSION = "v20.6-FULL-JSON"
 
 _G.MA_IMPORTER_SOURCES = _G.MA_IMPORTER_SOURCES or {}
 
@@ -57,26 +57,12 @@ _G.MA_IMPORTER_SOURCES = _G.MA_IMPORTER_SOURCES or {}
 --   SOURCE SANITIZER & REWRITER
 -- ════════════════════════════════
 local HTML_ENTITIES = {
-    ["&lt;"] = "<",
-    ["&gt;"] = ">",
-    ["&quot;"] = '"',
-    ["&apos;"] = "'",
-    ["&amp;"] = "&",
+    ["&lt;"] = "<", ["&gt;"] = ">", ["&quot;"] = '"', ["&apos;"] = "'", ["&amp;"] = "&",
 }
 
 local function sanitizeSource(src)
-    if type(src) ~= "string" or src == "" then
-        return src
-    end
-
-    if src:find("<font", 1, true)
-        or src:find("<b>", 1, true)
-        or src:find("<br", 1, true)
-        or src:find("&lt;", 1, true)
-        or src:find("&gt;", 1, true)
-        or src:find("&amp;", 1, true)
-        or src:find("&#", 1, true)
-    then
+    if type(src) ~= "string" or src == "" then return src end
+    if src:find("<", 1, true) or src:find("&", 1, true) or src:find("&#", 1, true) then
         src = src:gsub("<br%s*/?>", "\n")
         src = src:gsub("<[^>]+>", "")
         src = src:gsub("&#[xX](%x+);", function(h)
@@ -88,46 +74,27 @@ local function sanitizeSource(src)
             return n and string.char(n) or ""
         end)
         src = src:gsub("&(%a+);", function(name)
-            local key = "&" .. name .. ";"
-            return HTML_ENTITIES[key] or key
+            return HTML_ENTITIES["&" .. name .. ";"] or ("&" .. name .. ";")
         end)
     end
-
-    src = src:gsub("\r\n", "\n")
-    src = src:gsub(string.char(0) .. "*$", "")
+    src = src:gsub("\r\n", "\n"):gsub(string.char(0) .. "*$", "")
     return src
 end
 
 local function rewriteSource(src, inst, mode)
     local cleaned = sanitizeSource(src)
-    if type(cleaned) ~= "string" then
-        return cleaned
-    end
-    if mode == "runtime" then
-        return cleaned
-    end
-
+    if type(cleaned) ~= "string" or mode == "runtime" then return cleaned end
     local name = (typeof(inst) == "Instance") and inst.Name or "Unknown"
     local cls  = (typeof(inst) == "Instance") and inst.ClassName or "Script"
-
-    if cleaned == "" then
-        return string.format("-- [IKYY Rewrite] %s (%s) kosong\n", cls, name)
-    end
-
+    if cleaned == "" then return string.format("-- [IKYY Rewrite] %s (%s) kosong\n", cls, name) end
     if not cleaned:find("^%-%-%s*%[IKYY Rewrite%]") then
         cleaned = string.format("-- [IKYY Rewrite] %s: %s\n%s", cls, name, cleaned)
     end
-
-    local maxLen = 150000
-    if #cleaned > maxLen then
-        cleaned = string.sub(cleaned, 1, maxLen)
-            .. "\n\n-- [IKYY Rewrite] Terpotong karena melebihi batas UI."
+    if #cleaned > 150000 then
+        cleaned = string.sub(cleaned, 1, 150000) .. "\n\n-- [IKYY Rewrite] Terpotong."
     end
     return cleaned
 end
-
-ENV.IKYY_SanitizeSource = sanitizeSource
-ENV.IKYY_RewriteSource  = rewriteSource
 
 -- ════════════════════════════════
 --   PALETTE (White & Soft Gray — IKYY Style)
@@ -139,7 +106,6 @@ local C = {
     bg3        = Color3.fromRGB(238, 238, 242),
     bg4        = Color3.fromRGB(230, 230, 236),
     border     = Color3.fromRGB(215, 215, 222),
-    borderHi   = Color3.fromRGB(190, 190, 200),
     borderGlow = Color3.fromRGB(220, 220, 228),
     btnWhite   = Color3.fromRGB(242, 242, 246),
     btnWhiteH  = Color3.fromRGB(228, 228, 235),
@@ -147,21 +113,25 @@ local C = {
     txt1       = Color3.fromRGB(25,  25,  25),
     txt2       = Color3.fromRGB(55,  55,  55),
     txt3       = Color3.fromRGB(90,  90,  90),
-    hiWhite    = Color3.fromRGB(255, 255, 255),
     ok         = Color3.fromRGB(20,  120, 70),
-    warn       = Color3.fromRGB(140, 95,  10),
 }
 
 local totalLoaded = 0
 
 -- ════════════════════════════════
---   JSON EXPORTER & CHUNKED LOADER ENGINE
+--   CLIENT COPY, JSON EXPORT & CHUNKED REBUILD ENGINE
 -- ════════════════════════════════
 local MapJsonEngine = {}
 
-local function vec3ToTable(v)
-    return { x = v.X, y = v.Y, z = v.Z }
-end
+local SKIP_CLIENT_CLASSES = {
+    Camera = true,
+    Terrain = true,
+    Script = true,
+    LocalScript = true,
+    ModuleScript = true,
+}
+
+local function vec3ToTable(v) return { x = v.X, y = v.Y, z = v.Z } end
 
 local function color3ToHex(c)
     return string.format(
@@ -221,53 +191,135 @@ local function parseCFrame(value, origin)
     return origin * cf
 end
 
+local function isPlayerCharacter(inst)
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr.Character and (inst == plr.Character or inst:IsDescendantOf(plr.Character)) then
+            return true
+        end
+    end
+    return false
+end
+
+local function safeGet(inst, prop)
+    local ok, val = pcall(function() return inst[prop] end)
+    return ok and val or nil
+end
+
+local function collectAssets(inst, assetSet)
+    local function scan(node)
+        if node:IsA("MeshPart") then
+            if node.MeshId ~= "" then assetSet[node.MeshId] = true end
+            if node.TextureID ~= "" then assetSet[node.TextureID] = true end
+        elseif node:IsA("Decal") or node:IsA("Texture") then
+            if node.Texture ~= "" then assetSet[node.Texture] = true end
+        elseif node:IsA("SpecialMesh") then
+            if node.MeshId ~= "" then assetSet[node.MeshId] = true end
+            if node.TextureId ~= "" then assetSet[node.TextureId] = true end
+        elseif node:IsA("UnionOperation") or node:IsA("PartOperation") then
+            local aid = safeGet(node, "AssetId")
+            if type(aid) == "string" and aid ~= "" then assetSet[aid] = true end
+        elseif node:IsA("Sound") then
+            if node.SoundId ~= "" then assetSet[node.SoundId] = true end
+        end
+        for _, ch in ipairs(node:GetChildren()) do scan(ch) end
+    end
+    scan(inst)
+end
+
+local function extractProps(inst)
+    local props = {}
+    if inst:IsA("BasePart") then
+        props.cframe = cframeToTable(inst.CFrame)
+        props.size = vec3ToTable(inst.Size)
+        props.color = color3ToHex(inst.Color)
+        props.material = inst.Material.Name
+        local mv = safeGet(inst, "MaterialVariant")
+        if type(mv) == "string" and mv ~= "" then props.materialVariant = mv end
+        props.transparency = inst.Transparency
+        props.reflectance = inst.Reflectance
+        props.anchored = inst.Anchored
+        props.canCollide = inst.CanCollide
+        props.canTouch = safeGet(inst, "CanTouch")
+        props.canQuery = safeGet(inst, "CanQuery")
+        props.castShadow = inst.CastShadow
+        if inst:IsA("MeshPart") then
+            props.meshId = inst.MeshId
+            props.textureId = inst.TextureID
+        elseif inst:IsA("Part") then
+            props.shape = inst.Shape.Name
+        elseif inst:IsA("UnionOperation") or inst:IsA("PartOperation") then
+            props.assetId = safeGet(inst, "AssetId")
+        end
+    elseif inst:IsA("Model") then
+        local okP, pivot = pcall(function() return inst:GetPivot() end)
+        if okP then props.pivot = cframeToTable(pivot) end
+        local scale = safeGet(inst, "Scale")
+        if type(scale) == "number" then props.scale = scale end
+        if inst.PrimaryPart then props.primaryPartName = inst.PrimaryPart.Name end
+    elseif inst:IsA("Light") then
+        props.enabled = inst.Enabled
+        props.color = color3ToHex(inst.Color)
+        props.brightness = inst.Brightness
+        if inst:IsA("PointLight") or inst:IsA("SpotLight") then props.range = inst.Range end
+        if inst:IsA("SpotLight") then props.angle = inst.Angle end
+    elseif inst:IsA("Decal") or inst:IsA("Texture") then
+        props.texture = inst.Texture
+        props.color3 = color3ToHex(inst.Color3)
+        props.transparency = inst.Transparency
+        props.face = inst.Face.Name
+        if inst:IsA("Texture") then
+            props.studsPerTileU = inst.StudsPerTileU
+            props.studsPerTileV = inst.StudsPerTileV
+        end
+    elseif inst:IsA("SpecialMesh") then
+        props.meshType = inst.MeshType.Name
+        props.meshId = inst.MeshId
+        props.textureId = inst.TextureId
+        props.scale = vec3ToTable(inst.Scale)
+        props.offset = vec3ToTable(inst.Offset)
+    elseif inst:IsA("Attachment") then
+        props.cframe = cframeToTable(inst.CFrame)
+    elseif inst:IsA("Sound") then
+        props.soundId = inst.SoundId
+        props.volume = inst.Volume
+        props.playbackSpeed = inst.PlaybackSpeed
+        props.looped = inst.Looped
+        props.rollOffMaxDistance = inst.RollOffMaxDistance
+    elseif inst:IsA("ValueBase") then
+        local val = safeGet(inst, "Value")
+        if val ~= nil then
+            local t = typeof(val)
+            if t == "Vector3" then props.value = vec3ToTable(val)
+            elseif t == "Color3" then props.value = color3ToHex(val)
+            else props.value = val end
+        end
+    end
+    return props
+end
+
 function MapJsonEngine.Export(root, opts)
     opts = opts or {}
-    local maxDepth = opts.maxDepth or 40
-    local maxNodes = opts.maxNodes or 15000
-    local counter = { count = 0, truncated = false }
-
-    local function extractProps(inst)
-        local props = {}
-        if inst:IsA("BasePart") then
-            props.cframe = cframeToTable(inst.CFrame)
-            props.size = vec3ToTable(inst.Size)
-            props.color = color3ToHex(inst.Color)
-            props.material = inst.Material.Name
-            props.transparency = inst.Transparency
-            props.anchored = inst.Anchored
-            props.canCollide = inst.CanCollide
-            props.castShadow = inst.CastShadow
-            if inst:IsA("MeshPart") then
-                props.meshId = inst.MeshId
-                props.textureId = inst.TextureID
-            elseif inst:IsA("Part") then
-                props.shape = inst.Shape.Name
-            end
-        elseif inst:IsA("Light") then
-            props.enabled = inst.Enabled
-            props.color = color3ToHex(inst.Color)
-            props.brightness = inst.Brightness
-            if inst:IsA("PointLight") or inst:IsA("SpotLight") then props.range = inst.Range end
-            if inst:IsA("SpotLight") then props.angle = inst.Angle end
-        elseif inst:IsA("ValueBase") then
-            local ok, val = pcall(function() return inst.Value end)
-            if ok then
-                local t = typeof(val)
-                if t == "Vector3" then props.value = vec3ToTable(val)
-                elseif t == "Color3" then props.value = color3ToHex(val)
-                else props.value = val end
-            end
-        end
-        return props
-    end
+    local maxDepth = opts.maxDepth or 50
+    local maxNodes = opts.maxNodes or 20000
+    local includeCharacters = opts.includeCharacters == true
+    local counter = { count = 0, skipped = 0, truncated = false }
+    local assetSet = {}
 
     local function serializeNode(inst, depth)
+        if SKIP_CLIENT_CLASSES[inst.ClassName] then
+            counter.skipped += 1
+            return nil
+        end
+        if not includeCharacters and isPlayerCharacter(inst) then
+            counter.skipped += 1
+            return nil
+        end
         if counter.count >= maxNodes then
             counter.truncated = true
             return nil
         end
         counter.count += 1
+        collectAssets(inst, assetSet)
 
         local node = {
             name = inst.Name,
@@ -276,9 +328,7 @@ function MapJsonEngine.Export(root, opts)
         }
 
         local okTags, tags = pcall(function() return inst:GetTags() end)
-        if okTags and type(tags) == "table" and #tags > 0 then
-            node.tags = tags
-        end
+        if okTags and type(tags) == "table" and #tags > 0 then node.tags = tags end
 
         local okAttrs, attrs = pcall(function() return inst:GetAttributes() end)
         if okAttrs and type(attrs) == "table" then
@@ -297,12 +347,17 @@ function MapJsonEngine.Export(root, opts)
             local children = {}
             for _, child in ipairs(inst:GetChildren()) do
                 local ser = serializeNode(child, depth + 1)
-                if ser then table.insert(children, ser) else break end
+                if ser then table.insert(children, ser) end
+                if counter.truncated then break end
             end
             if #children > 0 then node.children = children end
         end
         return node
     end
+
+    local assets = {}
+    for uri in pairs(assetSet) do table.insert(assets, uri) end
+    table.sort(assets)
 
     local payload = {
         meta = {
@@ -311,20 +366,103 @@ function MapJsonEngine.Export(root, opts)
             rootName = root.Name,
             rootClass = root.ClassName,
             nodeCount = 0,
+            skippedCount = 0,
             truncated = false,
+            assets = assets,
         },
         tree = serializeNode(root, 0),
     }
     payload.meta.nodeCount = counter.count
+    payload.meta.skippedCount = counter.skipped
     payload.meta.truncated = counter.truncated
 
-    local ok, jsonStr = pcall(function()
-        return HttpService:JSONEncode(payload)
-    end)
-    if not ok then
-        return false, tostring(jsonStr), counter
-    end
+    local ok, jsonStr = pcall(function() return HttpService:JSONEncode(payload) end)
+    if not ok then return false, tostring(jsonStr), counter end
     return true, jsonStr, counter
+end
+
+function MapJsonEngine.CloneWorkspaceChunkedAsync(sourceRoot, targetParent, opts)
+    opts = opts or {}
+    local chunkSize = math.max(1, opts.chunkSize or 120)
+    local yieldDelay = math.max(0, opts.yieldDelay or 0.02)
+    local origin = opts.originCFrame or CFrame.identity
+    local includeCharacters = opts.includeCharacters == true
+
+    local candidates = {}
+    for _, ch in ipairs(sourceRoot:GetChildren()) do
+        if not SKIP_CLIENT_CLASSES[ch.ClassName] and (includeCharacters or not isPlayerCharacter(ch)) then
+            table.insert(candidates, ch)
+        end
+    end
+
+    local cancelled, done = false, false
+    local clonedCount, skippedCount, chunkCount = 0, 0, 0
+    local stats = { clonedCount = 0, skippedCount = 0, chunkCount = 0, cancelled = false }
+    local doneEvent = Instance.new("BindableEvent")
+
+    task.spawn(function()
+        local i = 1
+        while i <= #candidates and not cancelled do
+            chunkCount += 1
+            local batch = {}
+            local last = math.min(i + chunkSize - 1, #candidates)
+
+            for k = i, last do
+                if cancelled then break end
+                local src = candidates[k]
+                local ok, clone = pcall(function() return src:Clone() end)
+                if ok and clone then
+                    for _, d in ipairs(clone:GetDescendants()) do
+                        if d:IsA("BasePart") then
+                            d.Anchored = true
+                        elseif d:IsA("Script") or d:IsA("LocalScript") then
+                            pcall(function() d.Disabled = true end)
+                        end
+                    end
+                    if clone:IsA("BasePart") then
+                        clone.Anchored = true
+                        clone.CFrame = origin * clone.CFrame
+                    elseif clone:IsA("Model") then
+                        local okP, pv = pcall(function() return clone:GetPivot() end)
+                        if okP then pcall(function() clone:PivotTo(origin * pv) end) end
+                    end
+                    table.insert(batch, clone)
+                    clonedCount += 1
+                else
+                    skippedCount += 1
+                end
+            end
+
+            for _, clone in ipairs(batch) do
+                clone.Parent = targetParent
+            end
+
+            if opts.onProgress then
+                pcall(opts.onProgress, clonedCount, skippedCount, #candidates, chunkCount)
+            end
+
+            i = last + 1
+            if i <= #candidates and not cancelled then
+                task.wait(yieldDelay)
+            end
+        end
+
+        stats.clonedCount = clonedCount
+        stats.skippedCount = skippedCount
+        stats.chunkCount = chunkCount
+        stats.cancelled = cancelled
+        done = true
+        doneEvent:Fire(stats)
+    end)
+
+    return {
+        Cancel = function() cancelled = true end,
+        IsDone = function() return done end,
+        Wait = function()
+            if not done then doneEvent.Event:Wait() end
+            return stats
+        end,
+    }
 end
 
 function MapJsonEngine.BuildChunkedAsync(jsonString, opts)
@@ -336,8 +474,8 @@ function MapJsonEngine.BuildChunkedAsync(jsonString, opts)
 
     local parent = opts.parent or workspace
     local origin = opts.originCFrame or CFrame.identity
-    local maxDepth = opts.maxDepth or 40
-    local maxNodes = opts.maxNodes or 15000
+    local maxDepth = opts.maxDepth or 50
+    local maxNodes = opts.maxNodes or 20000
     local chunkSize = math.max(1, opts.chunkSize or 200)
     local yieldDelay = math.max(0, opts.yieldDelay or 0.02)
     local yieldMode = opts.yieldMode or "task.wait"
@@ -381,20 +519,52 @@ function MapJsonEngine.BuildChunkedAsync(jsonString, opts)
             if type(props.material) == "string" then
                 pcall(function() inst.Material = Enum.Material[props.material] end)
             end
+            if type(props.materialVariant) == "string" and props.materialVariant ~= "" then
+                pcall(function() inst.MaterialVariant = props.materialVariant end)
+            end
             if type(props.transparency) == "number" then inst.Transparency = math.clamp(props.transparency, 0, 1) end
+            if type(props.reflectance) == "number" then inst.Reflectance = props.reflectance end
             if type(props.canCollide) == "boolean" then inst.CanCollide = props.canCollide end
+            if type(props.canTouch) == "boolean" then pcall(function() inst.CanTouch = props.canTouch end) end
+            if type(props.canQuery) == "boolean" then pcall(function() inst.CanQuery = props.canQuery end) end
             if type(props.castShadow) == "boolean" then inst.CastShadow = props.castShadow end
             inst.Anchored = anchorAll and true or (props.anchored == true)
             if inst:IsA("Part") and type(props.shape) == "string" then
                 pcall(function() inst.Shape = Enum.PartType[props.shape] end)
             end
             local cf = parseCFrame(props.cframe, origin); if cf then inst.CFrame = cf end
+        elseif inst:IsA("Model") then
+            local pv = parseCFrame(props.pivot, origin)
+            if pv then pcall(function() inst:PivotTo(pv) end) end
+            if type(props.scale) == "number" then pcall(function() inst:ScaleTo(props.scale) end) end
         elseif inst:IsA("Light") then
             if type(props.enabled) == "boolean" then inst.Enabled = props.enabled end
             local col = parseColor3(props.color); if col then inst.Color = col end
             if type(props.brightness) == "number" then inst.Brightness = props.brightness end
             if (inst:IsA("PointLight") or inst:IsA("SpotLight")) and type(props.range) == "number" then inst.Range = props.range end
             if inst:IsA("SpotLight") and type(props.angle) == "number" then inst.Angle = props.angle end
+        elseif inst:IsA("Decal") or inst:IsA("Texture") then
+            if type(props.texture) == "string" then inst.Texture = props.texture end
+            local col = parseColor3(props.color3); if col then inst.Color3 = col end
+            if type(props.transparency) == "number" then inst.Transparency = props.transparency end
+            if type(props.face) == "string" then pcall(function() inst.Face = Enum.NormalId[props.face] end) end
+            if inst:IsA("Texture") then
+                if type(props.studsPerTileU) == "number" then inst.StudsPerTileU = props.studsPerTileU end
+                if type(props.studsPerTileV) == "number" then inst.StudsPerTileV = props.studsPerTileV end
+            end
+        elseif inst:IsA("SpecialMesh") then
+            if type(props.meshType) == "string" then pcall(function() inst.MeshType = Enum.MeshType[props.meshType] end) end
+            if type(props.meshId) == "string" then inst.MeshId = props.meshId end
+            if type(props.textureId) == "string" then inst.TextureId = props.textureId end
+            local sc = parseVector3(props.scale); if sc then inst.Scale = sc end
+            local off = parseVector3(props.offset); if off then inst.Offset = off end
+        elseif inst:IsA("Attachment") then
+            local cf = parseCFrame(props.cframe, origin); if cf then inst.CFrame = cf end
+        elseif inst:IsA("Sound") then
+            if type(props.soundId) == "string" then inst.SoundId = props.soundId end
+            if type(props.volume) == "number" then inst.Volume = props.volume end
+            if type(props.playbackSpeed) == "number" then inst.PlaybackSpeed = props.playbackSpeed end
+            if type(props.looped) == "boolean" then inst.Looped = props.looped end
         elseif inst:IsA("ValueBase") and props.value ~= nil then
             local v = props.value
             if type(v) == "table" and v.x then v = parseVector3(v) or v
@@ -454,17 +624,9 @@ function MapJsonEngine.BuildChunkedAsync(jsonString, opts)
                 end
             end
 
-            for _, entry in ipairs(pendingParents) do
-                entry.inst.Parent = entry.parent
-            end
-
-            if opts.onProgress then
-                pcall(opts.onProgress, builtCount, skippedCount, totalEst, chunkCount)
-            end
-
-            if head <= #queue and not cancelled and builtCount < maxNodes then
-                yieldStep()
-            end
+            for _, entry in ipairs(pendingParents) do entry.inst.Parent = entry.parent end
+            if opts.onProgress then pcall(opts.onProgress, builtCount, skippedCount, totalEst, chunkCount) end
+            if head <= #queue and not cancelled and builtCount < maxNodes then yieldStep() end
         end
 
         if cancelled and cleanupOnCancel then
@@ -483,10 +645,7 @@ function MapJsonEngine.BuildChunkedAsync(jsonString, opts)
     return {
         Cancel = function() cancelled = true end,
         IsDone = function() return done end,
-        Wait = function()
-            if not done then doneEvent.Event:Wait() end
-            return stats
-        end,
+        Wait = function() if not done then doneEvent.Event:Wait() end; return stats end,
     }
 end
 
@@ -501,98 +660,7 @@ local serverFuncs = slFolder and slFolder:FindFirstChild("ServerFunctions")
 local function triggerServerLoad(idStr)
     if not serverFuncs or not idStr or idStr == "" then return end
     local id = tostring(idStr):match("%d+")
-    if id then
-        pcall(function()
-            serverFuncs:InvokeServer("LoadMeshToRuntimeMeshes", tonumber(id))
-        end)
-    end
-end
-
-local SL_CACHE = {}
-
-local function injectStudioLiteUI(scr, sourceMap)
-    if not scr or not scr:IsA("LuaSourceContainer") then return end
-    local realSource
-    if type(sourceMap) == "table" then
-        realSource = sourceMap[scr]
-            or sourceMap[scr.ClassName .. ":" .. scr.Name]
-            or sourceMap[scr.ClassName .. scr.Name]
-    end
-    if type(realSource) ~= "string" or realSource == "" then
-        realSource = _G.MA_IMPORTER_SOURCES[scr]
-    end
-    if type(realSource) ~= "string" or realSource == "" then
-        pcall(function() realSource = scr.Source end)
-    end
-
-    if type(realSource) == "string" and #realSource > 0 then
-        realSource = rewriteSource(realSource, scr, "runtime")
-    else
-        realSource = "-- [IKYY Importer] Source tidak ditemukan."
-    end
-
-    _G.MA_IMPORTER_SOURCES[scr] = realSource
-    local UI_TEXT = rewriteSource(realSource, scr, "ui")
-
-    local existingTB = scr:FindFirstChild("SL_CodeTextBox")
-    if existingTB then
-        pcall(function() existingTB.Text = UI_TEXT end)
-        if scr.ClassName == "ModuleScript" then
-            local ro = scr:FindFirstChild("SL_1ReadOnly")
-            if ro then pcall(function() ro.ContentText = UI_TEXT; ro.Text = UI_TEXT end) end
-        end
-        return
-    end
-
-    if not serverFuncs then return end
-    local map = {
-        Script = "InsertScriptScript",
-        LocalScript = "InsertLocalScriptLocalScript",
-        ModuleScript = "InsertModuleScriptModuleScript",
-    }
-    local assetName = map[scr.ClassName]
-    if not assetName then return end
-
-    if not SL_CACHE[assetName] then
-        pcall(function()
-            serverFuncs:InvokeServer("LoadAssetToPlayerGui", assetName)
-            local guiF = LocalPlayer:WaitForChild("PlayerGui"):WaitForChild(assetName, 3)
-            if guiF then
-                SL_CACHE[assetName] = {}
-                for _, c in ipairs(guiF:GetChildren()) do table.insert(SL_CACHE[assetName], c:Clone()) end
-                serverFuncs:InvokeServer("ClearAssetFromPlayerGui", assetName)
-            end
-        end)
-    end
-
-    if not SL_CACHE[assetName] then return end
-    pcall(function()
-        for _, c in ipairs(SL_CACHE[assetName]) do c:Clone().Parent = scr end
-        local tb = scr:FindFirstChild("SL_CodeTextBox")
-        if tb then
-            tb.Text = UI_TEXT
-            if scr.ClassName == "ModuleScript" then
-                local ro = scr:FindFirstChild("SL_1ReadOnly")
-                if ro then ro.ContentText = UI_TEXT; ro.Text = UI_TEXT end
-            end
-        end
-    end)
-end
-
-local function injectAllScripts(root, sourceMap)
-    if not root then return 0 end
-    local list = {}
-    if root:IsA("LuaSourceContainer") then table.insert(list, root) end
-    for _, d in ipairs(root:GetDescendants()) do
-        if d:IsA("LuaSourceContainer") then table.insert(list, d) end
-    end
-    local count = 0
-    for _, s in ipairs(list) do
-        pcall(injectStudioLiteUI, s, sourceMap)
-        count += 1
-        task.wait(0.02)
-    end
-    return count
+    if id then pcall(function() serverFuncs:InvokeServer("LoadMeshToRuntimeMeshes", tonumber(id)) end) end
 end
 
 local function ApplyStudioLiteProperties(obj)
@@ -618,9 +686,6 @@ local function LoadAssetsToSLServer(obj)
                 triggerServerLoad(node.Texture)
             elseif node:IsA("SpecialMesh") then
                 triggerServerLoad(node.MeshId); triggerServerLoad(node.TextureId)
-            elseif node:IsA("Clothing") or node:IsA("ShirtGraphic") then
-                local prop = (node.ClassName == "ShirtGraphic") and node.Graphic or node[node.ClassName .. "Template"]
-                triggerServerLoad(prop)
             elseif node:IsA("UnionOperation") or node:IsA("PartOperation") then
                 triggerServerLoad(node.AssetId)
             end
@@ -653,16 +718,6 @@ local function corner(p, r)
     return c
 end
 
-local function glow(p, col, th)
-    local s = Instance.new("UIStroke")
-    s.Color = col or C.borderGlow
-    s.Thickness = (th or 1) + 1
-    s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-    s.Transparency = 0.35
-    s.Parent = p
-    return s
-end
-
 local function stroke(p, col, th)
     local s = Instance.new("UIStroke")
     s.Color = col or C.border
@@ -670,360 +725,344 @@ local function stroke(p, col, th)
     s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
     s.Parent = p
 
-    local gradient = Instance.new("UIGradient")
-    gradient.Name = "IKYYShimmer"
-    gradient.Color = ColorSequence.new({
+    local grad = Instance.new("UIGradient")
+    grad.Name = "IKYYShimmer"
+    grad.Color = ColorSequence.new({
         ColorSequenceKeypoint.new(0,   Color3.fromRGB(225, 225, 232)),
-        ColorSequenceKeypoint.new(0.4, Color3.fromRGB(245, 245, 250)),
         ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 255, 255)),
-        ColorSequenceKeypoint.new(0.6, Color3.fromRGB(245, 245, 250)),
         ColorSequenceKeypoint.new(1,   Color3.fromRGB(225, 225, 232)),
     })
-    gradient.Rotation = 120
-    gradient.Parent = s
-
+    grad.Rotation = 120
+    grad.Parent = s
     task.spawn(function()
-        gradient.Offset = Vector2.new(-1, 0)
-        local tween = TweenService:Create(
-            gradient,
-            TweenInfo.new(2.5, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1),
-            { Offset = Vector2.new(1, 0) }
-        )
-        tween:Play()
+        grad.Offset = Vector2.new(-1, 0)
+        TweenService:Create(grad, TweenInfo.new(2.5, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1), { Offset = Vector2.new(1, 0) }):Play()
     end)
-
     return s
 end
 
 local function lbl(parent, txt, sz, pos, col, fs, font, xalign)
     local l = Instance.new("TextLabel")
-    l.Size = sz
-    l.Position = pos
-    l.BackgroundTransparency = 1
-    l.Text = txt
-    l.TextColor3 = col or C.txt0
-    l.TextSize = fs or 10
+    l.Size = sz; l.Position = pos; l.BackgroundTransparency = 1
+    l.Text = txt; l.TextColor3 = col or C.txt0; l.TextSize = fs or 10
     l.Font = font or Enum.Font.Gotham
     l.TextXAlignment = xalign or Enum.TextXAlignment.Left
-    l.TextTruncate = Enum.TextTruncate.AtEnd
-    l.ZIndex = 18
-    l.Parent = parent
+    l.TextTruncate = Enum.TextTruncate.AtEnd; l.ZIndex = 18; l.Parent = parent
     return l
 end
 
 local function mkBtn(parent, txt, sz, pos, bg, tc, fs)
     local b = Instance.new("TextButton")
-    b.Size = sz
-    b.Position = pos
-    b.BackgroundColor3 = bg
-    b.BorderSizePixel = 0
-    b.Text = txt
-    b.TextColor3 = tc or C.txt0
-    b.TextSize = fs or 10
-    b.Font = Enum.Font.GothamBold
-    b.AutoButtonColor = false
-    b.ZIndex = 18
-    b.Parent = parent
+    b.Size = sz; b.Position = pos; b.BackgroundColor3 = bg; b.BorderSizePixel = 0
+    b.Text = txt; b.TextColor3 = tc or C.txt0; b.TextSize = fs or 10
+    b.Font = Enum.Font.GothamBold; b.AutoButtonColor = false; b.ZIndex = 18; b.Parent = parent
     return b
 end
 
 local function addHover(btn, n, h)
-    btn.MouseEnter:Connect(function()
-        TweenService:Create(btn, TweenInfo.new(0.12), { BackgroundColor3 = h }):Play()
-    end)
-    btn.MouseLeave:Connect(function()
-        TweenService:Create(btn, TweenInfo.new(0.12), { BackgroundColor3 = n }):Play()
-    end)
+    btn.MouseEnter:Connect(function() TweenService:Create(btn, TweenInfo.new(0.12), { BackgroundColor3 = h }):Play() end)
+    btn.MouseLeave:Connect(function() TweenService:Create(btn, TweenInfo.new(0.12), { BackgroundColor3 = n }):Play() end)
 end
 
 local ToolbarBtn = mkBtn(ScreenGui, "IKYY", UDim2.new(0, 52, 0, 30), UDim2.new(0, 710, 0, 38), C.bg0, C.txt0, 10)
-corner(ToolbarBtn, 7)
-glow(ToolbarBtn, C.borderGlow, 0.5)
-stroke(ToolbarBtn, C.border, 1.2)
-addHover(ToolbarBtn, C.bg0, C.bg2)
+corner(ToolbarBtn, 7); stroke(ToolbarBtn, C.border, 1.2); addHover(ToolbarBtn, C.bg0, C.bg2)
 
 local ActiveDot = Instance.new("Frame")
-ActiveDot.Size = UDim2.new(0, 6, 0, 6)
-ActiveDot.Position = UDim2.new(1, -7, 0, 1)
-ActiveDot.BackgroundColor3 = C.txt3
-ActiveDot.BorderSizePixel = 0
-ActiveDot.ZIndex = 21
-ActiveDot.Parent = ToolbarBtn
+ActiveDot.Size = UDim2.new(0, 6, 0, 6); ActiveDot.Position = UDim2.new(1, -7, 0, 1)
+ActiveDot.BackgroundColor3 = C.txt3; ActiveDot.BorderSizePixel = 0; ActiveDot.ZIndex = 21; ActiveDot.Parent = ToolbarBtn
 corner(ActiveDot, 10)
 
 local Panel = Instance.new("Frame")
-Panel.Name = "MainPanel"
-Panel.Size = UDim2.new(0, 390, 0, 345)
-Panel.Position = UDim2.new(0.5, -195, 0.5, -172)
-Panel.BackgroundColor3 = C.bg0
-Panel.BorderSizePixel = 0
-Panel.Visible = false
-Panel.ClipsDescendants = false
-Panel.ZIndex = 15
-Panel.Parent = ScreenGui
-corner(Panel, 12)
-glow(Panel, C.borderGlow, 1)
-stroke(Panel, C.border, 1.5)
+Panel.Name = "MainPanel"; Panel.Size = UDim2.new(0, 396, 0, 387)
+Panel.Position = UDim2.new(0.5, -198, 0.5, -193)
+Panel.BackgroundColor3 = C.bg0; Panel.BorderSizePixel = 0; Panel.Visible = false; Panel.ZIndex = 15; Panel.Parent = ScreenGui
+corner(Panel, 12); stroke(Panel, C.border, 1.5)
 
 local mainCard = Instance.new("Frame")
-mainCard.Size = UDim2.new(1, 0, 1, 0)
-mainCard.BackgroundColor3 = C.bg1
-mainCard.BorderSizePixel = 0
-mainCard.ZIndex = 16
-mainCard.Parent = Panel
+mainCard.Size = UDim2.new(1, 0, 1, 0); mainCard.BackgroundColor3 = C.bg1; mainCard.BorderSizePixel = 0; mainCard.ZIndex = 16; mainCard.Parent = Panel
 corner(mainCard, 12)
 
-lbl(mainCard, "IKYY JSON PANEL", UDim2.new(1, -52, 0, 18), UDim2.new(0, 12, 0, 10), C.txt0, 12, "GothamBold", "Left")
-lbl(mainCard, "EXPORT & CHUNKED REBUILD (" .. VERSION .. ")", UDim2.new(1, -52, 0, 11), UDim2.new(0, 12, 0, 27), C.txt2, 8, "Gotham", "Left")
+lbl(mainCard, "IKYY CLIENT COPY & JSON", UDim2.new(1, -52, 0, 18), UDim2.new(0, 12, 0, 10), C.txt0, 12, "GothamBold", "Left")
+lbl(mainCard, "WORKSPACE COPY + EXPORT/LOAD/PASTE & CHUNK REBUILD (" .. VERSION .. ")", UDim2.new(1, -52, 0, 11), UDim2.new(0, 12, 0, 27), C.txt2, 8, "Gotham", "Left")
 
 local CloseBtn = mkBtn(Panel, "X", UDim2.new(0, 26, 0, 26), UDim2.new(1, -36, 0, 9), C.bg2, C.txt0, 11)
-corner(CloseBtn, 6)
-stroke(CloseBtn, C.border, 1)
-addHover(CloseBtn, C.bg2, C.bg4)
+corner(CloseBtn, 6); stroke(CloseBtn, C.border, 1); addHover(CloseBtn, C.bg2, C.bg4)
 
--- ════════════════════════════════
---   FITUR BARU: JSON EXPORT & CHUNKED REBUILD
--- ════════════════════════════════
 local jsonTab = Instance.new("Frame")
-jsonTab.Size = UDim2.new(1, 0, 1, -48)
-jsonTab.Position = UDim2.new(0, 0, 0, 48)
-jsonTab.BackgroundTransparency = 1
-jsonTab.ZIndex = 17
-jsonTab.Parent = mainCard
+jsonTab.Size = UDim2.new(1, 0, 1, -48); jsonTab.Position = UDim2.new(0, 0, 0, 48)
+jsonTab.BackgroundTransparency = 1; jsonTab.ZIndex = 17; jsonTab.Parent = mainCard
 
--- Baris Target Root & ChunkSize
-local rootBoxFrame = Instance.new("Frame")
-rootBoxFrame.Size = UDim2.new(1, -124, 0, 26)
-rootBoxFrame.Position = UDim2.new(0, 12, 0, 0)
-rootBoxFrame.BackgroundColor3 = C.bg2
-rootBoxFrame.BorderSizePixel = 0
-rootBoxFrame.ZIndex = 17
-rootBoxFrame.Parent = jsonTab
-corner(rootBoxFrame, 7)
-stroke(rootBoxFrame, C.border, 1)
+local rootFrame = Instance.new("Frame")
+rootFrame.Size = UDim2.new(1, -118, 0, 26); rootFrame.Position = UDim2.new(0, 12, 0, 0)
+rootFrame.BackgroundColor3 = C.bg2; rootFrame.BorderSizePixel = 0; rootFrame.ZIndex = 17; rootFrame.Parent = jsonTab
+corner(rootFrame, 7); stroke(rootFrame, C.border, 1)
 
 local rootBox = Instance.new("TextBox")
-rootBox.Size = UDim2.new(1, -12, 1, 0)
-rootBox.Position = UDim2.new(0, 6, 0, 0)
-rootBox.BackgroundTransparency = 1
-rootBox.PlaceholderText = "Target Workspace (cth: MapFolder)"
-rootBox.PlaceholderColor3 = C.txt3
-rootBox.Text = ""
-rootBox.TextColor3 = C.txt0
-rootBox.Font = Enum.Font.Gotham
-rootBox.TextSize = 9
-rootBox.TextXAlignment = Enum.TextXAlignment.Left
-rootBox.ClearTextOnFocus = false
-rootBox.ZIndex = 18
-rootBox.Parent = rootBoxFrame
+rootBox.Size = UDim2.new(1, -12, 1, 0); rootBox.Position = UDim2.new(0, 6, 0, 0)
+rootBox.BackgroundTransparency = 1; rootBox.PlaceholderText = "Target Workspace (kosong = semua)"
+rootBox.PlaceholderColor3 = C.txt3; rootBox.Text = ""; rootBox.TextColor3 = C.txt0
+rootBox.Font = Enum.Font.Gotham; rootBox.TextSize = 9; rootBox.TextXAlignment = Enum.TextXAlignment.Left
+rootBox.ClearTextOnFocus = false; rootBox.ZIndex = 18; rootBox.Parent = rootFrame
 
-local chunkBoxFrame = Instance.new("Frame")
-chunkBoxFrame.Size = UDim2.new(0, 96, 0, 26)
-chunkBoxFrame.Position = UDim2.new(1, -108, 0, 0)
-chunkBoxFrame.BackgroundColor3 = C.bg2
-chunkBoxFrame.BorderSizePixel = 0
-chunkBoxFrame.ZIndex = 17
-chunkBoxFrame.Parent = jsonTab
-corner(chunkBoxFrame, 7)
-stroke(chunkBoxFrame, C.border, 1)
+local chunkFrame = Instance.new("Frame")
+chunkFrame.Size = UDim2.new(0, 90, 0, 26); chunkFrame.Position = UDim2.new(1, -102, 0, 0)
+chunkFrame.BackgroundColor3 = C.bg2; chunkFrame.BorderSizePixel = 0; chunkFrame.ZIndex = 17; chunkFrame.Parent = jsonTab
+corner(chunkFrame, 7); stroke(chunkFrame, C.border, 1)
 
 local chunkBox = Instance.new("TextBox")
-chunkBox.Size = UDim2.new(1, -10, 1, 0)
-chunkBox.Position = UDim2.new(0, 5, 0, 0)
-chunkBox.BackgroundTransparency = 1
-chunkBox.Text = "200"
-chunkBox.PlaceholderText = "Chunk"
-chunkBox.PlaceholderColor3 = C.txt3
-chunkBox.TextColor3 = C.txt0
-chunkBox.Font = Enum.Font.Gotham
-chunkBox.TextSize = 9
-chunkBox.ClearTextOnFocus = false
-chunkBox.ZIndex = 18
-chunkBox.Parent = chunkBoxFrame
+chunkBox.Size = UDim2.new(1, -10, 1, 0); chunkBox.Position = UDim2.new(0, 5, 0, 0)
+chunkBox.BackgroundTransparency = 1; chunkBox.Text = "150"; chunkBox.TextColor3 = C.txt0
+chunkBox.Font = Enum.Font.Gotham; chunkBox.TextSize = 9; chunkBox.ClearTextOnFocus = false; chunkBox.ZIndex = 18; chunkBox.Parent = chunkFrame
 
--- Tombol Aksi JSON
-local exportBtn = mkBtn(jsonTab, "EXPORT JSON", UDim2.new(0, 114, 0, 26), UDim2.new(0, 12, 0, 32), C.btnWhite, C.txt0, 9)
-corner(exportBtn, 7); stroke(exportBtn, C.border, 1); addHover(exportBtn, C.btnWhite, C.btnWhiteH)
+local cloneBtn   = mkBtn(jsonTab, "CLONE WS",      UDim2.new(0, 86,  0, 26), UDim2.new(0, 12,  0, 32), C.btnWhite, C.txt0, 9)
+local exportBtn  = mkBtn(jsonTab, "EXPORT JSON",   UDim2.new(0, 94,  0, 26), UDim2.new(0, 103, 0, 32), C.btnWhite, C.txt0, 9)
+local rebuildBtn = mkBtn(jsonTab, "REBUILD CHUNK", UDim2.new(0, 104, 0, 26), UDim2.new(0, 202, 0, 32), C.btnWhite, C.txt0, 9)
+local cancelBtn  = mkBtn(jsonTab, "BATAL",         UDim2.new(0, 72,  0, 26), UDim2.new(1, -84, 0, 32), C.bg3,      C.txt0, 9)
+for _, b in ipairs({ cloneBtn, exportBtn, rebuildBtn, cancelBtn }) do
+    corner(b, 7); stroke(b, C.border, 1)
+    addHover(b, b == cancelBtn and C.bg3 or C.btnWhite, b == cancelBtn and C.bg4 or C.btnWhiteH)
+end
 
-local rebuildBtn = mkBtn(jsonTab, "REBUILD CHUNK", UDim2.new(0, 120, 0, 26), UDim2.new(0, 132, 0, 32), C.btnWhite, C.txt0, 9)
-corner(rebuildBtn, 7); stroke(rebuildBtn, C.border, 1); addHover(rebuildBtn, C.btnWhite, C.btnWhiteH)
+-- Baris Util: FILE PATH + LOAD FILE + PASTE + CLEAR
+local fileFrame = Instance.new("Frame")
+fileFrame.Size = UDim2.new(1, -214, 0, 24); fileFrame.Position = UDim2.new(0, 12, 0, 64)
+fileFrame.BackgroundColor3 = C.bg2; fileFrame.BorderSizePixel = 0; fileFrame.ZIndex = 17; fileFrame.Parent = jsonTab
+corner(fileFrame, 7); stroke(fileFrame, C.border, 1)
 
-local copyBtn = mkBtn(jsonTab, "COPY", UDim2.new(0, 56, 0, 26), UDim2.new(0, 258, 0, 32), C.bg3, C.txt0, 9)
-corner(copyBtn, 7); stroke(copyBtn, C.border, 1); addHover(copyBtn, C.bg3, C.bg4)
+local fileBox = Instance.new("TextBox")
+fileBox.Size = UDim2.new(1, -12, 1, 0); fileBox.Position = UDim2.new(0, 6, 0, 0)
+fileBox.BackgroundTransparency = 1; fileBox.PlaceholderText = "Nama file JSON (cth: IKYY_MapExport_123.json)"
+fileBox.PlaceholderColor3 = C.txt3; fileBox.Text = ""; fileBox.TextColor3 = C.txt0
+fileBox.Font = Enum.Font.Gotham; fileBox.TextSize = 8; fileBox.TextXAlignment = Enum.TextXAlignment.Left
+fileBox.ClearTextOnFocus = false; fileBox.ZIndex = 18; fileBox.Parent = fileFrame
 
-local cancelBtn = mkBtn(jsonTab, "BATAL", UDim2.new(0, 58, 0, 26), UDim2.new(1, -70, 0, 32), C.bg3, C.txt0, 9)
-corner(cancelBtn, 7); stroke(cancelBtn, C.border, 1); addHover(cancelBtn, C.bg3, C.bg4)
+local loadFileBtn = mkBtn(jsonTab, "LOAD FILE", UDim2.new(0, 74, 0, 24), UDim2.new(1, -196, 0, 64), C.btnWhite, C.txt0, 8)
+local pasteBtn    = mkBtn(jsonTab, "PASTE",     UDim2.new(0, 56, 0, 24), UDim2.new(1, -118, 0, 64), C.btnWhite, C.txt0, 8)
+local clearBtn    = mkBtn(jsonTab, "CLEAR",     UDim2.new(0, 54, 0, 24), UDim2.new(1, -58,  0, 64), C.bg3,      C.txt0, 8)
+for _, b in ipairs({ loadFileBtn, pasteBtn, clearBtn }) do
+    corner(b, 7); stroke(b, C.border, 1)
+    addHover(b, b == clearBtn and C.bg3 or C.btnWhite, b == clearBtn and C.bg4 or C.btnWhiteH)
+end
 
--- Input / Output JSON Box
 local jsonInputFrame = Instance.new("Frame")
-jsonInputFrame.Size = UDim2.new(1, -24, 0, 136)
-jsonInputFrame.Position = UDim2.new(0, 12, 0, 64)
-jsonInputFrame.BackgroundColor3 = C.bg2
-jsonInputFrame.BorderSizePixel = 0
-jsonInputFrame.ZIndex = 17
-jsonInputFrame.Parent = jsonTab
+jsonInputFrame.Size = UDim2.new(1, -24, 0, 144); jsonInputFrame.Position = UDim2.new(0, 12, 0, 94)
+jsonInputFrame.BackgroundColor3 = C.bg2; jsonInputFrame.BorderSizePixel = 0; jsonInputFrame.ZIndex = 17; jsonInputFrame.Parent = jsonTab
 corner(jsonInputFrame, 7); stroke(jsonInputFrame, C.border, 1)
 
 local jsonBox = Instance.new("TextBox")
-jsonBox.Size = UDim2.new(1, -12, 1, -10)
-jsonBox.Position = UDim2.new(0, 6, 0, 5)
-jsonBox.BackgroundTransparency = 1
-jsonBox.PlaceholderText = "Tempel JSON map di sini untuk REBUILD, atau tekan EXPORT JSON..."
-jsonBox.PlaceholderColor3 = C.txt3
-jsonBox.Text = ""
-jsonBox.TextColor3 = C.txt0
-jsonBox.Font = Enum.Font.Code
-jsonBox.TextSize = 9
-jsonBox.MultiLine = true
-jsonBox.TextWrapped = false
-jsonBox.ClearTextOnFocus = false
-jsonBox.TextXAlignment = Enum.TextXAlignment.Left
-jsonBox.TextYAlignment = Enum.TextYAlignment.Top
-jsonBox.ZIndex = 18
-jsonBox.Parent = jsonInputFrame
+jsonBox.Size = UDim2.new(1, -12, 1, -10); jsonBox.Position = UDim2.new(0, 6, 0, 5)
+jsonBox.BackgroundTransparency = 1; jsonBox.PlaceholderText = "Hasil EXPORT JSON, LOAD FILE, atau PASTE JSON untuk REBUILD CHUNK..."
+jsonBox.PlaceholderColor3 = C.txt3; jsonBox.Text = ""; jsonBox.TextColor3 = C.txt0
+jsonBox.Font = Enum.Font.Code; jsonBox.TextSize = 9; jsonBox.MultiLine = true; jsonBox.TextWrapped = false
+jsonBox.ClearTextOnFocus = false; jsonBox.TextXAlignment = Enum.TextXAlignment.Left; jsonBox.TextYAlignment = Enum.TextYAlignment.Top
+jsonBox.ZIndex = 18; jsonBox.Parent = jsonInputFrame
 
--- Progress Bar
 local barBg = Instance.new("Frame")
-barBg.Size = UDim2.new(1, -24, 0, 10)
-barBg.Position = UDim2.new(0, 12, 0, 206)
-barBg.BackgroundColor3 = C.bg3
-barBg.BorderSizePixel = 0
-barBg.ZIndex = 17
-barBg.Parent = jsonTab
+barBg.Size = UDim2.new(1, -24, 0, 10); barBg.Position = UDim2.new(0, 12, 0, 244)
+barBg.BackgroundColor3 = C.bg3; barBg.BorderSizePixel = 0; barBg.ZIndex = 17; barBg.Parent = jsonTab
 corner(barBg, 5)
 
 local barFill = Instance.new("Frame")
-barFill.Size = UDim2.new(0, 0, 1, 0)
-barFill.BackgroundColor3 = C.ok
-barFill.BorderSizePixel = 0
-barFill.ZIndex = 18
-barFill.Parent = barBg
+barFill.Size = UDim2.new(0, 0, 1, 0); barFill.BackgroundColor3 = C.ok; barFill.BorderSizePixel = 0; barFill.ZIndex = 18; barFill.Parent = barBg
 corner(barFill, 5)
 
--- Status Card
 local statusCard = Instance.new("Frame")
-statusCard.Size = UDim2.new(1, -24, 0, 62)
-statusCard.Position = UDim2.new(0, 12, 0, 222)
-statusCard.BackgroundColor3 = C.bg2
-statusCard.BorderSizePixel = 0
-statusCard.ZIndex = 17
-statusCard.Parent = jsonTab
+statusCard.Size = UDim2.new(1, -24, 0, 64); statusCard.Position = UDim2.new(0, 12, 0, 260)
+statusCard.BackgroundColor3 = C.bg2; statusCard.BorderSizePixel = 0; statusCard.ZIndex = 17; statusCard.Parent = jsonTab
 corner(statusCard, 7); stroke(statusCard, C.border, 1)
 
-local statusLbl = lbl(statusCard, "Siap. Kosongkan Target untuk export Workspace, atau isi nama folder/model.", UDim2.new(1, -14, 1, -8), UDim2.new(0, 7, 0, 4), C.txt1, 9, "Gotham", "Left")
-statusLbl.TextWrapped = true
-statusLbl.TextYAlignment = Enum.TextYAlignment.Top
+local statusLbl = lbl(statusCard, "Siap. CLONE WS untuk salin client-side, atau EXPORT/LOAD FILE/PASTE JSON.", UDim2.new(1, -14, 1, -8), UDim2.new(0, 7, 0, 4), C.txt1, 9, "Gotham", "Left")
+statusLbl.TextWrapped = true; statusLbl.TextYAlignment = Enum.TextYAlignment.Top
 
 local busy = false
 local activeJob = nil
+local rawJsonBuffer = nil
+
+local function setJsonContent(str, sourceLabel)
+    rawJsonBuffer = str
+    if #str > 120000 then
+        jsonBox.Text = string.sub(str, 1, 120000) .. "\n-- [Preview dipotong, data penuh tersimpan di buffer]"
+    else
+        jsonBox.Text = str
+    end
+    statusLbl.Text = string.format("%s dimuat (%d chars). Siap REBUILD CHUNK.", sourceLabel, #str)
+end
+
+jsonBox.FocusLost:Connect(function()
+    if not jsonBox.Text:find("-- %[Preview dipotong", 1, false) then
+        rawJsonBuffer = nil
+    end
+end)
+
+loadFileBtn.MouseButton1Click:Connect(function()
+    if busy then return end
+    if type(readfile) ~= "function" then
+        statusLbl.Text = "Executor tidak mendukung readfile."
+        return
+    end
+    local path = (fileBox.Text or ""):match("^%s*(.-)%s*$")
+    if path == "" then
+        path = "IKYY_MapExport_" .. tostring(game.PlaceId) .. ".json"
+        fileBox.Text = path
+    end
+    if type(isfile) == "function" then
+        local okF, exists = pcall(isfile, path)
+        if okF and not exists then
+            statusLbl.Text = "File tidak ditemukan: " .. path
+            return
+        end
+    end
+    local ok, data = pcall(readfile, path)
+    if not ok or type(data) ~= "string" or data == "" then
+        statusLbl.Text = "Gagal membaca file: " .. tostring(data)
+        return
+    end
+    setJsonContent(data, "File " .. path)
+end)
+
+pasteBtn.MouseButton1Click:Connect(function()
+    if busy then return end
+    if type(getclipboard) ~= "function" then
+        statusLbl.Text = "Executor tidak punya getclipboard; paste manual di kotak JSON."
+        return
+    end
+    local ok, clip = pcall(getclipboard)
+    if not ok or type(clip) ~= "string" or clip:match("^%s*$") then
+        statusLbl.Text = "Clipboard kosong atau gagal dibaca."
+        return
+    end
+    setJsonContent(clip, "Clipboard")
+end)
+
+clearBtn.MouseButton1Click:Connect(function()
+    if busy then return end
+    rawJsonBuffer = nil
+    jsonBox.Text = ""
+    barFill.Size = UDim2.new(0, 0, 1, 0)
+    statusLbl.Text = "Kotak JSON & buffer dibersihkan."
+end)
 
 local function resolveTargetRoot()
     local raw = (rootBox.Text or ""):match("^%s*(.-)%s*$")
     if raw == "" then return workspace end
-    local found = workspace:FindFirstChild(raw, true)
-    return found or workspace
+    return workspace:FindFirstChild(raw, true) or workspace
 end
 
-exportBtn.MouseButton1Click:Connect(function()
+cloneBtn.MouseButton1Click:Connect(function()
     if busy then return end
-    busy = true
     local root = resolveTargetRoot()
-    statusLbl.Text = "Exporting " .. root:GetFullName() .. "..."
-    barFill.Size = UDim2.new(0.35, 0, 1, 0)
-
-    task.spawn(function()
-        local ok, resultOrErr, counter = MapJsonEngine.Export(root, { maxDepth = 40, maxNodes = 15000 })
-        if not ok then
-            statusLbl.Text = "Gagal export: " .. tostring(resultOrErr)
-            barFill.Size = UDim2.new(0, 0, 1, 0)
-            busy = false
-            return
-        end
-        jsonBox.Text = resultOrErr
-        local setClip = getFn("setclipboard") or getFn("toclipboard")
-        if setClip then pcall(setClip, resultOrErr) end
-        barFill.Size = UDim2.new(1, 0, 1, 0)
-        statusLbl.Text = string.format(
-            "Export %d node dari %s%s%s",
-            counter.count,
-            root.Name,
-            counter.truncated and " [TERPOTONG]" or "",
-            setClip and " (copied)" or ""
-        )
-        busy = false
-    end)
-end)
-
-copyBtn.MouseButton1Click:Connect(function()
-    local txt = jsonBox.Text or ""
-    if txt == "" then
-        statusLbl.Text = "Tidak ada JSON untuk disalin."
-        return
-    end
-    local setClip = getFn("setclipboard") or getFn("toclipboard")
-    if setClip and pcall(setClip, txt) then
-        statusLbl.Text = "JSON disalin ke clipboard (" .. tostring(#txt) .. " chars)."
-    else
-        statusLbl.Text = "Executor tidak punya setclipboard; blok manual di kotak JSON."
-    end
-end)
-
-rebuildBtn.MouseButton1Click:Connect(function()
-    if busy then return end
-    local rawJson = jsonBox.Text or ""
-    if rawJson:match("^%s*$") then
-        statusLbl.Text = "Tempel JSON terlebih dahulu."
-        return
-    end
-
-    local chunkSize = tonumber(chunkBox.Text) or 200
     local outFolder = Instance.new("Folder")
-    outFolder.Name = "IKYY_RebuiltJSON"
+    outFolder.Name = "IKYY_ClientClone"
     outFolder.Parent = workspace
 
     busy = true
     barFill.Size = UDim2.new(0, 0, 1, 0)
-    statusLbl.Text = "Decoding JSON..."
+    statusLbl.Text = "Cloning " .. root:GetFullName() .. "..."
 
-    local job, err = MapJsonEngine.BuildChunkedAsync(rawJson, {
-        parent = outFolder,
-        chunkSize = chunkSize,
+    local job = MapJsonEngine.CloneWorkspaceChunkedAsync(root, outFolder, {
+        chunkSize = tonumber(chunkBox.Text) or 120,
         yieldDelay = 0.02,
-        yieldMode = "task.wait",
-        anchorAllParts = true,
-        cleanupOnCancel = true,
-        onProgress = function(built, skipped, totalEst, chunkIdx)
-            local pct = math.clamp(built / math.max(1, totalEst), 0, 1)
-            barFill.Size = UDim2.new(pct, 0, 1, 0)
-            statusLbl.Text = string.format("[Chunk #%d] %d/%d built (skip: %d)", chunkIdx, built, totalEst, skipped)
+        onProgress = function(cloned, skipped, total, chunkIdx)
+            barFill.Size = UDim2.new(math.clamp(cloned / math.max(1, total), 0, 1), 0, 1, 0)
+            statusLbl.Text = string.format("[Clone #%d] %d/%d (skip: %d)", chunkIdx, cloned, total, skipped)
         end,
     })
-
-    if not job then
-        outFolder:Destroy()
-        statusLbl.Text = "Gagal rebuild: " .. tostring(err)
-        busy = false
-        return
-    end
-
     activeJob = job
+
     task.spawn(function()
         local stats = job.Wait()
         activeJob = nil
         if stats.cancelled then
             pcall(function() outFolder:Destroy() end)
             barFill.Size = UDim2.new(0, 0, 1, 0)
-            statusLbl.Text = "Rebuild dibatalkan & dibersihkan."
+            statusLbl.Text = "Clone dibatalkan."
         else
-            pcall(function() injectAllScripts(outFolder, {}) end)
             pcall(function() ApplyStudioLiteProperties(outFolder) end)
             pcall(function() LoadAssetsToSLServer(outFolder) end)
-            totalLoaded += (stats.builtCount or 0)
+            totalLoaded += stats.clonedCount
             barFill.Size = UDim2.new(1, 0, 1, 0)
-            statusLbl.Text = string.format(
-                "Selesai: %d built, %d skip, %d chunks",
-                stats.builtCount, stats.skippedCount, stats.chunkCount
-            )
+            statusLbl.Text = string.format("Clone selesai: %d objek, %d skip (%d chunks)", stats.clonedCount, stats.skippedCount, stats.chunkCount)
+        end
+        busy = false
+    end)
+end)
+
+exportBtn.MouseButton1Click:Connect(function()
+    if busy then return end
+    busy = true
+    local root = resolveTargetRoot()
+    statusLbl.Text = "Exporting JSON dari " .. root:GetFullName() .. "..."
+    barFill.Size = UDim2.new(0.4, 0, 1, 0)
+
+    task.spawn(function()
+        local ok, jsonStr, counter = MapJsonEngine.Export(root, { maxDepth = 50, maxNodes = 20000 })
+        if not ok then
+            statusLbl.Text = "Gagal export: " .. tostring(jsonStr)
+            barFill.Size = UDim2.new(0, 0, 1, 0)
+            busy = false
+            return
+        end
+        setJsonContent(jsonStr, "Export " .. root.Name)
+        local setClip = getFn("setclipboard") or getFn("toclipboard")
+        if setClip then pcall(setClip, jsonStr) end
+        if writefile then
+            local fname = "IKYY_MapExport_" .. tostring(game.PlaceId) .. ".json"
+            fileBox.Text = fname
+            pcall(writefile, fname, jsonStr)
+        end
+        barFill.Size = UDim2.new(1, 0, 1, 0)
+        statusLbl.Text = string.format("Export %d node (skip %d)%s", counter.count, counter.skipped, counter.truncated and " [TRUNC]" or "")
+        busy = false
+    end)
+end)
+
+rebuildBtn.MouseButton1Click:Connect(function()
+    if busy then return end
+    local rawJson = rawJsonBuffer or jsonBox.Text or ""
+    if rawJson:match("^%s*$") then
+        statusLbl.Text = "Tempel, LOAD FILE, atau PASTE JSON terlebih dahulu."
+        return
+    end
+    local outFolder = Instance.new("Folder")
+    outFolder.Name = "IKYY_RebuiltJSON"
+    outFolder.Parent = workspace
+
+    busy = true
+    barFill.Size = UDim2.new(0, 0, 1, 0)
+
+    local job, err = MapJsonEngine.BuildChunkedAsync(rawJson, {
+        parent = outFolder,
+        chunkSize = tonumber(chunkBox.Text) or 200,
+        yieldDelay = 0.02,
+        yieldMode = "task.wait",
+        anchorAllParts = true,
+        cleanupOnCancel = true,
+        onProgress = function(built, skipped, totalEst, chunkIdx)
+            barFill.Size = UDim2.new(math.clamp(built / math.max(1, totalEst), 0, 1), 0, 1, 0)
+            statusLbl.Text = string.format("[Rebuild #%d] %d/%d (skip: %d)", chunkIdx, built, totalEst, skipped)
+        end,
+    })
+    if not job then
+        outFolder:Destroy()
+        statusLbl.Text = "Gagal rebuild: " .. tostring(err)
+        busy = false
+        return
+    end
+    activeJob = job
+
+    task.spawn(function()
+        local stats = job.Wait()
+        activeJob = nil
+        if stats.cancelled then
+            pcall(function() outFolder:Destroy() end)
+            barFill.Size = UDim2.new(0, 0, 1, 0)
+            statusLbl.Text = "Rebuild dibatalkan."
+        else
+            pcall(function() ApplyStudioLiteProperties(outFolder) end)
+            pcall(function() LoadAssetsToSLServer(outFolder) end)
+            totalLoaded += stats.builtCount
+            barFill.Size = UDim2.new(1, 0, 1, 0)
+            statusLbl.Text = string.format("Rebuild selesai: %d built, %d skip", stats.builtCount, stats.skippedCount)
         end
         busy = false
     end)
@@ -1032,16 +1071,14 @@ end)
 cancelBtn.MouseButton1Click:Connect(function()
     if activeJob then
         activeJob.Cancel()
-        statusLbl.Text = "Membatalkan rebuild chunk..."
+        statusLbl.Text = "Membatalkan proses..."
     end
 end)
 
--- ════════════════════════════════
---   PANEL TOGGLE & DRAG
--- ════════════════════════════════
+-- Drag & Toggle
 local panelOpen = false
 local function togglePanel(f)
-    if f ~= nil then panelOpen = f else panelOpen = not panelOpen end
+    panelOpen = (f ~= nil) and f or (not panelOpen)
     Panel.Visible = panelOpen
     ActiveDot.BackgroundColor3 = panelOpen and C.ok or C.txt3
 end
@@ -1052,60 +1089,23 @@ CloseBtn.MouseButton1Click:Connect(function() togglePanel(false) end)
 local drag, dragStart, startPos
 Panel.InputBegan:Connect(function(i)
     if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 then
-        drag = true
-        dragStart = i.Position
-        startPos = Panel.Position
+        drag, dragStart, startPos = true, i.Position, Panel.Position
     end
 end)
-
 Panel.InputChanged:Connect(function(i)
     if drag and (i.UserInputType == Enum.UserInputType.Touch or i.UserInputType.MouseMovement) then
         local d = i.Position - dragStart
         Panel.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
     end
 end)
-
 Panel.InputEnded:Connect(function(i)
     if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 then
         drag = false
     end
 end)
 
--- ════════════════════════════════
---   STUDIO LITE HOOKS
--- ════════════════════════════════
+-- Studio Lite Hooks
 task.spawn(function()
-    local hookmeta = getFn("hookmetamethod")
-    local getnm = getFn("getnamecallmethod")
-    local checkc = getFn("checkcaller")
-    if type(hookmeta) == "function" and type(getnm) == "function" and type(checkc) == "function" then
-        local oldNamecall
-        oldNamecall = hookmeta(game, "__namecall", function(self, ...)
-            local method = getnm()
-            local args = { ... }
-            if not checkc() and method == "InvokeServer" and typeof(self) == "Instance" then
-                if self.Name == "GetScriptSourceServerFunction" then
-                    local target = tostring(args[1] or "")
-                    for obj, src in pairs(_G.MA_IMPORTER_SOURCES) do
-                        if typeof(obj) == "Instance" and (obj.ClassName .. obj.Name) == target then
-                            if type(src) == "string" and src ~= "" then return sanitizeSource(src) end
-                        end
-                    end
-                elseif self.Name == "SaveScriptSourceServerFunction" then
-                    local target = tostring(args[1] or "")
-                    local rawNew = tostring(args[2] or "")
-                    for obj, _ in pairs(_G.MA_IMPORTER_SOURCES) do
-                        if typeof(obj) == "Instance" and (obj.ClassName .. obj.Name) == target then
-                            _G.MA_IMPORTER_SOURCES[obj] = rewriteSource(rawNew, obj, "runtime")
-                            break
-                        end
-                    end
-                end
-            end
-            if type(oldNamecall) == "function" then return oldNamecall(self, ...) end
-        end)
-    end
-
     local hookfn = getFn("hookfunction")
     if type(hookfn) == "function" then
         local oldGetObjects
@@ -1115,7 +1115,6 @@ task.spawn(function()
             local objects = oldGetObjects(self, url, ...)
             if type(objects) == "table" then
                 for _, obj in ipairs(objects) do
-                    pcall(function() injectAllScripts(obj, {}) end)
                     pcall(function() ApplyStudioLiteProperties(obj) end)
                     pcall(function() LoadAssetsToSLServer(obj) end)
                 end
@@ -1123,14 +1122,12 @@ task.spawn(function()
             end
             return objects
         end)
-
         if InsertService then
             local oldLoadAsset
             oldLoadAsset = hookfn(InsertService.LoadAsset, function(self, assetId, ...)
                 triggerServerLoad(tostring(assetId or ""))
                 local obj = oldLoadAsset(self, assetId, ...)
                 if obj then
-                    pcall(function() injectAllScripts(obj, {}) end)
                     pcall(function() ApplyStudioLiteProperties(obj) end)
                     pcall(function() LoadAssetsToSLServer(obj) end)
                     totalLoaded += 1
@@ -1142,6 +1139,6 @@ task.spawn(function()
 end)
 
 togglePanel(false)
-print("[IKYY Studio] JSON Export & Chunked Rebuild Panel " .. VERSION .. " loaded!")
+print("[IKYY Studio] Full Client Copy + JSON Panel " .. VERSION .. " loaded!")
 return MapJsonEngine
 -- ====by ikyy
