@@ -1,4 +1,4 @@
--- ==== SCRIPT IMPOORT by ikyy PAKE INI (Minimal: COPY, IMPORT, CLONE WS & List File + Hapus)
+-- ==== SCRIPT IMPOORT by ikyy PAKE INI (CLONE WS + List File IMPORT/HAPUS + Full Props)
 
 if not game:IsLoaded() then
     game.Loaded:Wait()
@@ -55,7 +55,7 @@ local CoreDest = (pcall(function() return CoreGui.Name end) and CoreGui)
     or LocalPlayer:WaitForChild("PlayerGui")
 
 local COPY_DIR = "IKYY_Copies"
-local VERSION  = "v21.4-CLONE-WS-UPD"
+local VERSION  = "v21.5-FULL-PROPS-CLONE"
 
 local totalLoaded = 0
 
@@ -73,6 +73,7 @@ local SKIP_CLIENT_CLASSES = {
 }
 
 local function vec3ToTable(v) return { x = v.X, y = v.Y, z = v.Z } end
+local function vec2ToTable(v) return { x = v.X, y = v.Y } end
 
 local function color3ToHex(c)
     return string.format(
@@ -90,6 +91,32 @@ local function cframeToTable(cf)
         pos = vec3ToTable(pos),
         rotDeg = { x = math.deg(rx), y = math.deg(ry), z = math.deg(rz) },
     }
+end
+
+local function udimToTable(u) return { scale = u.Scale, offset = u.Offset } end
+local function udim2ToTable(u)
+    return {
+        x = udimToTable(u.X),
+        y = udimToTable(u.Y),
+    }
+end
+
+local function numberRangeToTable(nr) return { min = nr.Min, max = nr.Max } end
+
+local function colorSequenceToTable(cs)
+    local kp = {}
+    for _, k in ipairs(cs.Keypoints) do
+        table.insert(kp, { time = k.Time, color = color3ToHex(k.Value) })
+    end
+    return kp
+end
+
+local function numberSequenceToTable(ns)
+    local kp = {}
+    for _, k in ipairs(ns.Keypoints) do
+        table.insert(kp, { time = k.Time, value = k.Value, envelope = k.Envelope })
+    end
+    return kp
 end
 
 local function parseColor3(value)
@@ -111,6 +138,63 @@ local function parseVector3(value)
     if type(value) == "table" then
         local x, y, z = tonumber(value.x), tonumber(value.y), tonumber(value.z)
         if x and y and z then return Vector3.new(x, y, z) end
+    end
+    return nil
+end
+
+local function parseVector2(value)
+    if typeof(value) == "Vector2" then return value end
+    if type(value) == "table" then
+        local x, y = tonumber(value.x), tonumber(value.y)
+        if x and y then return Vector2.new(x, y) end
+    end
+    return nil
+end
+
+local function parseUDim2(value)
+    if typeof(value) == "UDim2" then return value end
+    if type(value) == "table" and value.x and value.y then
+        return UDim2.new(
+            tonumber(value.x.scale) or 0, tonumber(value.x.offset) or 0,
+            tonumber(value.y.scale) or 0, tonumber(value.y.offset) or 0
+        )
+    end
+    return nil
+end
+
+local function parseNumberRange(value)
+    if typeof(value) == "NumberRange" then return value end
+    if type(value) == "table" then
+        return NumberRange.new(tonumber(value.min) or 0, tonumber(value.max) or 0)
+    end
+    return nil
+end
+
+local function parseColorSequence(value)
+    if typeof(value) == "ColorSequence" then return value end
+    if type(value) == "table" and #value > 0 then
+        local kps = {}
+        for _, k in ipairs(value) do
+            local col = parseColor3(k.color) or Color3.new(1, 1, 1)
+            table.insert(kps, ColorSequenceKeypoint.new(tonumber(k.time) or 0, col))
+        end
+        return ColorSequence.new(kps)
+    end
+    return nil
+end
+
+local function parseNumberSequence(value)
+    if typeof(value) == "NumberSequence" then return value end
+    if type(value) == "table" and #value > 0 then
+        local kps = {}
+        for _, k in ipairs(value) do
+            table.insert(kps, NumberSequenceKeypoint.new(
+                tonumber(k.time) or 0,
+                tonumber(k.value) or 0,
+                tonumber(k.envelope) or 0
+            ))
+        end
+        return NumberSequence.new(kps)
     end
     return nil
 end
@@ -177,6 +261,11 @@ local function collectAssets(inst, assetSet)
             if type(aid) == "string" and aid ~= "" then assetSet[aid] = true end
         elseif node:IsA("Sound") then
             if node.SoundId ~= "" then assetSet[node.SoundId] = true end
+        elseif node:IsA("ParticleEmitter") or node:IsA("Trail") or node:IsA("Beam") then
+            local tex = safeGet(node, "Texture")
+            if type(tex) == "string" and tex ~= "" then assetSet[tex] = true end
+        elseif node:IsA("ImageLabel") or node:IsA("ImageButton") then
+            if node.Image ~= "" then assetSet[node.Image] = true end
         end
         for _, ch in ipairs(node:GetChildren()) do scan(ch) end
     end
@@ -199,13 +288,17 @@ local function extractProps(inst)
         props.canTouch = safeGet(inst, "CanTouch")
         props.canQuery = safeGet(inst, "CanQuery")
         props.castShadow = inst.CastShadow
+        props.massless = safeGet(inst, "Massless")
+        props.collisionGroup = safeGet(inst, "CollisionGroup")
         if inst:IsA("MeshPart") then
             props.meshId = inst.MeshId
             props.textureId = inst.TextureID
+            props.doubleSided = safeGet(inst, "DoubleSided")
         elseif inst:IsA("Part") then
             props.shape = inst.Shape.Name
         elseif inst:IsA("UnionOperation") or inst:IsA("PartOperation") then
             props.assetId = safeGet(inst, "AssetId")
+            props.usePartColor = safeGet(inst, "UsePartColor")
         end
     elseif inst:IsA("Model") then
         local okP, pivot = pcall(function() return inst:GetPivot() end)
@@ -213,20 +306,32 @@ local function extractProps(inst)
         local scale = safeGet(inst, "Scale")
         if type(scale) == "number" then props.scale = scale end
         if inst.PrimaryPart then props.primaryPartName = inst.PrimaryPart.Name end
+        props.levelOfDetail = safeGet(inst, "LevelOfDetail") and inst.LevelOfDetail.Name or nil
     elseif inst:IsA("Light") then
         props.enabled = inst.Enabled
         props.color = color3ToHex(inst.Color)
         props.brightness = inst.Brightness
+        props.shadows = safeGet(inst, "Shadows")
         if inst:IsA("PointLight") or inst:IsA("SpotLight") then props.range = inst.Range end
-        if inst:IsA("SpotLight") then props.angle = inst.Angle end
+        if inst:IsA("SpotLight") then
+            props.angle = inst.Angle
+            props.face = inst.Face.Name
+        elseif inst:IsA("SurfaceLight") then
+            props.face = inst.Face.Name
+            props.range = inst.Range
+            props.angle = inst.Angle
+        end
     elseif inst:IsA("Decal") or inst:IsA("Texture") then
         props.texture = inst.Texture
         props.color3 = color3ToHex(inst.Color3)
         props.transparency = inst.Transparency
         props.face = inst.Face.Name
+        props.zIndex = safeGet(inst, "ZIndex")
         if inst:IsA("Texture") then
             props.studsPerTileU = inst.StudsPerTileU
             props.studsPerTileV = inst.StudsPerTileV
+            props.offsetStudsU = safeGet(inst, "OffsetStudsU")
+            props.offsetStudsV = safeGet(inst, "OffsetStudsV")
         end
     elseif inst:IsA("SpecialMesh") then
         props.meshType = inst.MeshType.Name
@@ -234,14 +339,131 @@ local function extractProps(inst)
         props.textureId = inst.TextureId
         props.scale = vec3ToTable(inst.Scale)
         props.offset = vec3ToTable(inst.Offset)
+        props.vertexColor = vec3ToTable(inst.VertexColor)
     elseif inst:IsA("Attachment") then
         props.cframe = cframeToTable(inst.CFrame)
+        props.visible = safeGet(inst, "Visible")
     elseif inst:IsA("Sound") then
         props.soundId = inst.SoundId
         props.volume = inst.Volume
         props.playbackSpeed = inst.PlaybackSpeed
         props.looped = inst.Looped
         props.rollOffMaxDistance = inst.RollOffMaxDistance
+        props.rollOffMinDistance = safeGet(inst, "RollOffMinDistance")
+        props.rollOffMode = safeGet(inst, "RollOffMode") and inst.RollOffMode.Name or nil
+    elseif inst:IsA("ParticleEmitter") then
+        props.enabled = inst.Enabled
+        props.texture = inst.Texture
+        props.color = colorSequenceToTable(inst.Color)
+        props.size = numberSequenceToTable(inst.Size)
+        props.transparency = numberSequenceToTable(inst.Transparency)
+        props.lifetime = numberRangeToTable(inst.Lifetime)
+        props.rate = inst.Rate
+        props.speed = numberRangeToTable(inst.Speed)
+        props.spreadAngle = vec2ToTable(inst.SpreadAngle)
+        props.rotation = numberRangeToTable(inst.Rotation)
+        props.rotSpeed = numberRangeToTable(inst.RotSpeed)
+        props.drag = inst.Drag
+        props.acceleration = vec3ToTable(inst.Acceleration)
+        props.lightEmission = inst.LightEmission
+        props.lightInfluence = inst.LightInfluence
+        props.lockedToPart = inst.LockedToPart
+    elseif inst:IsA("Beam") then
+        props.enabled = inst.Enabled
+        props.texture = inst.Texture
+        props.color = colorSequenceToTable(inst.Color)
+        props.transparency = numberSequenceToTable(inst.Transparency)
+        props.width0 = inst.Width0
+        props.width1 = inst.Width1
+        props.curveSize0 = inst.CurveSize0
+        props.curveSize1 = inst.CurveSize1
+        props.segments = inst.Segments
+        props.faceCamera = inst.FaceCamera
+        props.lightEmission = inst.LightEmission
+        props.lightInfluence = inst.LightInfluence
+        props.textureMode = inst.TextureMode.Name
+        props.textureSpeed = inst.TextureSpeed
+    elseif inst:IsA("Trail") then
+        props.enabled = inst.Enabled
+        props.texture = inst.Texture
+        props.color = colorSequenceToTable(inst.Color)
+        props.transparency = numberSequenceToTable(inst.Transparency)
+        props.lifetime = inst.Lifetime
+        props.minLength = inst.MinLength
+        props.maxLength = inst.MaxLength
+        props.widthScale = numberSequenceToTable(inst.WidthScale)
+        props.faceCamera = inst.FaceCamera
+        props.lightEmission = inst.LightEmission
+        props.lightInfluence = inst.LightInfluence
+    elseif inst:IsA("Highlight") then
+        props.enabled = inst.Enabled
+        props.fillColor = color3ToHex(inst.FillColor)
+        props.fillTransparency = inst.FillTransparency
+        props.outlineColor = color3ToHex(inst.OutlineColor)
+        props.outlineTransparency = inst.OutlineTransparency
+        props.depthMode = inst.DepthMode.Name
+    elseif inst:IsA("SurfaceGui") then
+        props.enabled = inst.Enabled
+        props.face = inst.Face.Name
+        props.sizingMode = inst.SizingMode.Name
+        props.canvasSize = vec2ToTable(inst.CanvasSize)
+        props.pixelsPerStud = inst.PixelsPerStud
+        props.alwaysOnTop = inst.AlwaysOnTop
+        props.lightInfluence = inst.LightInfluence
+        props.zIndexBehavior = inst.ZIndexBehavior.Name
+    elseif inst:IsA("BillboardGui") then
+        props.enabled = inst.Enabled
+        props.size = udim2ToTable(inst.Size)
+        props.studsOffset = vec3ToTable(inst.StudsOffset)
+        props.studsOffsetWorldSpace = vec3ToTable(inst.StudsOffsetWorldSpace)
+        props.extentsOffset = vec3ToTable(inst.ExtentsOffset)
+        props.alwaysOnTop = inst.AlwaysOnTop
+        props.maxDistance = inst.MaxDistance
+        props.lightInfluence = inst.LightInfluence
+    elseif inst:IsA("GuiObject") then
+        props.visible = inst.Visible
+        props.position = udim2ToTable(inst.Position)
+        props.size = udim2ToTable(inst.Size)
+        props.anchorPoint = vec2ToTable(inst.AnchorPoint)
+        props.rotation = inst.Rotation
+        props.zIndex = inst.ZIndex
+        props.layoutOrder = inst.LayoutOrder
+        props.backgroundColor3 = color3ToHex(inst.BackgroundColor3)
+        props.backgroundTransparency = inst.BackgroundTransparency
+        props.borderSizePixel = inst.BorderSizePixel
+        props.borderColor3 = color3ToHex(inst.BorderColor3)
+        if inst:IsA("TextLabel") or inst:IsA("TextButton") or inst:IsA("TextBox") then
+            props.text = inst.Text
+            props.textColor3 = color3ToHex(inst.TextColor3)
+            props.textSize = inst.TextSize
+            props.textScaled = inst.TextScaled
+            props.textWrapped = inst.TextWrapped
+            props.textTransparency = inst.TextTransparency
+            props.font = inst.Font.Name
+            props.richText = inst.RichText
+            props.textXAlignment = inst.TextXAlignment.Name
+            props.textYAlignment = inst.TextYAlignment.Name
+        end
+        if inst:IsA("ImageLabel") or inst:IsA("ImageButton") then
+            props.image = inst.Image
+            props.imageColor3 = color3ToHex(inst.ImageColor3)
+            props.imageTransparency = inst.ImageTransparency
+            props.scaleType = inst.ScaleType.Name
+            props.tileSize = udim2ToTable(inst.TileSize)
+        end
+    elseif inst:IsA("UICorner") then
+        props.cornerRadius = udimToTable(inst.CornerRadius)
+    elseif inst:IsA("UIStroke") then
+        props.color = color3ToHex(inst.Color)
+        props.thickness = inst.Thickness
+        props.transparency = inst.Transparency
+        props.applyStrokeMode = inst.ApplyStrokeMode.Name
+        props.lineJoinMode = inst.LineJoinMode.Name
+    elseif inst:IsA("UIPadding") then
+        props.paddingTop = udimToTable(inst.PaddingTop)
+        props.paddingBottom = udimToTable(inst.PaddingBottom)
+        props.paddingLeft = udimToTable(inst.PaddingLeft)
+        props.paddingRight = udimToTable(inst.PaddingRight)
     elseif inst:IsA("ValueBase") then
         local val = safeGet(inst, "Value")
         if val ~= nil then
@@ -593,6 +815,10 @@ function MapJsonEngine.BuildChunkedAsync(jsonString, opts)
             if type(props.canTouch) == "boolean" then pcall(function() inst.CanTouch = props.canTouch end) end
             if type(props.canQuery) == "boolean" then pcall(function() inst.CanQuery = props.canQuery end) end
             if type(props.castShadow) == "boolean" then inst.CastShadow = props.castShadow end
+            if type(props.massless) == "boolean" then pcall(function() inst.Massless = props.massless end) end
+            if type(props.collisionGroup) == "string" and props.collisionGroup ~= "" then pcall(function() inst.CollisionGroup = props.collisionGroup end) end
+            if inst:IsA("MeshPart") and type(props.doubleSided) == "boolean" then pcall(function() inst.DoubleSided = props.doubleSided end) end
+            if (inst:IsA("UnionOperation") or inst:IsA("PartOperation")) and type(props.usePartColor) == "boolean" then pcall(function() inst.UsePartColor = props.usePartColor end) end
             inst.Anchored = anchorAll and true or (props.anchored == true)
             if inst:IsA("Part") and type(props.shape) == "string" then pcall(function() inst.Shape = Enum.PartType[props.shape] end) end
             local cf = parseCFrame(props.cframe, origin); if cf then inst.CFrame = cf end
@@ -600,20 +826,26 @@ function MapJsonEngine.BuildChunkedAsync(jsonString, opts)
             local pv = parseCFrame(props.pivot, origin)
             if pv then pcall(function() inst:PivotTo(pv) end) end
             if type(props.scale) == "number" then pcall(function() inst:ScaleTo(props.scale) end) end
+            if type(props.levelOfDetail) == "string" then pcall(function() inst.LevelOfDetail = Enum.ModelLevelOfDetail[props.levelOfDetail] end) end
         elseif inst:IsA("Light") then
             if type(props.enabled) == "boolean" then inst.Enabled = props.enabled end
             local col = parseColor3(props.color); if col then inst.Color = col end
             if type(props.brightness) == "number" then inst.Brightness = props.brightness end
-            if (inst:IsA("PointLight") or inst:IsA("SpotLight")) and type(props.range) == "number" then inst.Range = props.range end
-            if inst:IsA("SpotLight") and type(props.angle) == "number" then inst.Angle = props.angle end
+            if type(props.shadows) == "boolean" then pcall(function() inst.Shadows = props.shadows end) end
+            if (inst:IsA("PointLight") or inst:IsA("SpotLight") or inst:IsA("SurfaceLight")) and type(props.range) == "number" then inst.Range = props.range end
+            if (inst:IsA("SpotLight") or inst:IsA("SurfaceLight")) and type(props.angle) == "number" then inst.Angle = props.angle end
+            if (inst:IsA("SpotLight") or inst:IsA("SurfaceLight")) and type(props.face) == "string" then pcall(function() inst.Face = Enum.NormalId[props.face] end) end
         elseif inst:IsA("Decal") or inst:IsA("Texture") then
             if type(props.texture) == "string" then inst.Texture = props.texture end
             local col = parseColor3(props.color3); if col then inst.Color3 = col end
             if type(props.transparency) == "number" then inst.Transparency = props.transparency end
             if type(props.face) == "string" then pcall(function() inst.Face = Enum.NormalId[props.face] end) end
+            if type(props.zIndex) == "number" then pcall(function() inst.ZIndex = props.zIndex end) end
             if inst:IsA("Texture") then
                 if type(props.studsPerTileU) == "number" then inst.StudsPerTileU = props.studsPerTileU end
                 if type(props.studsPerTileV) == "number" then inst.StudsPerTileV = props.studsPerTileV end
+                if type(props.offsetStudsU) == "number" then pcall(function() inst.OffsetStudsU = props.offsetStudsU end) end
+                if type(props.offsetStudsV) == "number" then pcall(function() inst.OffsetStudsV = props.offsetStudsV end) end
             end
         elseif inst:IsA("SpecialMesh") then
             if type(props.meshType) == "string" then pcall(function() inst.MeshType = Enum.MeshType[props.meshType] end) end
@@ -621,13 +853,131 @@ function MapJsonEngine.BuildChunkedAsync(jsonString, opts)
             if type(props.textureId) == "string" then inst.TextureId = props.textureId end
             local sc = parseVector3(props.scale); if sc then inst.Scale = sc end
             local off = parseVector3(props.offset); if off then inst.Offset = off end
+            local vc = parseVector3(props.vertexColor); if vc then inst.VertexColor = vc end
         elseif inst:IsA("Attachment") then
             local cf = parseCFrame(props.cframe, origin); if cf then inst.CFrame = cf end
+            if type(props.visible) == "boolean" then pcall(function() inst.Visible = props.visible end) end
         elseif inst:IsA("Sound") then
             if type(props.soundId) == "string" then inst.SoundId = props.soundId end
             if type(props.volume) == "number" then inst.Volume = props.volume end
             if type(props.playbackSpeed) == "number" then inst.PlaybackSpeed = props.playbackSpeed end
             if type(props.looped) == "boolean" then inst.Looped = props.looped end
+            if type(props.rollOffMaxDistance) == "number" then inst.RollOffMaxDistance = props.rollOffMaxDistance end
+            if type(props.rollOffMinDistance) == "number" then pcall(function() inst.RollOffMinDistance = props.rollOffMinDistance end) end
+            if type(props.rollOffMode) == "string" then pcall(function() inst.RollOffMode = Enum.RollOffMode[props.rollOffMode] end) end
+        elseif inst:IsA("ParticleEmitter") then
+            if type(props.enabled) == "boolean" then inst.Enabled = props.enabled end
+            if type(props.texture) == "string" then inst.Texture = props.texture end
+            local cs = parseColorSequence(props.color); if cs then inst.Color = cs end
+            local nsSize = parseNumberSequence(props.size); if nsSize then inst.Size = nsSize end
+            local nsTr = parseNumberSequence(props.transparency); if nsTr then inst.Transparency = nsTr end
+            local nrLife = parseNumberRange(props.lifetime); if nrLife then inst.Lifetime = nrLife end
+            if type(props.rate) == "number" then inst.Rate = props.rate end
+            local nrSpd = parseNumberRange(props.speed); if nrSpd then inst.Speed = nrSpd end
+            local spr = parseVector2(props.spreadAngle); if spr then inst.SpreadAngle = spr end
+            local nrRot = parseNumberRange(props.rotation); if nrRot then inst.Rotation = nrRot end
+            local nrRotSpd = parseNumberRange(props.rotSpeed); if nrRotSpd then inst.RotSpeed = nrRotSpd end
+            if type(props.drag) == "number" then inst.Drag = props.drag end
+            local acc = parseVector3(props.acceleration); if acc then inst.Acceleration = acc end
+            if type(props.lightEmission) == "number" then inst.LightEmission = props.lightEmission end
+            if type(props.lightInfluence) == "number" then inst.LightInfluence = props.lightInfluence end
+            if type(props.lockedToPart) == "boolean" then inst.LockedToPart = props.lockedToPart end
+        elseif inst:IsA("Beam") then
+            if type(props.enabled) == "boolean" then inst.Enabled = props.enabled end
+            if type(props.texture) == "string" then inst.Texture = props.texture end
+            local cs = parseColorSequence(props.color); if cs then inst.Color = cs end
+            local nsTr = parseNumberSequence(props.transparency); if nsTr then inst.Transparency = nsTr end
+            if type(props.width0) == "number" then inst.Width0 = props.width0 end
+            if type(props.width1) == "number" then inst.Width1 = props.width1 end
+            if type(props.curveSize0) == "number" then inst.CurveSize0 = props.curveSize0 end
+            if type(props.curveSize1) == "number" then inst.CurveSize1 = props.curveSize1 end
+            if type(props.segments) == "number" then inst.Segments = props.segments end
+            if type(props.faceCamera) == "boolean" then inst.FaceCamera = props.faceCamera end
+            if type(props.lightEmission) == "number" then inst.LightEmission = props.lightEmission end
+            if type(props.lightInfluence) == "number" then inst.LightInfluence = props.lightInfluence end
+            if type(props.textureMode) == "string" then pcall(function() inst.TextureMode = Enum.TextureMode[props.textureMode] end) end
+            if type(props.textureSpeed) == "number" then inst.TextureSpeed = props.textureSpeed end
+        elseif inst:IsA("Trail") then
+            if type(props.enabled) == "boolean" then inst.Enabled = props.enabled end
+            if type(props.texture) == "string" then inst.Texture = props.texture end
+            local cs = parseColorSequence(props.color); if cs then inst.Color = cs end
+            local nsTr = parseNumberSequence(props.transparency); if nsTr then inst.Transparency = nsTr end
+            if type(props.lifetime) == "number" then inst.Lifetime = props.lifetime end
+            if type(props.minLength) == "number" then inst.MinLength = props.minLength end
+            if type(props.maxLength) == "number" then inst.MaxLength = props.maxLength end
+            local nsW = parseNumberSequence(props.widthScale); if nsW then inst.WidthScale = nsW end
+            if type(props.faceCamera) == "boolean" then inst.FaceCamera = props.faceCamera end
+            if type(props.lightEmission) == "number" then inst.LightEmission = props.lightEmission end
+            if type(props.lightInfluence) == "number" then inst.LightInfluence = props.lightInfluence end
+        elseif inst:IsA("Highlight") then
+            if type(props.enabled) == "boolean" then inst.Enabled = props.enabled end
+            local fc = parseColor3(props.fillColor); if fc then inst.FillColor = fc end
+            if type(props.fillTransparency) == "number" then inst.FillTransparency = props.fillTransparency end
+            local oc = parseColor3(props.outlineColor); if oc then inst.OutlineColor = oc end
+            if type(props.outlineTransparency) == "number" then inst.OutlineTransparency = props.outlineTransparency end
+            if type(props.depthMode) == "string" then pcall(function() inst.DepthMode = Enum.HighlightDepthMode[props.depthMode] end) end
+        elseif inst:IsA("SurfaceGui") then
+            if type(props.enabled) == "boolean" then inst.Enabled = props.enabled end
+            if type(props.face) == "string" then pcall(function() inst.Face = Enum.NormalId[props.face] end) end
+            if type(props.sizingMode) == "string" then pcall(function() inst.SizingMode = Enum.SurfaceGuiSizingMode[props.sizingMode] end) end
+            local cs = parseVector2(props.canvasSize); if cs then inst.CanvasSize = cs end
+            if type(props.pixelsPerStud) == "number" then inst.PixelsPerStud = props.pixelsPerStud end
+            if type(props.alwaysOnTop) == "boolean" then inst.AlwaysOnTop = props.alwaysOnTop end
+            if type(props.lightInfluence) == "number" then inst.LightInfluence = props.lightInfluence end
+            if type(props.zIndexBehavior) == "string" then pcall(function() inst.ZIndexBehavior = Enum.ZIndexBehavior[props.zIndexBehavior] end) end
+        elseif inst:IsA("BillboardGui") then
+            if type(props.enabled) == "boolean" then inst.Enabled = props.enabled end
+            local sz = parseUDim2(props.size); if sz then inst.Size = sz end
+            local so = parseVector3(props.studsOffset); if so then inst.StudsOffset = so end
+            local sow = parseVector3(props.studsOffsetWorldSpace); if sow then inst.StudsOffsetWorldSpace = sow end
+            local eo = parseVector3(props.extentsOffset); if eo then inst.ExtentsOffset = eo end
+            if type(props.alwaysOnTop) == "boolean" then inst.AlwaysOnTop = props.alwaysOnTop end
+            if type(props.maxDistance) == "number" then inst.MaxDistance = props.maxDistance end
+            if type(props.lightInfluence) == "number" then inst.LightInfluence = props.lightInfluence end
+        elseif inst:IsA("GuiObject") then
+            if type(props.visible) == "boolean" then inst.Visible = props.visible end
+            local pos = parseUDim2(props.position); if pos then inst.Position = pos end
+            local sz = parseUDim2(props.size); if sz then inst.Size = sz end
+            local ap = parseVector2(props.anchorPoint); if ap then inst.AnchorPoint = ap end
+            if type(props.rotation) == "number" then inst.Rotation = props.rotation end
+            if type(props.zIndex) == "number" then inst.ZIndex = props.zIndex end
+            if type(props.layoutOrder) == "number" then inst.LayoutOrder = props.layoutOrder end
+            local bgc = parseColor3(props.backgroundColor3); if bgc then inst.BackgroundColor3 = bgc end
+            if type(props.backgroundTransparency) == "number" then inst.BackgroundTransparency = props.backgroundTransparency end
+            if type(props.borderSizePixel) == "number" then inst.BorderSizePixel = props.borderSizePixel end
+            local bcc = parseColor3(props.borderColor3); if bcc then inst.BorderColor3 = bcc end
+            if inst:IsA("TextLabel") or inst:IsA("TextButton") or inst:IsA("TextBox") then
+                if type(props.text) == "string" then inst.Text = props.text end
+                local tc = parseColor3(props.textColor3); if tc then inst.TextColor3 = tc end
+                if type(props.textSize) == "number" then inst.TextSize = props.textSize end
+                if type(props.textScaled) == "boolean" then inst.TextScaled = props.textScaled end
+                if type(props.textWrapped) == "boolean" then inst.TextWrapped = props.textWrapped end
+                if type(props.textTransparency) == "number" then inst.TextTransparency = props.textTransparency end
+                if type(props.font) == "string" then pcall(function() inst.Font = Enum.Font[props.font] end) end
+                if type(props.richText) == "boolean" then inst.RichText = props.richText end
+                if type(props.textXAlignment) == "string" then pcall(function() inst.TextXAlignment = Enum.TextXAlignment[props.textXAlignment] end) end
+                if type(props.textYAlignment) == "string" then pcall(function() inst.TextYAlignment = Enum.TextYAlignment[props.textYAlignment] end) end
+            end
+            if inst:IsA("ImageLabel") or inst:IsA("ImageButton") then
+                if type(props.image) == "string" then inst.Image = props.image end
+                local ic = parseColor3(props.imageColor3); if ic then inst.ImageColor3 = ic end
+                if type(props.imageTransparency) == "number" then inst.ImageTransparency = props.imageTransparency end
+                if type(props.scaleType) == "string" then pcall(function() inst.ScaleType = Enum.ScaleType[props.scaleType] end) end
+                local ts = parseUDim2(props.tileSize); if ts then inst.TileSize = ts end
+            end
+        elseif inst:IsA("UICorner") and type(props.cornerRadius) == "table" then
+            inst.CornerRadius = UDim.new(tonumber(props.cornerRadius.scale) or 0, tonumber(props.cornerRadius.offset) or 0)
+        elseif inst:IsA("UIStroke") then
+            local sc = parseColor3(props.color); if sc then inst.Color = sc end
+            if type(props.thickness) == "number" then inst.Thickness = props.thickness end
+            if type(props.transparency) == "number" then inst.Transparency = props.transparency end
+            if type(props.applyStrokeMode) == "string" then pcall(function() inst.ApplyStrokeMode = Enum.ApplyStrokeMode[props.applyStrokeMode] end) end
+            if type(props.lineJoinMode) == "string" then pcall(function() inst.LineJoinMode = Enum.LineJoinMode[props.lineJoinMode] end) end
+        elseif inst:IsA("UIPadding") then
+            if type(props.paddingTop) == "table" then inst.PaddingTop = UDim.new(tonumber(props.paddingTop.scale) or 0, tonumber(props.paddingTop.offset) or 0) end
+            if type(props.paddingBottom) == "table" then inst.PaddingBottom = UDim.new(tonumber(props.paddingBottom.scale) or 0, tonumber(props.paddingBottom.offset) or 0) end
+            if type(props.paddingLeft) == "table" then inst.PaddingLeft = UDim.new(tonumber(props.paddingLeft.scale) or 0, tonumber(props.paddingLeft.offset) or 0) end
+            if type(props.paddingRight) == "table" then inst.PaddingRight = UDim.new(tonumber(props.paddingRight.scale) or 0, tonumber(props.paddingRight.offset) or 0) end
         elseif inst:IsA("ValueBase") and props.value ~= nil then
             local v = props.value
             if type(v) == "table" and v.x then v = parseVector3(v) or v
@@ -819,10 +1169,8 @@ titleLbl.TextXAlignment = Enum.TextXAlignment.Left; titleLbl.ZIndex = 18; titleL
 
 local closeBtn = mkBtn(Panel, "X", UDim2.new(0, 26, 0, 24), UDim2.new(1, -36, 0, 8), C.bg2, C.txt0, 11)
 
--- Tombol inti: COPY | IMPORT | CLONE WS
-local copyBtn   = mkBtn(Panel, "COPY",     UDim2.new(0, 106, 0, 28), UDim2.new(0, 12,  0, 38), C.btnWhite, C.txt0, 9)
-local importBtn = mkBtn(Panel, "IMPORT",   UDim2.new(0, 106, 0, 28), UDim2.new(0, 127, 0, 38), C.btnWhite, C.txt0, 9)
-local cloneBtn  = mkBtn(Panel, "CLONE WS", UDim2.new(0, 106, 0, 28), UDim2.new(1, -118, 0, 38), C.btnWhite, C.txt0, 9)
+-- Hanya tombol CLONE WS di atas
+local cloneBtn = mkBtn(Panel, "CLONE WS", UDim2.new(1, -24, 0, 28), UDim2.new(0, 12, 0, 38), C.btnWhite, C.txt0, 9)
 
 -- Console List File
 local listHeader = Instance.new("TextLabel")
@@ -934,34 +1282,6 @@ refreshList = function()
     listScroll.CanvasSize = UDim2.new(0, 0, 0, shown * 32 + 6)
 end
 
-copyBtn.MouseButton1Click:Connect(function()
-    if busy then return end
-    busy = true
-    task.spawn(function()
-        local ok, jsonStr, payload = MapJsonEngine.Export(workspace, { maxDepth = 50, maxNodes = 25000 })
-        if not ok then
-            warn("[IKYY] ERR copy: " .. tostring(jsonStr))
-            busy = false; return
-        end
-        local _, savedPath, entry = MapJsonEngine.SaveAutoCopy(jsonStr, payload)
-        selectedEntry = entry
-        refreshList()
-        print("[IKYY] Auto-save: " .. savedPath)
-        busy = false
-    end)
-end)
-
-importBtn.MouseButton1Click:Connect(function()
-    if busy then return end
-    refreshList()
-    local target = selectedEntry or filesCache[1]
-    if target then
-        importEntry(target)
-    else
-        warn("[IKYY] Belum ada file copy.")
-    end
-end)
-
 cloneBtn.MouseButton1Click:Connect(function()
     if busy then return end
     busy = true
@@ -1009,7 +1329,7 @@ Panel.InputChanged:Connect(function(i)
     end
 end)
 Panel.InputEnded:Connect(function(i)
-    if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 then drag = false end
+    if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType.MouseButton1 then drag = false end
 end)
 
 -- Studio Lite Hooks
@@ -1040,6 +1360,6 @@ task.spawn(function()
 end)
 
 togglePanel(false)
-print("[IKYY Studio] Minimal Cross-Game Panel " .. VERSION .. " loaded!")
+print("[IKYY Studio] Full Props Clone Panel " .. VERSION .. " loaded!")
 return MapJsonEngine
 -- ====by ikyy
