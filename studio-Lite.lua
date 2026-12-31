@@ -1,4 +1,4 @@
--- ==== SCRIPT IMPOORT by ikyy v3.2 (CLONE WS + List File IMPORT/HAPUS + Exact Parity Build)
+-- ==== SCRIPT IMPOORT by ikyy v3.3 (CLONE WS + List File IMPORT/HAPUS + Exact Parity Build)
 
 if not game:IsLoaded() then
     game.Loaded:Wait()
@@ -55,12 +55,12 @@ local CoreDest = (pcall(function() return CoreGui.Name end) and CoreGui)
     or LocalPlayer:WaitForChild("PlayerGui")
 
 local COPY_DIR = "IKYY_Copies"
-local VERSION  = "v3.2-EXACT-PARITY"
+local VERSION  = "v3.3-EXACT-PARITY"
 
 local totalLoaded = 0
 
 -- ════════════════════════════════
---   CLIENT COPY, JSON SAVE-TO-FILE & EXACT PARITY BUILD ENGINE (v3.2)
+--   CLIENT COPY, JSON SAVE-TO-FILE & EXACT PARITY BUILD ENGINE (v3.3)
 -- ════════════════════════════════
 local MapJsonEngine = {}
 
@@ -595,7 +595,7 @@ function MapJsonEngine.Export(root, opts)
     local placeName = getPlaceTitle()
     local payload = {
         meta = {
-            version = "v3.2",
+            version = "v3.3",
             mode = modeTag,
             exportedAtUtc = os.date("!%Y-%m-%dT%H:%M:%SZ"),
             placeId = game.PlaceId,
@@ -740,7 +740,9 @@ function MapJsonEngine.CloneWorkspaceToFileAsync(sourceRoot, opts)
 
     local candidates = {}
     for _, ch in ipairs(sourceRoot:GetChildren()) do
-        if not SKIP_CLIENT_CLASSES[ch.ClassName] and (includeCharacters or not isPlayerCharacter(ch)) then
+        if not SKIP_CLIENT_CLASSES[ch.ClassName]
+            and ch.Name ~= "IKYY_Imported_v3_3_" .. tostring(game.PlaceId)
+            and (includeCharacters or not isPlayerCharacter(ch)) then
             table.insert(candidates, ch)
         end
     end
@@ -782,7 +784,7 @@ function MapJsonEngine.CloneWorkspaceToFileAsync(sourceRoot, opts)
             maxDepth = 50,
             maxNodes = opts.maxNodes or 25000,
             includeCharacters = includeCharacters,
-            mode = "client_clone_snapshot_v3_2",
+            mode = "client_clone_snapshot_v3_3",
         })
         pcall(function() staging:Destroy() end)
 
@@ -801,7 +803,7 @@ function MapJsonEngine.CloneWorkspaceToFileAsync(sourceRoot, opts)
             if okRe and type(reJson) == "string" then jsonStr = reJson end
         end
 
-        local _, savedPath, entry = MapJsonEngine.SaveAutoCopy(jsonStr, payload, "CLONE_V3_2")
+        local _, savedPath, entry = MapJsonEngine.SaveAutoCopy(jsonStr, payload, "CLONE_V3_3")
         stats.savedPath = savedPath
         stats.entry = entry
         stats.jsonStr = jsonStr
@@ -829,6 +831,7 @@ function MapJsonEngine.BuildChunkedAsync(jsonString, opts)
     local yieldDelay = math.max(0, opts.yieldDelay or 0.02)
     local yieldMode = opts.yieldMode or "task.wait"
     local anchorAll = (opts.anchorAllParts ~= false)
+    local skipRootContainer = (opts.skipRootContainer == true)
 
     local builtCount, skippedCount, chunkCount, fallbackCount, missingLinkCount = 0, 0, 0, 0, 0
     local createdRoots = {}
@@ -1146,7 +1149,16 @@ function MapJsonEngine.BuildChunkedAsync(jsonString, opts)
     end
 
     task.spawn(function()
-        local queue = { { node = payload.tree, parent = parent, depth = 0, isRoot = true } }
+        local queue = {}
+        if skipRootContainer and type(payload.tree.children) == "table" then
+            for _, ch in ipairs(payload.tree.children) do
+                if type(ch) == "table" then
+                    table.insert(queue, { node = ch, parent = parent, depth = 1, isRoot = true })
+                end
+            end
+        else
+            table.insert(queue, { node = payload.tree, parent = parent, depth = 0, isRoot = true })
+        end
         local head = 1
 
         while head <= #queue do
@@ -1395,12 +1407,13 @@ local function importEntry(entry)
         end
 
         local outFolder = Instance.new("Folder")
-        outFolder.Name = "IKYY_Imported_v3_2_" .. tostring(game.PlaceId)
+        outFolder.Name = "IKYY_Imported_v3_3_" .. tostring(game.PlaceId)
         outFolder.Parent = workspace
 
         local job, err = MapJsonEngine.BuildChunkedAsync(rawJson, {
             parent = outFolder,
             originCFrame = CFrame.identity,
+            skipRootContainer = true,
             chunkSize = 200,
             yieldDelay = 0.02,
             yieldMode = "task.wait",
@@ -1416,7 +1429,7 @@ local function importEntry(entry)
         finalizeFolder(outFolder)
         totalLoaded += stats.builtCount
         print(string.format(
-            "[IKYY] Import v3.2 OK: %s (built=%d, skip=%d, fallback=%d, missingLink=%d)",
+            "[IKYY] Import v3.3 OK: %s (built=%d, skip=%d, fallback=%d, missingLink=%d)",
             entry.placeName,
             stats.builtCount,
             stats.skippedCount,
@@ -1487,7 +1500,7 @@ cloneBtn.MouseButton1Click:Connect(function()
             selectedEntry = stats.entry
             totalLoaded += stats.clonedCount
             refreshList()
-            print(string.format("[IKYY] Clone v3.2 saved: %s (cloned=%d, skip=%d)", tostring(stats.savedPath), stats.clonedCount, stats.skippedCount))
+            print(string.format("[IKYY] Clone v3.3 saved: %s (cloned=%d, skip=%d)", tostring(stats.savedPath), stats.clonedCount, stats.skippedCount))
         end
         busy = false
     end)
