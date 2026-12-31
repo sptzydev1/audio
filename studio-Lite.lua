@@ -1,4 +1,4 @@
--- ==== SCRIPT IMPOORT by ikyy PAKE INI (CLONE WS + List File dengan IMPORT & HAPUS)
+-- ==== SCRIPT IMPOORT by ikyy PAKE INI (Minimal: COPY, IMPORT, CLONE WS & List File + Hapus)
 
 if not game:IsLoaded() then
     game.Loaded:Wait()
@@ -55,7 +55,7 @@ local CoreDest = (pcall(function() return CoreGui.Name end) and CoreGui)
     or LocalPlayer:WaitForChild("PlayerGui")
 
 local COPY_DIR = "IKYY_Copies"
-local VERSION  = "v21.4-CLONE-LIST"
+local VERSION  = "v21.4-CLONE-WS-UPD"
 
 local totalLoaded = 0
 
@@ -505,7 +505,7 @@ function MapJsonEngine.CloneWorkspaceToFileAsync(sourceRoot, opts)
         local okExp, jsonStr, payload = MapJsonEngine.Export(staging, {
             maxDepth = 50,
             maxNodes = opts.maxNodes or 25000,
-            includeCharacters = true,
+            includeCharacters = includeCharacters,
             mode = "client_clone_snapshot",
         })
         pcall(function() staging:Destroy() end)
@@ -515,6 +515,14 @@ function MapJsonEngine.CloneWorkspaceToFileAsync(sourceRoot, opts)
             done = true
             doneEvent:Fire(stats)
             return
+        end
+
+        if type(payload) == "table" and type(payload.meta) == "table" then
+            payload.meta.clonedCount = stats.clonedCount
+            payload.meta.cloneSkippedCount = stats.skippedCount
+            payload.meta.cloneChunkCount = stats.chunkCount
+            local okRe, reJson = pcall(function() return HttpService:JSONEncode(payload) end)
+            if okRe and type(reJson) == "string" then jsonStr = reJson end
         end
 
         local _, savedPath, entry = MapJsonEngine.SaveAutoCopy(jsonStr, payload, "CLONE")
@@ -743,7 +751,7 @@ local function finalizeFolder(folder)
 end
 
 -- ════════════════════════════════
---   DESTROY OLD GUI & BUILD GUI
+--   DESTROY OLD GUI & BUILD MINIMAL GUI
 -- ════════════════════════════════
 for _, name in ipairs({ "MA_Importer", "LANGZImporterUI", "VNY_Importer", "IKYY_Importer", "IKYY_Importer_Panel", "IKYY_CrossGame_GUI" }) do
     local old = CoreDest:FindFirstChild(name)
@@ -811,8 +819,10 @@ titleLbl.TextXAlignment = Enum.TextXAlignment.Left; titleLbl.ZIndex = 18; titleL
 
 local closeBtn = mkBtn(Panel, "X", UDim2.new(0, 26, 0, 24), UDim2.new(1, -36, 0, 8), C.bg2, C.txt0, 11)
 
--- Tombol CLONE WS saja (COPY & IMPORT atas dihapus)
-local cloneBtn = mkBtn(Panel, "CLONE WS", UDim2.new(1, -24, 0, 28), UDim2.new(0, 12, 0, 38), C.btnWhite, C.txt0, 9)
+-- Tombol inti: COPY | IMPORT | CLONE WS
+local copyBtn   = mkBtn(Panel, "COPY",     UDim2.new(0, 106, 0, 28), UDim2.new(0, 12,  0, 38), C.btnWhite, C.txt0, 9)
+local importBtn = mkBtn(Panel, "IMPORT",   UDim2.new(0, 106, 0, 28), UDim2.new(0, 127, 0, 38), C.btnWhite, C.txt0, 9)
+local cloneBtn  = mkBtn(Panel, "CLONE WS", UDim2.new(0, 106, 0, 28), UDim2.new(1, -118, 0, 38), C.btnWhite, C.txt0, 9)
 
 -- Console List File
 local listHeader = Instance.new("TextLabel")
@@ -924,11 +934,42 @@ refreshList = function()
     listScroll.CanvasSize = UDim2.new(0, 0, 0, shown * 32 + 6)
 end
 
+copyBtn.MouseButton1Click:Connect(function()
+    if busy then return end
+    busy = true
+    task.spawn(function()
+        local ok, jsonStr, payload = MapJsonEngine.Export(workspace, { maxDepth = 50, maxNodes = 25000 })
+        if not ok then
+            warn("[IKYY] ERR copy: " .. tostring(jsonStr))
+            busy = false; return
+        end
+        local _, savedPath, entry = MapJsonEngine.SaveAutoCopy(jsonStr, payload)
+        selectedEntry = entry
+        refreshList()
+        print("[IKYY] Auto-save: " .. savedPath)
+        busy = false
+    end)
+end)
+
+importBtn.MouseButton1Click:Connect(function()
+    if busy then return end
+    refreshList()
+    local target = selectedEntry or filesCache[1]
+    if target then
+        importEntry(target)
+    else
+        warn("[IKYY] Belum ada file copy.")
+    end
+end)
+
 cloneBtn.MouseButton1Click:Connect(function()
     if busy then return end
     busy = true
     local job = MapJsonEngine.CloneWorkspaceToFileAsync(workspace, {
-        chunkSize = 120, yieldDelay = 0.02, maxNodes = 25000,
+        chunkSize = 120,
+        yieldDelay = 0.02,
+        maxNodes = 25000,
+        includeCharacters = false,
     })
     task.spawn(function()
         local stats = job.Wait()
@@ -938,7 +979,7 @@ cloneBtn.MouseButton1Click:Connect(function()
             selectedEntry = stats.entry
             totalLoaded += stats.clonedCount
             refreshList()
-            print("[IKYY] Clone saved: " .. tostring(stats.savedPath))
+            print(string.format("[IKYY] Clone saved: %s (cloned=%d, skip=%d)", tostring(stats.savedPath), stats.clonedCount, stats.skippedCount))
         end
         busy = false
     end)
@@ -957,7 +998,7 @@ closeBtn.MouseButton1Click:Connect(function() togglePanel(false) end)
 
 local drag, dragStart, startPos
 Panel.InputBegan:Connect(function(i)
-    if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 then
+    if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType.MouseButton1 then
         drag, dragStart, startPos = true, i.Position, Panel.Position
     end
 end)
@@ -999,6 +1040,6 @@ task.spawn(function()
 end)
 
 togglePanel(false)
-print("[IKYY Studio] Clone-to-File + List Panel " .. VERSION .. " loaded!")
+print("[IKYY Studio] Minimal Cross-Game Panel " .. VERSION .. " loaded!")
 return MapJsonEngine
 -- ====by ikyy
